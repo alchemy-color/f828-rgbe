@@ -1,6 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js';
-import * as K from './convert.js';
+import {decode, readMeta, thumbBlob} from './srf.js?v=3';
+import * as K from './convert.js?v=3';
+import * as DN from './denoise.js?v=3';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -66,13 +67,36 @@ async function refresh() {
     if (Lkey !== p) { dec = decode(p.buf); dec.focal = p.meta.focal; L = K.load4(dec, true); Lkey = p; }
   } catch (e) { $('#spin').textContent = ''; log(`${p.name}: ${e.message}`, 'bad'); return; }
   const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : +$('#ev').value;
-  const {image, ev: e2} = K.render(C, L, pr, n, ev, p.rot);
+  let cam = null;
+  if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
+  const {image, ev: e2} = K.render(C, L, pr, n, ev, p.rot, cam);
   const cv = document.createElement('canvas'); cv.width = image.width; cv.height = image.height; cv.getContext('2d').putImageData(image, 0, 0);
   const img = $('#prev'); img.onload = () => { histogram(image); zoom(); }; img.src = cv.toDataURL('image/jpeg', 0.9); img.style.display = 'block';
   if ($('#auto').checked) $('#ev').value = e2.toFixed(1);
   $('#evout').textContent = ($('#auto').checked ? 'auto ' : '') + (e2 > 0 ? '+' : '') + e2.toFixed(1);
   stats(p, n, pr); namePreview(); $('#spin').textContent = '';
 }
+// ---------- neural denoise ----------
+const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
+let dnCache = {key: null, cam: null, full: null};
+function camOf(L, pr, n) {      // white-balanced 3ch image + its ForwardMatrix
+  const P = C.projections[pr], out = K.project3(C, L, pr), a = K.asShot(P, n), {FM} = K.sceneFM(C, P, n);
+  for (let i = 0; i < out.length; i++) out[i] /= a[i % 3]; return {cam: out, M: FM, a};
+}
+const blend = (o, d, t) => { if (t >= 1) return d; const r = new Float32Array(o.length); for (let i = 0; i < o.length; i++) r[i] = o[i] + t * (d[i] - o[i]); return r; };
+async function previewDN(p, n, pr) {
+  const key = [p.name, cur, pr, n.join()].join('|');
+  if (dnCache.key !== key) {
+    const {cam, M} = camOf(L, pr, n);
+    $('#spin').textContent = 'denoising…';
+    const d = await DN.denoise(cam, L.w, L.h, M, 1, (k, m) => { $('#spin').textContent = `denoising ${k}/${m}`; });
+    dnCache = {key, cam, full: d}; $('#dnnote').textContent = `Denoised pixels go into the DNG · ${DN.backendName() === 'webgpu' ? 'graphics card (WebGPU)' : 'processor (no WebGPU: slow)'}`;
+  }
+  return blend(dnCache.cam, dnCache.full, dnAmt());
+}
+$('#dn').addEventListener('change', () => { namePreview(); refresh(); });
+let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').textContent = $('#dnamt').value; namePreview(); if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 150); } });
+
 function stats(p, n, pr) {
   const P = C.projections[pr], {T} = K.sceneFM(C, P, n), chips = (a, d) => '<span class="chips">' + a.map((v, i) => `<span style="color:var(--c${'RGBE'[i]})">${(+v).toFixed(d)}</span>`).join('') + '</span>';
   $('#wbnote').textContent = T + ' K';
@@ -144,7 +168,7 @@ function comboNote() { $('#combonote').textContent = $('#half').checked && mode 
 function opts(p) {
   const ev = +$('#xev').value || 0, wb = wbOf(p);
   return {mode, proj: proj(), wb, half: $('#half').checked, ev, lens: $('#lens').checked, rotate: p.rot, name: p.name,
-    tokens: [mode, proj(), Array.isArray(wb) ? 'grey' : wb, 'matrix', $('#half').checked ? 'half' : 'full', $('#lens').checked ? 'lens' : '', ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : ''].filter(Boolean)};
+    tokens: [mode, proj(), Array.isArray(wb) ? 'grey' : wb, 'matrix', $('#half').checked ? 'half' : 'full', $('#lens').checked ? 'lens' : '', dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : ''].filter(Boolean)};
 }
 const fileName = p => p.name.replace(/\.srf$/i, '') + '_' + opts(p).tokens.join('_') + '.dng';
 function namePreview() { $('#namePreview').textContent = cur >= 0 ? '→ ' + fileName(photos[cur]) : ''; }
@@ -162,7 +186,14 @@ document.addEventListener('keydown', e => {
 async function convertOne(p, dir) {
   busy(`Converting ${p.name}…`); await tick();
   const d = p === Lkey ? dec : Object.assign(decode(p.buf), {focal: p.meta.focal});
-  const t = performance.now(), o = opts(p), r = K.convert(C, d, o), name = fileName(p);
+  const t = performance.now(), o = opts(p), name = fileName(p);
+  if (dnAmt() > 0) {
+    o.L = K.load4(d, o.half); o.denoise = dnAmt();
+    const n = K.neutral(C, o.wb), {cam, M, a} = camOf(o.L, o.proj, n);
+    const dd = await DN.denoise(cam, o.L.w, o.L.h, M, o.denoise, (k, m) => busy(`Denoising ${p.name}: tile ${k} of ${m}…`));
+    for (let i = 0; i < dd.length; i++) dd[i] *= a[i % 3]; o.out3 = dd; busy(`Writing ${name}…`); await tick();
+  }
+  const r = K.convert(C, d, o);
   if (dir) { const fh = await dir.getFileHandle(name, {create: true}), w = await fh.createWritable(); await w.write(r.blob); await w.close(); }
   else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
   p.done = true; log(`${p.name} → ${name}  ${r.wb_K} K  ${r.w}×${r.h}  ${((performance.now() - t) / 1000).toFixed(1)}s`, 'ok');
@@ -179,7 +210,7 @@ function log(s, cls) { const ph = $('#log .dim'); if (ph) ph.remove(); const d =
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json')).json();
+  C = await (await fetch('calib.json?v=3')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
   $('#light').value = Object.keys(C.lights)[0]; renderStrip();
 })();

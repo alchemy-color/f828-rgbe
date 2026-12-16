@@ -89,13 +89,27 @@ export function renderMatrix(C, p, n) {   // 3x4: scene-white-balanced 4ch -> XY
 }
 
 // ---------- preview (gui/server.py render) ----------
-export function render(C, L, proj, n, ev = null, rot = 0) {
-  const p = C.projections[proj], {M} = renderMatrix(C, p, n), A = mm(XYZ_D50_TO_SRGB, M), N = L.w * L.h;
-  const rgb = new Float32Array(N * 3), Y = new Float32Array(N);
-  for (let i = 0; i < N; i++) {
-    const v = [0, 1, 2, 3].map(c => L.img[i * 4 + c] / n[c]);
-    Y[i] = M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2] + M[1][3] * v[3];
-    for (let k = 0; k < 3; k++) rgb[i * 3 + k] = A[k][0] * v[0] + A[k][1] * v[1] + A[k][2] * v[2] + A[k][3] * v[3];
+// stored 3ch image of the DNG: P (raw / n_ref), Float32 W*H*3
+export function project3(C, L, proj) {
+  const p = C.projections[proj], PP = p.P.map(r => r.map((v, c) => v / p.n_ref[c])), N = L.w * L.h, out = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { const o = i * 4; for (let k = 0; k < 3; k++) out[i * 3 + k] = PP[k][0] * L.img[o] + PP[k][1] * L.img[o + 1] + PP[k][2] * L.img[o + 2] + PP[k][3] * L.img[o + 3]; }
+  return out;
+}
+// cam: optional white-balanced 3ch image (project3 / AsShotNeutral, e.g. denoised) to render instead of the 4ch one
+export function render(C, L, proj, n, ev = null, rot = 0, cam = null) {
+  const p = C.projections[proj], N = L.w * L.h, rgb = new Float32Array(N * 3), Y = new Float32Array(N);
+  if (cam) {
+    const {FM} = sceneFM(C, p, n), A = mm(XYZ_D50_TO_SRGB, FM);
+    for (let i = 0; i < N; i++) { const v = [cam[i * 3], cam[i * 3 + 1], cam[i * 3 + 2]];
+      Y[i] = FM[1][0] * v[0] + FM[1][1] * v[1] + FM[1][2] * v[2];
+      for (let k = 0; k < 3; k++) rgb[i * 3 + k] = A[k][0] * v[0] + A[k][1] * v[1] + A[k][2] * v[2]; }
+  } else {
+    const {M} = renderMatrix(C, p, n), A = mm(XYZ_D50_TO_SRGB, M);
+    for (let i = 0; i < N; i++) {
+      const v = [0, 1, 2, 3].map(c => L.img[i * 4 + c] / n[c]);
+      Y[i] = M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2] + M[1][3] * v[3];
+      for (let k = 0; k < 3; k++) rgb[i * 3 + k] = A[k][0] * v[0] + A[k][1] * v[1] + A[k][2] * v[2] + A[k][3] * v[3];
+    }
   }
   if (ev === null) { const ys = Y.filter((_, i) => i % 7 === 0); const g = Math.min(0.18 / Math.max(percentile(ys, 50), 1e-4), 0.98 / Math.max(percentile(ys, 99.5), 1e-4)); ev = Math.log2(g); }
   const gain = 2 ** ev, out = new ImageData(...(rot % 180 ? [L.h, L.w] : [L.w, L.h])), D = out.data;
@@ -170,7 +184,7 @@ function opcodeList3(C, focal) {
 // ---------- the conversion ----------
 // opt: {mode: 'bayer'|'linear', proj, wb: preset | [4 numbers], half, ev, lens, rotate, name, meta}
 export function convert(C, dec, opt, progress) {
-  const p = C.projections[opt.proj], L = load4(dec, opt.half);
+  const p = C.projections[opt.proj], L = opt.L || load4(dec, opt.half), O3 = opt.out3 || null;   // out3: precomputed (denoised) project3
   const wbName = Array.isArray(opt.wb) ? 'grey' : opt.wb, n = neutral(C, opt.wb);
   const asn = asShot(p, n), {FM: M, T} = sceneFM(C, p, n), P = p.P, nr = p.n_ref, peak = p.peak;
   const N = L.w * L.h, PP = P.map(r => r.map((v, c) => v / nr[c]));
@@ -180,7 +194,8 @@ export function convert(C, dec, opt, progress) {
   for (let y = 0; y < L.h; y++) {
     for (let x = 0; x < L.w; x++) {
       const i = y * L.w + x, o = i * 4, v = [0, 0, 0];
-      for (let k = 0; k < 3; k++) v[k] = PP[k][0] * L.img[o] + PP[k][1] * L.img[o + 1] + PP[k][2] * L.img[o + 2] + PP[k][3] * L.img[o + 3];
+      if (O3) for (let k = 0; k < 3; k++) v[k] = O3[i * 3 + k];
+      else for (let k = 0; k < 3; k++) v[k] = PP[k][0] * L.img[o] + PP[k][1] * L.img[o + 1] + PP[k][2] * L.img[o + 2] + PP[k][3] * L.img[o + 3];
       if (v[0] < 0 || v[1] < 0 || v[2] < 0) neg++;
       if (y % thumbStep === 0 && x % thumbStep === 0) { const t = ((y / thumbStep) * tw + x / thumbStep) * 3; for (let k = 0; k < 3; k++) tl[t + k] = Math.max(0, v[k] / asn[k]); }
       if (opt.mode === 'bayer') {
@@ -204,7 +219,7 @@ export function convert(C, dec, opt, progress) {
   const extra = [[50721, 10, srat(s1.CM)], [50722, 10, srat(s2.CM)], [50778, 3, [17]], [50779, 3, [21]], [50964, 10, srat(s1.FM)], [50965, 10, srat(s2.FM)],
     [50728, 5, srat(asn)], [50730, 10, srat([Math.log2(peak) + (opt.ev || 0)], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
   const info = {f828_rgbe: 2, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: null,
-    half: !!opt.half, ev: opt.ev || 0, denoise: 0, rotate: opt.rotate || 0, source: opt.name || '', converter: 'web', ...(opt.meta || {})};
+    half: !!opt.half, ev: opt.ev || 0, denoise: +(opt.denoise || 0).toFixed(2), rotate: opt.rotate || 0, source: opt.name || '', converter: 'web', ...(opt.meta || {})};
   if (opt.lens !== false && dec.focal) { const lc = opcodeList3(C, dec.focal); extra.push([51022, 7, lc.bytes]); info.lens = {focal_mm: lc.f, zoom: +lc.zoom.toFixed(4)}; }
   extra.push([270, 2, 'F828 RGBE ' + JSON.stringify(info) + '\0']);
   const blob = writeDNG(q, w, opt.mode === 'bayer' ? h : L.h, opt.mode === 'bayer', extra, p.model, {data: tdata, w: tw, h: th}, ORIENT[(opt.rotate || 0) % 360]);

@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -68,9 +68,12 @@
         <li><b>Bayer</b> DNGs open in Resolve and nearly everything; <b>Linear</b> ones in Camera Raw, Lightroom, LibRaw.
         <b>Half size</b>: exact colour, a quarter of the pixels (use with Linear). <b>EV</b>: exposure stored in the DNG.</li>
         <li><b>Rotate</b> (⟲ ⟳ or [ ]): written as the DNG's orientation.</li>
+        <li><b>Neural denoise</b>: darktable's RawNIND model runs in the page (WebGPU on the graphics card where the browser has it,
+        else the processor) and the denoised pixels go into the DNG. The first use downloads the 30 MB model; a full photo takes
+        roughly 5–30 s on WebGPU, minutes without it. <b>Amount</b> blends denoised and original.</li>
       </ul>
       <h2>Not in the browser version</h2>
-      <ul><li>Neural denoise, emerald-denoise colour, embedding calibrated profiles: use the desktop app
+      <ul><li>Emerald-denoise colour and embedding calibrated profiles: use the desktop app
       (<code>python gui/server.py</code>, see the repository).</li></ul>
       <p class="dim">Keys: ←/→ browse · space tick · Z fit/1:1 · I info · [ ] rotate.</p>
     </div>
@@ -96,6 +99,10 @@
     <label class="l" id="methodrow" style="display:none">Method <select id="method"><option value="adobe">Adobe matrix space</option><option value="opt">Optimised for the light</option></select></label>
     <label class="l" id="lightrow">Tuned for <select id="light" title="The light the colour matrix is optimised for"></select></label>
   </div></details>
+  <details class="panel" open><summary title="Noise reduction written into the DNG">Detail</summary><div class="pbody">
+    <label title="RawNIND neural denoiser (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included. The first use downloads the 30 MB model."><input type="checkbox" id="dn"> Neural denoise</label>
+    <div class="slider"><span>Amount</span><input type="range" id="dnamt" min="5" max="100" step="5" value="50" title="Blend of the denoised and original image, like Lightroom's Denoise amount"><output id="dnout">50</output></div>
+    <div class="note" id="dnnote" title="Uses the graphics card (WebGPU) when the browser has it, else the processor, which is several times slower.">Denoised pixels go into the DNG.</div></div></details>
   <details class="panel" open><summary title="Written into the DNG">Lens Corrections</summary><div class="pbody">
     <label title="Distortion + lateral chromatic aberration for the photo's focal length"><input type="checkbox" id="lens" checked> Remove distortion and colour fringes</label></div></details>
   <details class="panel"><summary title="Facts about this photo">Metadata</summary><div class="pbody"><div class="kv" id="stats"><div>—</div><div></div></div></div></details>
@@ -113,6 +120,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

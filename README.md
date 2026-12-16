@@ -36,7 +36,8 @@ with colour fitted to this camera, and documents how the fourth channel can and 
 ## Quick start
 **Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. Same colour,
 white balance, lens corrections and DNGs as the desktop app (verified identical tags, pixel values within 1/65535);
-the desktop app adds neural denoise, emerald denoise and profile embedding.
+neural denoise runs in the page too (WebGPU; about 4 s a photo on a recent Mac, same result as the desktop app).
+The desktop app adds emerald denoise and profile embedding.
 
 **Desktop app** (Python):
 ```bash
@@ -63,7 +64,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | Path | What |
 |---|---|
 | `gui/` | the desktop app: `server.py` (local web server) + `index.html` |
-| `docs/index.html`, `app.js`, `srf.js`, `convert.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
+| `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `denoise.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, neural denoise (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
 | `scripts/f828_to_3ch.py` | the converter (CLI and module) |
 | `scripts/wbcal.py` | white balance presets and the dual-illuminant calibration |
 | `scripts/ssf_estimate.py` | spectral sensitivities estimated from the chart shots; optimised matrices per illuminant |
@@ -87,7 +88,8 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 
 ## Licence
 Code, documents, chart measurements and sample raws: [MIT](LICENSE).
-The optional denoise model is not included: `get_model.py` downloads darktable's `rawdenoise-nind` (GPL-3.0,
-B. Brummer, UCLouvain). The traced Lelong et al. 2008 curves are derived from a CC BY article (see
+The neural denoise model is darktable's `rawdenoise-nind` (GPL-3.0, B. Brummer, UCLouvain): the browser converter
+loads an unmodified copy of its linear variant from `docs/models/` (see [its notice](docs/models/README.md)); the desktop
+app downloads the original with `get_model.py`. The traced Lelong et al. 2008 curves are derived from a CC BY article (see
 [SOURCES](docs/SOURCES.md)). Sony, DSC-F828, Adobe, Camera Raw, Lightroom and DaVinci Resolve are trademarks of
 their owners; this project is not affiliated with them.
