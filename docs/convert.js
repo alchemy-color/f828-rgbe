@@ -1,0 +1,212 @@
+// F828 RGBE in the browser: the same pipeline as scripts/f828_to_3ch.py + wbcal.py, using web/calib.json.
+// raw 4ch -> (bilinear demosaic | exact half size) -> P (raw / n_ref) -> 3-channel DNG (Bayer RGGB or linear),
+// AsShotNeutral + dual calibration (Std A / D65), BaselineExposure, lens WarpRectilinear, orientation, sRGB preview.
+
+export const ORIENT = {0: 1, 90: 6, 180: 3, 270: 8};
+const XYZ_D50_TO_SRGB = [[3.1339, -1.6169, -0.4906], [-0.9788, 1.9161, 0.0335], [0.0719, -0.2290, 1.4052]];
+const BRAD = [[0.9555766, -0.0230393, 0.0631636], [-0.0282895, 1.0099416, 0.0210077], [0.0122982, -0.0204830, 1.3299098]];
+const SRGB_D65 = [[3.2404542, -1.5371385, -0.4985314], [-0.9692660, 1.8760108, 0.0415560], [0.0556434, -0.2040259, 1.0572252]];
+const mm = (A, B) => A.map(r => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
+const mv = (A, v) => A.map(r => r.reduce((s, x, k) => s + x * v[k], 0));
+const XYZ_D50_TO_SRGB_THUMB = mm(SRGB_D65, BRAD);
+const diag = v => v.map((x, i) => v.map((_, j) => (i === j ? x : 0)));
+function inv3(m) {
+  const [[a, b, c], [d, e, f], [g, h, i]] = m, A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g, det = a * A + b * B + c * C;
+  return [[A, -(b * i - c * h), b * f - c * e], [B, a * i - c * g, -(a * f - c * d)], [C, -(a * h - b * g), a * e - b * d]].map(r => r.map(x => x / det));
+}
+function pinv34(P) {   // right pseudo-inverse of a 3x4: P^T (P P^T)^-1
+  const PT = P[0].map((_, j) => P.map(r => r[j])); return mm(PT, inv3(mm(P, PT)));
+}
+export function percentile(arr, q) {   // numpy 'linear'
+  const a = Float32Array.from(arr).sort(), k = (a.length - 1) * q / 100, f = Math.floor(k), c = Math.min(a.length - 1, f + 1);
+  return a[f] + (a[c] - a[f]) * (k - f);
+}
+
+// ---------- raw -> 4 channels ----------
+// half: exact (H/2, W/2, 4). full: bilinear per plane with scipy 'mirror' borders, like load4(); Float32Array (H*W*4).
+export function load4(d, half) {
+  const {raw, W, H, black, white, pattern} = d, h = H & ~1, w = W & ~1;
+  const sc = black.map(b => 1 / (white - b));
+  if (half) {
+    const oh = h / 2, ow = w / 2, out = new Float32Array(oh * ow * 4), clip = new Uint8Array(oh * ow);
+    for (let i = 0; i < oh; i++) for (let j = 0; j < ow; j++) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+      const c = pattern[dy][dx], v = raw[(2 * i + dy) * W + 2 * j + dx];
+      out[(i * ow + j) * 4 + c] = (v - black[c]) * sc[c]; if (v >= white - 64) clip[i * ow + j] = 1;
+    }
+    return {img: out, w: ow, h: oh, clip};
+  }
+  const out = new Float32Array(H * W * 4), K = [1, 2, 1];
+  const mir = (i, n) => (i < 0 ? -i : i >= n ? 2 * n - 2 - i : i);
+  let clipN = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const s = [0, 0, 0, 0], m = [0, 0, 0, 0];
+    for (let a = -1; a <= 1; a++) {
+      const yy = mir(y + a, H), ky = K[a + 1], prow = pattern[yy & 1];
+      for (let b = -1; b <= 1; b++) {
+        const xx = mir(x + b, W), c = prow[xx & 1], k = ky * K[b + 1], v = raw[yy * W + xx];
+        s[c] += k * (v - black[c]) * sc[c]; m[c] += k;
+      }
+    }
+    const o = (y * W + x) * 4; for (let c = 0; c < 4; c++) out[o + c] = s[c] / m[c];
+    if (raw[y * W + x] >= white - 64) clipN++;
+  }
+  return {img: out, w: W, h: H, clipFrac: clipN / (W * H)};
+}
+
+// ---------- white balance (wbcal.py) ----------
+export function cctOf(C, n4) {
+  const {T, n} = C.neutral_T; let best = [1e9, C.ref_T];
+  for (let i = 0; i < T.length; i++) {
+    const m = n[i]; let e = 0; for (let c = 0; c < 4; c++) e += Math.abs(Math.log((m[c] / m[1]) / (n4[c] / n4[1])));
+    if (e < best[0]) best = [e, T[i]];
+  }
+  return best[1];
+}
+export function neutral(C, wb) {
+  if (Array.isArray(wb)) { const mx = Math.max(...wb); return wb.map(v => v / mx); }
+  if (C.presets[wb]) return C.presets[wb].slice();
+  return C.presets.daylight.slice();
+}
+export function pick(L, x, y, r = 6) {   // grey pick on the half image at 0..1 coordinates -> neutral or error
+  const X = Math.floor(x * L.w), Y = Math.floor(y * L.h), ch = [[], [], [], []]; let clipped = false;
+  for (let yy = Math.max(0, Y - r); yy <= Math.min(L.h - 1, Y + r); yy++) for (let xx = Math.max(0, X - r); xx <= Math.min(L.w - 1, X + r); xx++) {
+    for (let c = 0; c < 4; c++) ch[c].push(L.img[(yy * L.w + xx) * 4 + c]); if (L.clip[yy * L.w + xx]) clipped = true;
+  }
+  const n = ch.map(a => percentile(a, 50));
+  if (n.some(v => v <= 0.002)) return {error: 'too dark to pick'};
+  if (clipped) return {error: 'clipped area'};
+  const mx = Math.max(...n); return {n: n.map(v => v / mx), level: mx};
+}
+export const asShot = (p, n) => { const a = mv(p.P, n.map((v, i) => v / p.n_ref[i])), mx = Math.max(...a); return a.map(v => v / mx); };
+export function sceneFM(C, p, n) {
+  const T = cctOf(C, n), s1 = p.slots['17'], s2 = p.slots['21'];
+  const g = Math.min(1, Math.max(0, (1 / T - 1 / s2.T) / (1 / s1.T - 1 / s2.T)));
+  return {FM: s1.FM.map((r, i) => r.map((v, j) => g * v + (1 - g) * s2.FM[i][j])), T};
+}
+export function renderMatrix(C, p, n) {   // 3x4: scene-white-balanced 4ch -> XYZ D50
+  const {FM, T} = sceneFM(C, p, n), a = asShot(p, n);
+  return {M: mm(mm(mm(FM, diag(a.map(v => 1 / v))), p.P), diag(n.map((v, i) => v / p.n_ref[i]))), T};
+}
+
+// ---------- preview (gui/server.py render) ----------
+export function render(C, L, proj, n, ev = null, rot = 0) {
+  const p = C.projections[proj], {M} = renderMatrix(C, p, n), A = mm(XYZ_D50_TO_SRGB, M), N = L.w * L.h;
+  const rgb = new Float32Array(N * 3), Y = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const v = [0, 1, 2, 3].map(c => L.img[i * 4 + c] / n[c]);
+    Y[i] = M[1][0] * v[0] + M[1][1] * v[1] + M[1][2] * v[2] + M[1][3] * v[3];
+    for (let k = 0; k < 3; k++) rgb[i * 3 + k] = A[k][0] * v[0] + A[k][1] * v[1] + A[k][2] * v[2] + A[k][3] * v[3];
+  }
+  if (ev === null) { const ys = Y.filter((_, i) => i % 7 === 0); const g = Math.min(0.18 / Math.max(percentile(ys, 50), 1e-4), 0.98 / Math.max(percentile(ys, 99.5), 1e-4)); ev = Math.log2(g); }
+  const gain = 2 ** ev, out = new ImageData(...(rot % 180 ? [L.h, L.w] : [L.w, L.h])), D = out.data;
+  const enc = new Uint8Array(4096); for (let i = 0; i < 4096; i++) { const x = i / 4095; enc[i] = Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)); }
+  for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
+    const i = y * L.w + x; let X = x, YY = y;
+    if (rot === 90) { X = L.h - 1 - y; YY = x; } else if (rot === 180) { X = L.w - 1 - x; YY = L.h - 1 - y; } else if (rot === 270) { X = y; YY = L.w - 1 - x; }
+    const o = (YY * out.width + X) * 4;
+    for (let k = 0; k < 3; k++) D[o + k] = enc[Math.max(0, Math.min(4095, Math.round(rgb[i * 3 + k] * gain * 4095)))];
+    D[o + 3] = 255;
+  }
+  return {image: out, ev};
+}
+
+// ---------- DNG writer (f828_to_3ch.write_dng) ----------
+const RAW_ONLY = new Set([51022, 254, 256, 257, 258, 259, 262, 273, 277, 278, 279, 284, 33421, 33422, 50710, 50711, 50713, 50714, 50717]);
+const srat = (v, d = 1000000) => v.flat().map(x => [Math.round(x * d), d]);
+function enc(typ, val) {
+  if (typ === 1 || typ === 7) return Uint8Array.from(val);
+  if (typ === 2) return new TextEncoder().encode(val);
+  const n = typ === 3 ? 2 : typ === 4 || typ === 11 ? 4 : 8, b = new DataView(new ArrayBuffer(n * val.length));
+  val.forEach((v, i) => {
+    if (typ === 3) b.setUint16(2 * i, v, true); else if (typ === 4) b.setUint32(4 * i, v, true);
+    else if (typ === 5) { b.setUint32(8 * i, v[0], true); b.setUint32(8 * i + 4, v[1], true); }
+    else if (typ === 10) { b.setInt32(8 * i, v[0], true); b.setInt32(8 * i + 4, v[1], true); }
+  });
+  return new Uint8Array(b.buffer);
+}
+function ifd(T, start, img, sub = null) {
+  T = [...T].sort((a, b) => a[0] - b[0]); const n = T.length, dataOff = start + 2 + 12 * n + 4, blob = [], offs = {};
+  let bl = 0;
+  for (const [tag, typ, val] of T) { const rb = enc(typ, val); if (rb.length > 4) { if (bl % 2) { blob.push(new Uint8Array(1)); bl++; } offs[tag] = dataOff + bl; blob.push(rb); bl += rb.length; } }
+  if (bl % 2) { blob.push(new Uint8Array(1)); bl++; }
+  const imgOff = dataOff + bl, head = new DataView(new ArrayBuffer(2 + 12 * n + 4));
+  head.setUint16(0, n, true);
+  T.forEach(([tag, typ, val], i) => {
+    if (tag === 273) val = [imgOff]; if (tag === 330) val = [sub];
+    const rb = enc(typ, val), cnt = typ === 2 || typ === 1 || typ === 7 ? rb.length : val.length, e = 2 + 12 * i;
+    head.setUint16(e, tag, true); head.setUint16(e + 2, typ, true); head.setUint32(e + 4, cnt, true);
+    if (rb.length <= 4) rb.forEach((b, k) => head.setUint8(e + 8 + k, b)); else head.setUint32(e + 8, offs[tag], true);
+  });
+  const parts = [new Uint8Array(head.buffer), ...blob, img]; let len = parts.reduce((s, p) => s + p.length, 0);
+  if (len % 2) { parts.push(new Uint8Array(1)); len++; }
+  return {parts, len};
+}
+function writeDNG(q, w, h, cfa, extra, model, thumb, orientation) {
+  const spp = cfa ? 1 : 3, img = new Uint8Array(q.buffer, q.byteOffset, q.byteLength);
+  const T = [[254, 4, [0]], [256, 4, [w]], [257, 4, [h]], [258, 3, Array(spp).fill(16)], [259, 3, [1]], [262, 3, [cfa ? 32803 : 34892]],
+    [271, 2, 'SONY\0'], [272, 2, model + '\0'], [273, 4, [0]], [274, 3, [orientation]], [277, 3, [spp]], [278, 4, [h]],
+    [279, 4, [img.length]], [284, 3, [1]], [305, 2, 'f828_to_3ch (web)\0'],
+    [50706, 1, [1, 4, 0, 0]], [50707, 1, [1, 3, 0, 0]], [50708, 2, 'Sony ' + model + '\0'],
+    [50714, 4, Array(spp).fill(0)], [50717, 4, Array(spp).fill(65535)]];
+  if (cfa) T.push([33421, 3, [2, 2]], [33422, 1, [0, 1, 1, 2]], [50710, 1, [0, 1, 2]], [50711, 3, [1]], [50713, 3, [1, 1]]);
+  T.push(...extra);
+  const timg = thumb.data, T0 = T.filter(t => !RAW_ONLY.has(t[0])).concat([[254, 4, [1]], [256, 4, [thumb.w]], [257, 4, [thumb.h]],
+    [258, 3, [8, 8, 8]], [259, 3, [1]], [262, 3, [2]], [273, 4, [0]], [277, 3, [3]], [278, 4, [thumb.h]], [279, 4, [timg.length]], [284, 3, [1]], [330, 4, [0]]]);
+  const T1 = T.filter(t => RAW_ONLY.has(t[0]));
+  const a = ifd(T0, 8, timg, 0), sub = 8 + a.len, b = ifd(T0, 8, timg, sub), c = ifd(T1, sub, img);
+  const hdr = new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0]);
+  return new Blob([hdr, ...b.parts, ...c.parts], {type: 'image/x-adobe-dng'});
+}
+function opcodeList3(C, focal) {
+  const f = Math.min(51, Math.max(7.1, Math.round(focal * 10) / 10)).toFixed(1), ks = C.lens[f].k;
+  const dv = new DataView(new ArrayBuffer(4 + 16 + 4 + 3 * 48 + 16)); let o = 0;
+  const u = v => { dv.setUint32(o, v, false); o += 4; }, d = v => { dv.setFloat64(o, v, false); o += 8; };
+  u(1); u(1); u(0x01030000); u(0); u(4 + 3 * 48 + 16); u(3);
+  for (const k of ks) { k.forEach(d); d(0); d(0); }
+  d(0.5); d(0.5);
+  return {bytes: Array.from(new Uint8Array(dv.buffer)), zoom: 1 / C.lens[f].zoom, f: +f};
+}
+
+// ---------- the conversion ----------
+// opt: {mode: 'bayer'|'linear', proj, wb: preset | [4 numbers], half, ev, lens, rotate, name, meta}
+export function convert(C, dec, opt, progress) {
+  const p = C.projections[opt.proj], L = load4(dec, opt.half);
+  const wbName = Array.isArray(opt.wb) ? 'grey' : opt.wb, n = neutral(C, opt.wb);
+  const asn = asShot(p, n), {FM: M, T} = sceneFM(C, p, n), P = p.P, nr = p.n_ref, peak = p.peak;
+  const N = L.w * L.h, PP = P.map(r => r.map((v, c) => v / nr[c]));
+  const h = opt.mode === 'bayer' ? L.h & ~1 : L.h, w = opt.mode === 'bayer' ? L.w & ~1 : L.w;
+  const q = new Uint16Array(opt.mode === 'bayer' ? h * w : N * 3); let neg = 0;
+  const thumbStep = Math.max(1, Math.floor(L.w / 256)), tw = Math.ceil(L.w / thumbStep), th = Math.ceil(L.h / thumbStep), tl = new Float32Array(tw * th * 3);
+  for (let y = 0; y < L.h; y++) {
+    for (let x = 0; x < L.w; x++) {
+      const i = y * L.w + x, o = i * 4, v = [0, 0, 0];
+      for (let k = 0; k < 3; k++) v[k] = PP[k][0] * L.img[o] + PP[k][1] * L.img[o + 1] + PP[k][2] * L.img[o + 2] + PP[k][3] * L.img[o + 3];
+      if (v[0] < 0 || v[1] < 0 || v[2] < 0) neg++;
+      if (y % thumbStep === 0 && x % thumbStep === 0) { const t = ((y / thumbStep) * tw + x / thumbStep) * 3; for (let k = 0; k < 3; k++) tl[t + k] = Math.max(0, v[k] / asn[k]); }
+      if (opt.mode === 'bayer') {
+        if (y >= h || x >= w) continue;
+        const k = (y & 1) === 0 ? ((x & 1) === 0 ? 0 : 1) : ((x & 1) === 0 ? 1 : 2);
+        q[y * w + x] = Math.round(Math.min(1, Math.max(0, v[k] / peak)) * 65535);
+      } else for (let k = 0; k < 3; k++) q[i * 3 + k] = Math.round(Math.min(1, Math.max(0, v[k] / peak)) * 65535);
+    }
+    if (progress && y % 64 === 0) progress(y / L.h);
+  }
+  // thumbnail: as Camera Raw renders it at As Shot (auto exposure + EV)
+  const A = mm(XYZ_D50_TO_SRGB_THUMB, M), tn = tw * th, Ys = new Float32Array(tn);
+  for (let i = 0; i < tn; i++) Ys[i] = M[1][0] * tl[i * 3] + M[1][1] * tl[i * 3 + 1] + M[1][2] * tl[i * 3 + 2];
+  const g = Math.min(0.18 / Math.max(percentile(Ys, 50), 1e-4), 0.98 / Math.max(percentile(Ys, 99.5), 1e-4)) * 2 ** (opt.ev || 0);
+  const tdata = new Uint8Array(tn * 3);
+  for (let i = 0; i < tn; i++) for (let k = 0; k < 3; k++) {
+    let x = (A[k][0] * tl[i * 3] + A[k][1] * tl[i * 3 + 1] + A[k][2] * tl[i * 3 + 2]) * g; x = Math.min(1, Math.max(0, x));
+    tdata[i * 3 + k] = Math.floor((x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055) * 255 + 0.5);
+  }
+  const s1 = p.slots['17'], s2 = p.slots['21'];
+  const extra = [[50721, 10, srat(s1.CM)], [50722, 10, srat(s2.CM)], [50778, 3, [17]], [50779, 3, [21]], [50964, 10, srat(s1.FM)], [50965, 10, srat(s2.FM)],
+    [50728, 5, srat(asn)], [50730, 10, srat([Math.log2(peak) + (opt.ev || 0)], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
+  const info = {f828_rgbe: 2, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: null,
+    half: !!opt.half, ev: opt.ev || 0, denoise: 0, rotate: opt.rotate || 0, source: opt.name || '', converter: 'web', ...(opt.meta || {})};
+  if (opt.lens !== false && dec.focal) { const lc = opcodeList3(C, dec.focal); extra.push([51022, 7, lc.bytes]); info.lens = {focal_mm: lc.f, zoom: +lc.zoom.toFixed(4)}; }
+  extra.push([270, 2, 'F828 RGBE ' + JSON.stringify(info) + '\0']);
+  const blob = writeDNG(q, w, opt.mode === 'bayer' ? h : L.h, opt.mode === 'bayer', extra, p.model, {data: tdata, w: tw, h: th}, ORIENT[(opt.rotate || 0) % 360]);
+  return {blob, wb_K: T, neg: neg / N, w, h: opt.mode === 'bayer' ? h : L.h, model: 'Sony ' + p.model};
+}

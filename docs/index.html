@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F828 RGBE — online converter</title>
+<meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+  #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+     border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
+  #drop.over { border-color:#888; color:var(--hi); }
+  #drop b { color:var(--hi); font-weight:400; font-size:18px; }
+  #drop .row { gap:10px; } .privacy { font-size:11px; max-width:420px; line-height:1.5; }
+  .badge.web { color:#9cc3ff; }
+  #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(20,20,20,.9); padding:10px 16px; border-radius:4px; display:none; z-index:4; color:var(--hi); }
+  a { color:#9cc3ff; }
+</style>
+</head>
+<body>
+<header>
+  <div class="plate"><img src="icon.svg" alt=""><b>F828 <span>RGBE</span></b><small>four-colour raws → 3-channel DNG · in your browser, nothing is uploaded</small></div>
+  <nav class="modules" id="viewseg"><button data-v="photo" class="on" title="Browse, preview and convert">Develop</button><span>|</span><button data-v="help" title="What this does">Help</button><span>|</span><a href="https://github.com/alchemy-color/f828-rgbe" style="color:#6d6d6d;font-weight:300;font-size:17px;text-decoration:none" title="Source, desktop app and technical notes">GitHub</a></nav>
+</header>
+
+<nav id="left">
+  <details class="panel" open><summary title="Raws you opened in this tab">Photos<button class="add" id="addbtn" title="Open F828 raws (.SRF)">+</button></summary>
+    <div class="pbody"><div class="fold on"><span class="nm">This session</span><span class="n" id="count">0</span></div>
+    <div class="note" title="Files are read in this tab only; nothing leaves your computer.">+ or drag .SRF files anywhere.</div>
+    <input type="file" id="files" accept=".srf,.SRF" multiple style="display:none"></div>
+  </details>
+  <details class="panel" open><summary title="What was converted">Activity</summary><div class="pbody"><div id="log"><span class="dim">Conversions appear here.</span></div></div></details>
+</nav>
+
+<main>
+  <div id="stage">
+    <div id="drop"><b>Open Sony DSC-F828 raws</b><span>Drop .SRF files here, or</span>
+      <div class="row"><button class="lrbtn prim" id="openbtn" style="flex:none">Choose files…</button><button class="lrbtn" id="samplebtn" style="flex:none" title="Download the 17 MB sample raw DSC01867 from the GitHub repository">Try the sample photo</button></div>
+      <span class="privacy">Everything runs in this page: the raw is decoded, colour-converted and written as a DNG on your computer.
+      Works in current Chrome, Edge, Safari and Firefox.</span></div>
+    <div id="view">
+      <img id="prev" alt="" style="display:none">
+      <div id="mark"></div>
+    </div>
+    <div id="info"></div>
+    <div id="busy"></div>
+    <div id="help">
+      <h2>What this does</h2>
+      <p>The Sony DSC-F828 has a four-colour sensor (red, green, blue and <b>emerald</b>). Most raw software only
+      understands three colours, so its <code>.SRF</code> raws open badly or not at all. This page converts them into
+      standard <b>3-channel DNGs</b> with colour calibrated for this camera. It is the browser version of the
+      <a href="https://github.com/alchemy-color/f828-rgbe">F828 RGBE</a> converter and gives the same DNGs.</p>
+      <h2>How</h2>
+      <ol><li>Open raws (+, drag and drop, or the sample).</li><li>Leave the settings: they start at the best options.</li>
+      <li><b>Convert photo</b> downloads a DNG; <b>Convert selected</b> converts every ticked photo (Chrome / Edge ask for a folder,
+      other browsers download each file).</li></ol>
+      <h2>Settings</h2>
+      <ul>
+        <li><b>White balance</b>: the DNG is not white-balanced; it carries an As Shot white balance and a two-light calibration, so
+        presets and the temperature slider work in Resolve, Camera Raw and Lightroom. <i>As Shot</i> = the camera's setting
+        (Auto → Daylight). Presets match the F828's. <i>Picked</i>: click a grey or white area.</li>
+        <li><b>Colour</b>: by default the DNG holds the sensor's R, G, B with a matrix fitted for this camera (the most accurate on the
+        test charts). <i>Include the emerald channel</i> mixes four channels into three instead: Adobe's matrix space, or
+        a noise-limited optimum for a light.</li>
+        <li><b>Lens corrections</b>: distortion and colour fringes for the photo's focal length, applied by Camera Raw, Lightroom and Apple
+        apps (Resolve ignores them).</li>
+        <li><b>Bayer</b> DNGs open in Resolve and nearly everything; <b>Linear</b> ones in Camera Raw, Lightroom, LibRaw.
+        <b>Half size</b>: exact colour, a quarter of the pixels (use with Linear). <b>EV</b>: exposure stored in the DNG.</li>
+        <li><b>Rotate</b> (⟲ ⟳ or [ ]): written as the DNG's orientation.</li>
+      </ul>
+      <h2>Not in the browser version</h2>
+      <ul><li>Neural denoise, emerald-denoise colour, embedding calibrated profiles: use the desktop app
+      (<code>python gui/server.py</code>, see the repository).</li></ul>
+      <p class="dim">Keys: ←/→ browse · space tick · Z fit/1:1 · I info · [ ] rotate.</p>
+    </div>
+  </div>
+  <div class="toolbar"><span class="zoomctl" id="zoomctl" title="Z = Fit / 1:1 · drag moves when zoomed">
+    <button data-z="fit" class="on">Fit</button><button data-z="1" title="One screen pixel = 2 sensor pixels (the preview is half size)">1:1</button></span>
+    <span class="zoomctl"><button id="rotl" title="Rotate left ([), written into the DNG"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3 2v3.5h3.5"/></svg></button><button id="rotr" title="Rotate right (]), written into the DNG"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2v3.5H9.5"/></svg></button></span>
+    <span id="capt"></span><span class="hint">click = pick white · I = info · ←/→ · [ ] rotate</span><span id="spin"></span></div>
+</main>
+
+<aside>
+  <details class="panel" open><summary title="Brightness distribution of the preview">Histogram</summary>
+    <div class="pbody"><canvas id="histo"></canvas><div class="hinfo"><span id="hl"></span><span id="hr"></span></div></div></details>
+  <details class="panel" open><summary title="White balance and preview exposure">Basic</summary><div class="pbody">
+    <label class="l">WB <span class="dim" id="wbnote"></span></label>
+    <div class="seg" id="wbseg"><button data-v="asshot" class="on" title="The camera's setting (Auto → Daylight)">As Shot</button><button data-v="daylight" title="F828 Daylight preset">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset">Cloudy</button><button data-v="shade" title="F828 Shade preset">Shade</button><button data-v="tungsten" title="F828 Tungsten preset">Tungsten</button><button data-v="pick" title="From the spot you clicked">Picked</button></div>
+    <div class="note" title="Presets and the Temp slider still work in your raw app.">Sets the DNG's As Shot white. Picked: click a grey area.</div>
+    <div class="slider"><span>Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Preview only; double-click = auto"><output id="evout">auto</output></div>
+    <label style="margin-top:0"><input type="checkbox" id="auto" checked> Auto exposure (preview only)</label>
+  </div></details>
+  <details class="panel" open><summary title="How the four sensor colours become three">Color</summary><div class="pbody">
+    <label title="Mix the 4th (emerald) channel in. Off = the most accurate, least noisy option on the charts"><input type="checkbox" id="emerald"> Include the emerald channel</label>
+    <label class="l" id="methodrow" style="display:none">Method <select id="method"><option value="adobe">Adobe matrix space</option><option value="opt">Optimised for the light</option></select></label>
+    <label class="l" id="lightrow">Tuned for <select id="light" title="The light the colour matrix is optimised for"></select></label>
+  </div></details>
+  <details class="panel" open><summary title="Written into the DNG">Lens Corrections</summary><div class="pbody">
+    <label title="Distortion + lateral chromatic aberration for the photo's focal length"><input type="checkbox" id="lens" checked> Remove distortion and colour fringes</label></div></details>
+  <details class="panel"><summary title="Facts about this photo">Metadata</summary><div class="pbody"><div class="kv" id="stats"><div>—</div><div></div></div></div></details>
+  <details class="panel" open><summary title="DNG type, size and name">Export</summary><div class="pbody">
+    <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Re-mosaicked RGGB: Resolve and nearly all apps">Bayer (RGGB)</button><button data-v="linear" title="3 samples per pixel: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
+    <div class="row"><label class="grow" title="Exact colour per 2×2 cell, a quarter of the pixels"><input type="checkbox" id="half"> Half size</label><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label></div>
+    <div class="note" id="combonote" style="color:var(--warn)"></div>
+    <div class="note mono" id="namePreview" style="word-break:break-all;font-family:ui-monospace,Menlo,monospace"></div>
+  </div></details>
+  <div class="foot"><button class="lrbtn prim" id="one" title="Convert the photo in the loupe and download the DNG">Convert photo</button><button class="lrbtn" id="sel" title="Convert the ticked photos">Convert selected (0)</button></div>
+</aside>
+
+<footer>
+  <div class="stripbar"><b>Filmstrip</b><span id="nshown"></span><span class="sp"></span><span id="nsel"></span>
+    <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
+  <div id="list"></div>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

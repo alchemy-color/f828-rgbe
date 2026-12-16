@@ -10,6 +10,8 @@ colour planes, so DaVinci Resolve, RawTherapee and most raw libraries open them 
 Camera Raw handles them natively. This project converts them into standard **3-channel DNGs** that open everywhere,
 with colour fitted to this camera, and documents how the fourth channel can and cannot be used.
 
+### ▶ [Convert in your browser](https://alchemy-color.github.io/f828-rgbe/) — no installation, nothing is uploaded
+
 | Camera JPEG | DNG from this converter (flat matrix render, no tone curve) |
 |---|---|
 | ![](docs/img/DSC01867_camera.jpg) | ![](docs/img/DSC01867_dng.jpg) |
@@ -18,7 +20,7 @@ with colour fitted to this camera, and documents how the fourth channel can and 
 - **Any raw app.** Bayer (RGGB) DNGs for Resolve and nearly everything else, or linear 3-channel DNGs for
   Camera Raw, Lightroom and LibRaw.
 - **Calibrated colour.** The sensor's own R, G, B with a colour matrix fitted from estimated spectral sensitivities;
-  more accurate than Adobe's 4-colour matrix on every test chart (ΔE00 2.1–2.4 against 2.6–2.7).
+  more accurate than Adobe's 4-colour matrix on the test charts (ΔE00 2.2–2.4 against 2.6–2.7).
 - **Real white balance.** The data is not white-balanced. Each DNG carries As Shot white balance and a two-illuminant
   calibration, so presets and the temperature slider work in every app. The F828's own presets are matched.
 - **Lens corrections.** Distortion and lateral chromatic aberration for every focal length, written as a DNG opcode
@@ -32,6 +34,11 @@ with colour fitted to this camera, and documents how the fourth channel can and 
 - **Camera Raw profiles** for the converted DNGs (one per colour method and illuminant).
 
 ## Quick start
+**Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. Same colour,
+white balance, lens corrections and DNGs as the desktop app (verified identical tags, pixel values within 1/65535);
+the desktop app adds neural denoise, emerald denoise and profile embedding.
+
+**Desktop app** (Python):
 ```bash
 git clone https://github.com/alchemy-color/f828-rgbe && cd f828-rgbe
 python3 -m venv .venv && . .venv/bin/activate
@@ -55,7 +62,8 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 ## What's in the repo
 | Path | What |
 |---|---|
-| `gui/` | the app: `server.py` (local web server) + `index.html` |
+| `gui/` | the desktop app: `server.py` (local web server) + `index.html` |
+| `docs/index.html`, `app.js`, `srf.js`, `convert.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
 | `scripts/f828_to_3ch.py` | the converter (CLI and module) |
 | `scripts/wbcal.py` | white balance presets and the dual-illuminant calibration |
 | `scripts/ssf_estimate.py` | spectral sensitivities estimated from the chart shots; optimised matrices per illuminant |

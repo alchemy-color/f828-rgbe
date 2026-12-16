@@ -11,7 +11,7 @@
           --cR:#e0564a; --cG:#5cc45c; --cB:#4f86e8; --cE:#2fc6b0; }
   * { box-sizing:border-box; }
   body { margin:0; font:12px/1.4 -apple-system, "Helvetica Neue", system-ui, sans-serif; background:var(--line); color:var(--text); height:100vh;
-         display:grid; grid-template-columns: 232px 1fr 300px; grid-template-rows: 44px 1fr 132px; gap:0 1px; overflow:hidden; user-select:none; }
+         display:grid; grid-template-columns: clamp(180px, 19vw, 240px) 1fr clamp(250px, 25vw, 310px); grid-template-rows: 38px 1fr clamp(96px, 17vh, 140px); gap:0 1px; overflow:hidden; user-select:none; }
   input, select, textarea { user-select:text; }
   .dim { color:var(--dim); }
   /* top bar: identity plate left, module picker right */
@@ -20,7 +20,7 @@
   .plate b { font-size:15px; font-weight:500; color:var(--hi); letter-spacing:.2px; } .plate b span { color:var(--dim); font-weight:300; }
   .plate small { color:var(--dim); font-size:11px; }
   .modules { margin-left:auto; display:flex; align-items:center; gap:4px; }
-  .modules button { background:none; border:0; color:#6d6d6d; font:300 17px -apple-system, "Helvetica Neue", sans-serif; cursor:pointer; padding:2px 6px; }
+  .modules button { background:none; border:0; color:#6d6d6d; font:300 16px -apple-system, "Helvetica Neue", sans-serif; cursor:pointer; padding:2px 6px; }
   .modules button:hover { color:var(--text); } .modules button.on { color:var(--hi); font-weight:400; } .modules span { color:#444; font-weight:200; font-size:16px; }
   /* side panels */
   nav#left, aside { background:var(--panel); overflow-y:auto; display:flex; flex-direction:column; }
@@ -31,7 +31,7 @@
   details.panel > summary::-webkit-details-marker { display:none; }
   details.panel > summary::after { content:'◀'; font-size:8px; color:#777; margin-left:6px; } details.panel[open] > summary::after { content:'▼'; }
   nav#left details.panel > summary::after { margin-left:auto; }
-  .pbody { padding:8px 12px 12px; }
+  .pbody { padding:8px 12px 10px; }
   summary .add { margin-left:auto; background:none; border:0; color:#aaa; font-size:17px; line-height:1; cursor:pointer; padding:0 2px; }
   summary .add:hover { color:var(--hi); } nav#left summary .add + * { display:none; }
   /* folders */
@@ -52,14 +52,16 @@
   #view img { max-width:100%; max-height:100%; cursor:crosshair; display:block; box-shadow:0 0 0 1px #000, 0 6px 22px rgba(0,0,0,.5);
      transform-origin:0 0; will-change:transform; }
   #view.zoomed img { cursor:grab; } #view.drag img { cursor:grabbing; }
-  .zoomctl { display:flex; gap:2px; align-items:center; } .zoomctl button { background:none; border:1px solid #3c3c3c; color:var(--dim); font:inherit; font-size:11px;
-     padding:1px 7px; cursor:pointer; border-radius:2px; } .zoomctl button:hover { color:var(--hi); } .zoomctl button.on { background:#505050; color:var(--hi); }
+  .zoomctl { display:flex; gap:3px; align-items:center; } .zoomctl svg { display:block; } .zoomctl button { background:none; border:1px solid #3c3c3c; color:var(--dim); font:inherit; font-size:12px;
+     padding:3px 9px; min-width:30px; cursor:pointer; border-radius:2px; } .zoomctl button:hover { color:var(--hi); } .zoomctl button.on { background:#505050; color:var(--hi); }
   #info { position:absolute; top:12px; left:14px; z-index:3; pointer-events:none; font-size:13px; line-height:1.35; color:#eee;
      text-shadow:0 1px 2px #000, 0 0 6px rgba(0,0,0,.8); display:none; }
   #info .t { font-size:16px; font-weight:500; } #info .s { color:#cfcfcf; font-size:12px; }
   #view .msg { position:absolute; color:var(--dim); font-size:14px; font-weight:300; }
   #mark { position:absolute; width:16px; height:16px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 0 1px #000; pointer-events:none; display:none; transform:translate(-50%,-50%); }
-  .toolbar { height:30px; white-space:nowrap; overflow:hidden; display:flex; align-items:center; gap:14px; padding:0 14px; background:#232323; border-top:1px solid var(--line); color:var(--dim); font-size:11px; }
+  .toolbar { height:34px; white-space:nowrap; overflow:hidden; display:flex; align-items:center; gap:12px; padding:0 12px; background:#232323; border-top:1px solid var(--line); color:var(--dim); font-size:12px; }
+  .toolbar .hint { color:#6a6a6a; } @container (max-width: 640px) { .toolbar .hint { display:none; } }
+  main { container-type:inline-size; }
   #spin { margin-left:auto; } #capt { color:var(--text); overflow:hidden; text-overflow:ellipsis; min-width:0; } .toolbar > span:not(#capt) { flex:none; }
   #tech, #help { position:absolute; inset:0; overflow-y:auto; display:none; background:var(--loupe); }
   #tech { padding:18px 22px 40px; }
@@ -100,27 +102,27 @@
   input[type=checkbox] { accent-color:#9a9a9a; }
   button.sm { background:linear-gradient(#3b3b3b, #303030); color:var(--text); border:1px solid #151515; border-radius:3px; padding:3px 9px; font:inherit; cursor:pointer; white-space:nowrap; }
   button.sm:hover { background:linear-gradient(#454545, #383838); }
-  .lrbtn { flex:1; background:linear-gradient(#4a4a4a, #3a3a3a); color:var(--hi); border:1px solid #111; border-radius:3px; padding:6px 8px; font:inherit; cursor:pointer; }
+  .lrbtn { flex:1; background:linear-gradient(#4a4a4a, #3a3a3a); color:var(--hi); border:1px solid #111; border-radius:3px; padding:7px 6px; font-size:12.5px; white-space:nowrap; font:inherit; cursor:pointer; }
   .lrbtn:hover { background:linear-gradient(#555, #444); } .lrbtn.prim { background:linear-gradient(#5d6f80, #4b5a69); }
   button:disabled { opacity:.45; cursor:default; }
-  .note { color:var(--dim); font-size:11px; margin-top:4px; line-height:1.35; }
+  .note { color:var(--dim); font-size:11.5px; margin-top:5px; line-height:1.4; }
   .kv { display:grid; grid-template-columns: auto 1fr; gap:3px 10px; font-size:11.5px; } .kv div:nth-child(odd) { color:var(--dim); }
   .kv .mono { font:10.5px ui-monospace, Menlo, monospace; }
   .chips { display:flex; gap:4px; } .chips span { font:10.5px ui-monospace, Menlo, monospace; padding:0 3px; border-radius:2px; background:#1c1c1c; }
   /* filmstrip */
   footer { grid-column:1/4; background:var(--strip); display:flex; flex-direction:column; border-top:1px solid #000; min-width:0; }
-  .stripbar { height:26px; display:flex; align-items:center; gap:10px; padding:0 12px; font-size:11px; color:var(--dim); border-bottom:1px solid #0c0c0c; }
+  .stripbar { height:24px; flex:none; display:flex; align-items:center; gap:10px; padding:0 12px; font-size:11px; color:var(--dim); border-bottom:1px solid #0c0c0c; }
   .stripbar b { color:var(--text); font-weight:500; } .stripbar .sp { flex:1; }
   .stripbar button { background:none; border:0; color:var(--dim); cursor:pointer; font:inherit; } .stripbar button:hover { color:var(--hi); }
-  #list { flex:1; display:flex; gap:3px; overflow-x:auto; overflow-y:hidden; padding:6px 8px; align-items:stretch; }
-  .item { position:relative; flex:none; width:118px; background:#2c2c2c; border:1px solid #0e0e0e; border-radius:2px; padding:5px 5px 3px; cursor:pointer;
+  #list { flex:1; min-height:0; display:flex; gap:4px; overflow-x:auto; overflow-y:hidden; padding:5px 8px 7px; align-items:stretch; }
+  .item { position:relative; flex:none; aspect-ratio:4/3.3; height:100%; background:#2c2c2c; border:1px solid #0e0e0e; border-radius:2px; padding:5px 5px 3px; cursor:pointer;
      display:flex; flex-direction:column; align-items:center; }
   .item:hover { background:#363636; } .item.sel { background:#3c3c3c; } .item.cur { background:#5a5a5a; }
-  .item img { width:100%; height:62px; object-fit:contain; background:#111; }
-  .item .nm { font-size:10.5px; color:#bbb; margin-top:3px; white-space:nowrap; } .item.cur .nm { color:#fff; }
+  .item img { width:100%; flex:1; min-height:0; object-fit:contain; background:#111; }
+  .item .nm { font-size:11.5px; color:#bbb; margin-top:3px; white-space:nowrap; } .item.cur .nm { color:#fff; }
   .item input { position:absolute; top:6px; left:6px; margin:0; opacity:.0; } .item:hover input, .item input:checked { opacity:1; }
   .badges { position:absolute; top:6px; right:6px; display:flex; gap:2px; }
-  .badge { font-size:9px; padding:0 3px; border-radius:2px; background:rgba(20,20,20,.85); color:var(--ok); }
+  .badge { font-size:10px; padding:0 4px; border-radius:2px; background:rgba(20,20,20,.85); color:var(--ok); }
   .badge.wb { color:var(--warn); }
   .item.hide { display:none; }
   ::-webkit-scrollbar { width:9px; height:9px; } ::-webkit-scrollbar-thumb { background:#444; border-radius:5px; border:2px solid transparent; background-clip:padding-box; }
@@ -136,7 +138,7 @@
 <nav id="left">
   <details class="panel" open><summary title="Your raw folders: click to filter, + to add">Folders<button class="add" id="addsrc" title="Add a folder of F828 raws (.SRF)">+</button></summary>
     <div class="pbody"><div class="fold on" id="allph" title="Show the photos of every folder"><span class="nm">All photographs</span><span class="n" id="count"></span></div><div id="srcs"></div>
-    <div class="note">+ adds a folder of F828 raws (subfolders included). Hover a folder and press × to remove it from the list (no files are touched).</div></div>
+    <div class="note" title="Subfolders are included. Hover a folder and press × to remove it from the list (no files are touched).">+ adds a raw folder · hover › × removes it</div></div>
   </details>
   <details class="panel" open><summary title="What was converted and where it went">Activity</summary><div class="pbody"><div id="log"><span class="dim">Conversions appear here.</span></div></div></details>
 </nav>
@@ -234,8 +236,8 @@
   </div>
   <div class="toolbar"><span class="zoomctl" id="zoomctl" title="Z = Fit / 1:1 · + / − · pinch or ctrl+scroll zooms at the pointer (scroll zooms in from Fit) · drag or scroll moves">
     <button data-z="fit" title="Fit the whole photo in the view (Z)" class="on">Fit</button><button data-z="0.5" title="Half size: one screen pixel = 2 sensor pixels">50%</button><button data-z="1" title="1:1: one screen pixel = one sensor pixel (Z)">1:1</button><button data-z="2" title="2:1: magnified, for checking fine detail and noise">2:1</button><span id="zpct" style="margin-left:6px"></span></span>
-    <span class="zoomctl"><button id="rotl" title="Rotate left 90° ([). Written into the DNG as its orientation; the pixels are not resampled">⟲</button><button id="rotr" title="Rotate right 90° (]). Written into the DNG as its orientation; the pixels are not resampled">⟳</button></span>
-    <span id="capt"></span><span>click = pick white · drag = move · I = info</span><span>←/→ browse · space = tick</span><span id="spin"></span></div>
+    <span class="zoomctl"><button id="rotl" title="Rotate left 90° ([). Written into the DNG as its orientation; the pixels are not resampled"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3 2v3.5h3.5"/></svg></button><button id="rotr" title="Rotate right 90° (]). Written into the DNG as its orientation; the pixels are not resampled"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2v3.5H9.5"/></svg></button></span>
+    <span id="capt"></span><span class="hint">click = pick white · drag = move · I = info · ←/→ · space = tick</span><span id="spin"></span></div>
 </main>
 
 <aside>
@@ -246,10 +248,10 @@
   <details class="panel" open><summary title="White balance and preview exposure">Basic</summary><div class="pbody">
     <label class="l">WB <span class="dim" id="wbnote"></span></label>
     <div class="seg" id="wbseg"><button data-v="asshot" title="The camera's own white balance setting, read from the photo (Auto → Daylight)" class="on">As Shot</button><button data-v="daylight" title="F828 Daylight preset: sunlit white walls render white">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset (warmer than Daylight)">Cloudy</button><button data-v="shade" title="F828 Shade preset (warmer still)">Shade</button><button data-v="tungsten" title="F828 Tungsten preset, for incandescent light">Tungsten</button><button data-v="pick" title="White balance from the grey or white spot you clicked in the photo">Picked</button></div>
-    <div class="note">Sets the DNG's As Shot white only: the data stays un-balanced, so Resolve and Camera Raw presets and the Temp slider still work. Picked: click a grey or white area.</div>
+    <div class="note" title="The data stays un-balanced, so Resolve and Camera Raw presets and the Temp slider still work.">Sets the DNG's As Shot white. Picked: click a grey area.</div>
     <div class="slider"><span>Exposure</span><input type="range" id="ev" title="Preview brightness only; does not change the DNG. Double-click = auto" min="-4" max="6" step="0.1" value="0"><output id="evout">auto</output></div>
-    <label style="margin-top:0"><input type="checkbox" id="auto" title="Set the preview brightness automatically for each photo" checked> Auto exposure (preview only)</label>
-    <div class="note">Exposure here changes the preview, not the DNG. For the DNG, use Export › EV.</div>
+    <label style="margin-top:0" title="Preview brightness only. For the DNG, use Export › EV."><input type="checkbox" id="auto" checked> Auto exposure (preview only)</label>
+
   </div></details>
 
   <details class="panel" open><summary title="How the four sensor colours become the DNG's three">Color</summary><div class="pbody">
@@ -267,19 +269,19 @@
   <details class="panel" open><summary title="Noise reduction">Detail</summary><div class="pbody">
     <label><input type="checkbox" id="dn" title="Clean noise with a neural network before the DNG is written (RawNIND model). Slower: about 10 s a photo"> Neural denoise</label>
     <div class="slider"><span>Amount</span><input type="range" id="dnamt" title="How much of the denoised image to use: 100 = full, 50 = half-way between original and denoised" min="0" max="100" step="5" value="50"><output id="dnout">50</output></div>
-    <div class="note" id="dnnote">RawNIND model (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG then holds denoised data and opens clean in every app, Resolve included. About 10 s a photo; the first preview takes a few seconds.</div>
+    <div class="note" id="dnnote" title="RawNIND model (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included.">Denoised pixels go into the DNG (~10 s a photo).</div>
   </div></details>
 
   <details class="panel" open><summary title="Distortion and colour-fringe correction written into the DNG">Lens Corrections</summary><div class="pbody">
     <label title="Distortion (lensfun data, smoothed) + lateral chromatic aberration (measured on 37 F828 raws), per focal length."><input type="checkbox" id="lens" checked> Remove distortion and colour fringes</label>
-    <div class="note">Written into the DNG for the photo's focal length. Camera Raw / Lightroom apply both, Apple apps the distortion only; Resolve ignores it. No vignetting yet.</div>
+    <div class="note" title="Written into the DNG for the photo's focal length. Camera Raw / Lightroom apply both, Apple apps the distortion only. No vignetting yet.">Applied by Camera Raw, Lightroom, Apple; not Resolve.</div>
   </div></details>
 
   <details class="panel"><summary title="Measured facts about this photo: white balance, levels, clipping, noise">Metadata</summary><div class="pbody"><div class="kv" id="stats"><div>—</div><div></div></div></div></details>
 
   <details class="panel" open><summary title="DNG type, size, folder and file name">Export</summary><div class="pbody">
     <div class="seg" id="modeseg"><button data-v="bayer" title="Re-mosaicked RGGB raw: opens in Resolve and nearly every raw app" class="on">Bayer (RGGB)</button><button data-v="linear" title="Already demosaiced 3-channel raw: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
-    <div class="note">Bayer opens in Resolve and most apps. Linear: no re-mosaic; Camera Raw, Lightroom, LibRaw.</div>
+    <div class="note">Bayer: Resolve + most apps. Linear: Camera Raw, Lightroom.</div>
     <div class="row"><label class="grow"><input type="checkbox" id="half" title="Half the width and height: exact colour per 2×2 sensor cell, no demosaicing"> Half size</label><label class="l" style="grid-template-columns:24px 64px">EV <input type="number" id="xev" title="Extra exposure stored in the DNG (BaselineExposure), in stops. No clipping" step="0.1" value="0"></label></div>
     <div class="note" id="combonote" style="color:var(--warn)"></div>
     <label><input type="checkbox" id="beside" title="Write each DNG in the folder of its raw instead of the output folder"> Save next to each raw</label>
@@ -577,7 +579,8 @@ function setProj() {
 function projState() {
   const p = $('#proj').value, adobe = p === 'adobe';
   $('#dcp').disabled = !adobe; if (!adobe) $('#dcp').value = '';
-  $('#projnote').textContent = adobe ? 'Camera Raw\'s 4-colour matrix space, so calibrated F828 profiles (tables) can be embedded / applied. ~10% noisier colour than the default on the charts.'
+  const pn = $('#projnote'); pn.textContent = adobe ? 'For calibrated Camera Raw profiles; ~10 % noisier.' : p.startsWith('rgb-') ? 'Best tested option: sensor R,G,B, fitted matrix.' : p.startsWith('edn-') ? 'Experimental: full 4-channel colour, fringes at edges.' : 'Noise-limited 4-channel mix for this light.';
+  pn.title = adobe ? 'Camera Raw\'s 4-colour matrix space, so calibrated F828 profiles (tables) can be embedded / applied. ~10% noisier colour than the default on the charts.'
     : p.startsWith('rgb-') ? 'Best tested option. Emerald dropped; R,G,B matrix fitted from the estimated curves. Beat Adobe\'s 4-channel matrix on all 3 charts (ΔE 2.1–2.4 vs 2.6–2.7), ~10% more noise. Exact white balance at any temperature.'
     : p.startsWith('edn-') ? 'Experimental: full 4-channel colour matrix, its noisy emerald direction smoothed (edge-aware). Less noise than without smoothing, still more than Adobe\'s, and colour fringes at sharp edges. Matrix profile only.'
     : 'Built from the estimated sensitivities for that light, noise gain limited to 1.25× Adobe\'s. Own camera name; matrix profiles only. See Tech.';

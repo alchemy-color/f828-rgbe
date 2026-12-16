@@ -31,7 +31,7 @@ one linear 3×4 matrix, which a 3-channel file can reproduce.
 ### Projections P
 | `--proj` | What the DNG's 3 channels are | Profile tables |
 |---|---|---|
-| `rgb-<light>` (default `rgb-daylight`) | the sensor's own R, G, B (E dropped), 3×3 matrix fitted per light | matrix |
+| `rgb-<light>` (default `rgb-daylight`, CIE D65) | the sensor's own R, G, B (E dropped), 3×3 matrix fitted per light | matrix |
 | `adobe` | Adobe's ForwardMatrix row space, rotated close to R,G,B, white = 1,1,1 (M·P = FM exactly) | any F828 DCP |
 | `<light>` | the noise-limited 3-D subspace that keeps the most colour under that light | matrix |
 | `edn-<light>` | full 4-channel colour with its noisy emerald direction smoothed (experimental) | matrix |
@@ -71,15 +71,16 @@ used. The Tech view shows both.
 
 - **But only through noisy matrices.** The best 4-channel matrix leans on a large G−E difference: noise gain 3.8
   against 2.4 for Adobe's. Limited to 1.25× Adobe's noise, the best 3-D mix is no better than R,G,B alone.
-- **Real charts** (ΔE00 mean / p90, leave-one-out where fitted, reference = chart spectra under the measured light):
+- **Real charts** (ΔE00 mean / p90; fitted matrices leave-one-out; reference = the chart spectra under the light
+  measured at the shoot; `scripts/chart_eval.py`, `results/chart_eval*.json`):
 
-  | Shot | `rgb-daylight` | Adobe matrix (Camera Raw) |
-  |---|---|---|
-  | DSC00296 Passport | 2.36 / 4.31 | 2.73 / 5.62 |
-  | DSC00297 SG | 2.09 / 3.46 | 2.55 / 3.99 |
-  | DSC00294 Passport, other day | 2.19 / 5.10 | 2.70 / 5.43 |
+  | Shot | 3×3 on R,G,B only | 3×4 on R,G,B,E | Adobe matrix (Camera Raw) |
+  |---|---|---|---|
+  | DSC00296 Passport (39 patches) | 2.36 / 3.95 | 2.38 / 4.15 | 2.72 / 5.57 |
+  | DSC00297 ColorChecker SG (127) | 2.18 / 3.56 | 2.16 / 3.40 | 2.56 / 3.96 |
 
-  `rgb-daylight` costs about 10 % more noise than Adobe's projection. **Conclusion:** the F828 is a very good matrix
+  On real charts the emerald channel adds nothing over R,G,B, and both beat Adobe's matrix. R,G,B-only costs about
+  10 % more noise than Adobe's projection. **Conclusion:** the F828 is a very good matrix
   camera, not a hidden colorimeter; dropping emerald is the most accurate practical choice.
 
 **Emerald denoise (`edn-`)** keeps the full 4-channel matrix but takes its most-amplified chroma direction (mostly E)
