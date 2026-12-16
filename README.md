@@ -37,7 +37,7 @@ with colour fitted to this camera, and documents how the fourth channel can and 
 **Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. Same colour,
 white balance, lens corrections and DNGs as the desktop app (verified identical tags, pixel values within 1/65535);
 neural denoise runs in the page too (WebGPU; about 4 s a photo on a recent Mac, same result as the desktop app).
-The desktop app adds emerald denoise and profile embedding.
+Emerald denoise runs in the page too; the desktop app adds profile embedding.
 
 **Desktop app** (Python):
 ```bash
@@ -80,6 +80,9 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `docs/` | [TECHNICAL.md](docs/TECHNICAL.md) (method and results), [SOURCES.md](docs/SOURCES.md) |
 
 ## Status and limits
+- **Coming:** the calibration will be updated with dedicated chart and spectrometer measurements under more lights:
+  **D50** (Yuji LED), **Standard Illuminant A** (tungsten) and **common household LEDs**. Today the colour is fitted
+  from two daylight chart shots, and the other lights are simulated with CIE illuminants.
 - The spectral sensitivities are **estimated** from two chart shots (no monochromator measurement exists for this
   sensor). Their shapes agree with the curves Lelong et al. measured in 2008.
 - The F828's deep shadows show the sensor's own column noise (faint vertical lines); it is in the raw.

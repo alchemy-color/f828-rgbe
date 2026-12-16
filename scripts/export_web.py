@@ -2,14 +2,15 @@
 
 Per projection (rgb-<light>, adobe, <light>): P, n_ref, camera model and the two calibration slots (ColorMatrix,
 ForwardMatrix, CCT). Plus the neutral-vs-temperature table (for CCT and interpolation), the camera WB presets and the
-lens warp coefficients per focal length. The emerald-denoise projections need an image filter and stay Python-only.
+lens warp coefficients per focal length. The emerald-denoise (edn-) projections also carry their full 4ch matrix (the
+filter runs in web/convert.js); FM_adobe gives the luminance row its guide uses.
 
     python scripts/export_web.py [out.json]
 """
 import json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import f828_to_3ch as F, wbcal, lens as L
+import f828_to_3ch as F, wbcal, lens as L, emerald_dn as E
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'web', 'calib.json')
@@ -20,6 +21,8 @@ def projections():
     keys = [('rgb-' + k, f'R,G,B only, fitted for {v}') for k, v in F.OPT_LIGHTS.items()]
     keys += [('adobe', "Adobe matrix space (Camera Raw's own 4-colour colour)")]
     keys += [(k, f'4 channels, optimised for {v}') for k, v in F.OPT_LIGHTS.items()]
+    keys += [('edn-' + k, f'Experimental: emerald denoise, {v}') for k, v in F.OPT_LIGHTS.items()]
+
     out = {}
     for k, label in keys:
         cal = wbcal.calibration(k); P = cal['P']
@@ -27,6 +30,7 @@ def projections():
         out[k] = {'label': label, 'P': r6(P), 'n_ref': r6(cal['n_ref']), 'model': 'DSC-F828 3ch' + cal['suffix'],
                   'peak': float((np.clip(P, 0, None).sum(1) / cal['n_ref'].min()).max()),
                   'slots': {str(c): {'CM': r6(s[c][0]), 'FM': r6(s[c][1]), 'T': float(s[c][3])} for c in (17, 21)}}
+        if k.startswith('edn-'): out[k]['fm_full'] = r6(E.fm_full(k[4:]))
     return out
 
 
@@ -39,6 +43,6 @@ if __name__ == '__main__':
            'projections': projections(),
            'neutral_T': {'T': Ts, 'n': r6([wbcal.neutral_T(T) for T in Ts])}, 'ref_T': wbcal.REF_T,
            'presets': {k: r6(wbcal.preset_neutral(k)) for k in wbcal.SONY_K},
-           'lens': lens}
+           'lens': lens, 'FM_adobe': r6(F.FM), 'edn': {'radius': E.RADIUS, 'eps': E.EPS}}
     json.dump(res, open(OUT, 'w'), separators=(',', ':'))
     print(OUT, os.path.getsize(OUT) // 1024, 'KB', list(res['projections']))

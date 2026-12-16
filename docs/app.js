@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=3';
-import * as K from './convert.js?v=3';
-import * as DN from './denoise.js?v=3';
+import {decode, readMeta, thumbBlob} from './srf.js?v=4';
+import * as K from './convert.js?v=4';
+import * as DN from './denoise.js?v=4';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -52,7 +52,7 @@ $('#selall').addEventListener('click', () => { photos.forEach(p => p.sel = true)
 $('#selnone').addEventListener('click', () => { photos.forEach(p => p.sel = false); renderStrip(); });
 
 // ---------- loupe ----------
-function proj() { const em = $('#emerald').checked, m = $('#method').value, l = $('#light').value; return !em ? 'rgb-' + l : m === 'adobe' ? 'adobe' : l; }
+function proj() { const em = $('#emerald').checked, m = $('#method').value, l = $('#light').value; return !em ? 'rgb-' + l : m === 'adobe' ? 'adobe' : m === 'edn' ? 'edn-' + l : l; }
 function wbOf(p) { return wbMode === 'pick' && p.pick ? p.pick : wbMode === 'asshot' || wbMode === 'pick' ? (p.meta.wb || 'daylight') : wbMode; }
 async function show(i) {
   if (i < 0 || i >= photos.length) return; cur = i; const p = photos[i];
@@ -67,9 +67,9 @@ async function refresh() {
     if (Lkey !== p) { dec = decode(p.buf); dec.focal = p.meta.focal; L = K.load4(dec, true); Lkey = p; }
   } catch (e) { $('#spin').textContent = ''; log(`${p.name}: ${e.message}`, 'bad'); return; }
   const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : +$('#ev').value;
-  let cam = null;
-  if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
-  const {image, ev: e2} = K.render(C, L, pr, n, ev, p.rot, cam);
+  let cam = null; const Lr = ednL(p, n, pr);
+  if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr, Lr); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
+  const {image, ev: e2} = K.render(C, Lr, pr, n, ev, p.rot, cam);
   const cv = document.createElement('canvas'); cv.width = image.width; cv.height = image.height; cv.getContext('2d').putImageData(image, 0, 0);
   const img = $('#prev'); img.onload = () => { histogram(image); zoom(); }; img.src = cv.toDataURL('image/jpeg', 0.9); img.style.display = 'block';
   if ($('#auto').checked) $('#ev').value = e2.toFixed(1);
@@ -84,12 +84,19 @@ function camOf(L, pr, n) {      // white-balanced 3ch image + its ForwardMatrix
   for (let i = 0; i < out.length; i++) out[i] /= a[i % 3]; return {cam: out, M: FM, a};
 }
 const blend = (o, d, t) => { if (t >= 1) return d; const r = new Float32Array(o.length); for (let i = 0; i < o.length; i++) r[i] = o[i] + t * (d[i] - o[i]); return r; };
-async function previewDN(p, n, pr) {
+let ednCache = {key: null, L: null};
+function ednL(p, n, pr) {       // half image with the emerald direction smoothed (edn- projections only)
+  if (!pr.startsWith('edn-')) return L;
+  const key = [p.name, cur, pr, n.join()].join('|');
+  if (ednCache.key !== key) ednCache = {key, L: K.emeraldDN(C, L, pr, n, true)};
+  return ednCache.L;
+}
+async function previewDN(p, n, pr, Lr) {
   const key = [p.name, cur, pr, n.join()].join('|');
   if (dnCache.key !== key) {
-    const {cam, M} = camOf(L, pr, n);
+    const {cam, M} = camOf(Lr, pr, n);
     $('#spin').textContent = 'denoising…';
-    const d = await DN.denoise(cam, L.w, L.h, M, 1, (k, m) => { $('#spin').textContent = `denoising ${k}/${m}`; });
+    const d = await DN.denoise(cam, Lr.w, Lr.h, M, 1, (k, m) => { $('#spin').textContent = `denoising ${k}/${m}`; });
     dnCache = {key, cam, full: d}; $('#dnnote').textContent = `Denoised pixels go into the DNG · ${DN.backendName() === 'webgpu' ? 'graphics card (WebGPU)' : 'processor (no WebGPU: slow)'}`;
   }
   return blend(dnCache.cam, dnCache.full, dnAmt());
@@ -162,7 +169,9 @@ $('#auto').addEventListener('change', refresh);
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; clearTimeout(evT); evT = setTimeout(refresh, 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
 ['#emerald', '#method', '#light'].forEach(s => $(s).addEventListener('change', () => {
-  const em = $('#emerald').checked; $('#methodrow').style.display = em ? '' : 'none'; $('#lightrow').style.display = em && $('#method').value === 'adobe' ? 'none' : ''; refresh(); }));
+  const em = $('#emerald').checked, m = $('#method').value; $('#methodrow').style.display = em ? '' : 'none'; $('#lightrow').style.display = em && m === 'adobe' ? 'none' : '';
+  $('#projnote').textContent = !em ? '' : m === 'adobe' ? 'Camera Raw\'s own 4-colour space; about 10 % noisier than R,G,B only.' : m === 'edn' ? 'Experimental: full 4-colour accuracy, its noisy direction smoothed; slight fringes at colour edges.' : 'Noise-limited 4-colour mix for this light.';
+  namePreview(); refresh(); }));
 ['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
 function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
 function opts(p) {
@@ -188,8 +197,9 @@ async function convertOne(p, dir) {
   const d = p === Lkey ? dec : Object.assign(decode(p.buf), {focal: p.meta.focal});
   const t = performance.now(), o = opts(p), name = fileName(p);
   if (dnAmt() > 0) {
-    o.L = K.load4(d, o.half); o.denoise = dnAmt();
-    const n = K.neutral(C, o.wb), {cam, M, a} = camOf(o.L, o.proj, n);
+    const n = K.neutral(C, o.wb); o.denoise = dnAmt();
+    o.L = K.emeraldDN(C, K.load4(d, o.half), o.proj, n, o.half);
+    const {cam, M, a} = camOf(o.L, o.proj, n);
     const dd = await DN.denoise(cam, o.L.w, o.L.h, M, o.denoise, (k, m) => busy(`Denoising ${p.name}: tile ${k} of ${m}…`));
     for (let i = 0; i < dd.length; i++) dd[i] *= a[i % 3]; o.out3 = dd; busy(`Writing ${name}…`); await tick();
   }
@@ -210,7 +220,7 @@ function log(s, cls) { const ph = $('#log .dim'); if (ph) ph.remove(); const d =
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=3')).json();
+  C = await (await fetch('calib.json?v=4')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
   $('#light').value = Object.keys(C.lights)[0]; renderStrip();
 })();

@@ -184,8 +184,9 @@ function opcodeList3(C, focal) {
 // ---------- the conversion ----------
 // opt: {mode: 'bayer'|'linear', proj, wb: preset | [4 numbers], half, ev, lens, rotate, name, meta}
 export function convert(C, dec, opt, progress) {
-  const p = C.projections[opt.proj], L = opt.L || load4(dec, opt.half), O3 = opt.out3 || null;   // out3: precomputed (denoised) project3
+  const p = C.projections[opt.proj], O3 = opt.out3 || null;   // out3: precomputed (denoised) project3
   const wbName = Array.isArray(opt.wb) ? 'grey' : opt.wb, n = neutral(C, opt.wb);
+  const L = opt.L || emeraldDN(C, load4(dec, opt.half), opt.proj, n, opt.half);   // opt.L: already loaded (and edn-filtered)
   const asn = asShot(p, n), {FM: M, T} = sceneFM(C, p, n), P = p.P, nr = p.n_ref, peak = p.peak;
   const N = L.w * L.h, PP = P.map(r => r.map((v, c) => v / nr[c]));
   const h = opt.mode === 'bayer' ? L.h & ~1 : L.h, w = opt.mode === 'bayer' ? L.w & ~1 : L.w;
@@ -224,4 +225,49 @@ export function convert(C, dec, opt, progress) {
   extra.push([270, 2, 'F828 RGBE ' + JSON.stringify(info) + '\0']);
   const blob = writeDNG(q, w, opt.mode === 'bayer' ? h : L.h, opt.mode === 'bayer', extra, p.model, {data: tdata, w: tw, h: th}, ORIENT[(opt.rotate || 0) % 360]);
   return {blob, wb_K: T, neg: neg / N, w, h: opt.mode === 'bayer' ? h : L.h, model: 'Sony ' + p.model};
+}
+
+// ---------- emerald denoise (scripts/emerald_dn.py) ----------
+// The edn- projections use the full-accuracy 4ch matrix; its one noisy chroma direction u (mostly G - E, orthogonal to
+// the neutral) is replaced by a guided-filtered copy, guide = luminance. Returns a new 4ch image (same layout as load4).
+function box(src, W, H, r) {      // scipy uniform_filter(size 2r+1, mode 'reflect'), separable
+  const n = 2 * r + 1, tmp = new Float32Array(W * H), out = new Float32Array(W * H);
+  const ix = (i, m) => (i < 0 ? -i - 1 : i >= m ? 2 * m - 1 - i : i);
+  for (let y = 0; y < H; y++) { const o = y * W; let s = 0; for (let k = -r; k <= r; k++) s += src[o + ix(k, W)];
+    for (let x = 0; x < W; x++) { tmp[o + x] = s / n; s += src[o + ix(x + r + 1, W)] - src[o + ix(x - r, W)]; } }
+  for (let x = 0; x < W; x++) { let s = 0; for (let k = -r; k <= r; k++) s += tmp[ix(k, H) * W + x];
+    for (let y = 0; y < H; y++) { out[y * W + x] = s / n; s += tmp[ix(y + r + 1, H) * W + x] - tmp[ix(y - r, H) * W + x]; } }
+  return out;
+}
+function guided(I, p, W, H, r, eps) {
+  const N = W * H, Ip = new Float32Array(N), II = new Float32Array(N);
+  for (let i = 0; i < N; i++) { Ip[i] = I[i] * p[i]; II[i] = I[i] * I[i]; }
+  const mI = box(I, W, H, r), mp = box(p, W, H, r), mIp = box(Ip, W, H, r), mII = box(II, W, H, r), a = new Float32Array(N), b = new Float32Array(N);
+  for (let i = 0; i < N; i++) { a[i] = (mIp[i] - mI[i] * mp[i]) / (mII[i] - mI[i] * mI[i] + eps); b[i] = mp[i] - a[i] * mI[i]; }
+  const ma = box(a, W, H, r), mb = box(b, W, H, r), q = new Float32Array(N);
+  for (let i = 0; i < N; i++) q[i] = ma[i] * I[i] + mb[i];
+  return q;
+}
+export function chromaDir(fm, n) {   // unit 4-vector orthogonal to n that fm diag(1/n) amplifies most
+  const nn = Math.hypot(...n), nh = n.map(v => v / nn), B = [];
+  for (let e = 0; e < 4 && B.length < 3; e++) {
+    let v = [0, 1, 2, 3].map(i => (i === e ? 1 : 0)); const d = v.reduce((s, x, i) => s + x * nh[i], 0); v = v.map((x, i) => x - d * nh[i]);
+    for (const b of B) { const t = v.reduce((s, x, i) => s + x * b[i], 0); v = v.map((x, i) => x - t * b[i]); }
+    const l = Math.hypot(...v); if (l > 1e-6) B.push(v.map(x => x / l));
+  }
+  const GB = fm.map(row => B.map(b => b.reduce((s, x, j) => s + x * row[j] / n[j], 0)));     // 3x3
+  const A = [0, 1, 2].map(i => [0, 1, 2].map(j => GB.reduce((s, r) => s + r[i] * r[j], 0)));
+  let w = [1, 0.7, 0.3]; for (let it = 0; it < 500; it++) { const z = mv(A, w), l = Math.hypot(...z); w = z.map(v => v / l); }
+  return [0, 1, 2, 3].map(j => B.reduce((s, b, k) => s + w[k] * b[j], 0));
+}
+export function emeraldDN(C, L, proj, n, half) {
+  const p = C.projections[proj]; if (!p || !p.fm_full) return L;
+  const r = Math.max(1, Math.floor(C.edn.radius / (half ? 2 : 1))), u = chromaDir(p.fm_full, n), F1 = C.FM_adobe[1], N = L.w * L.h;
+  const Y = new Float32Array(N), c = new Float32Array(N);
+  for (let i = 0; i < N; i++) { const o = i * 4; let y = 0, s = 0;
+    for (let k = 0; k < 4; k++) { y += F1[k] * L.img[o + k] / n[k]; s += u[k] * L.img[o + k]; } Y[i] = Math.max(0, y); c[i] = s; }
+  const p99 = Math.max(percentile(Y, 99), 1e-6); for (let i = 0; i < N; i++) Y[i] /= p99;
+  const cs = guided(Y, c, L.w, L.h, r, C.edn.eps), img = new Float32Array(L.img.length);
+  for (let i = 0; i < N; i++) { const o = i * 4, d = cs[i] - c[i]; for (let k = 0; k < 4; k++) img[o + k] = L.img[o + k] + u[k] * d; }
+  return {...L, img};
 }

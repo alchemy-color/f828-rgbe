@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -61,8 +61,10 @@
         presets and the temperature slider work in Resolve, Camera Raw and Lightroom. <i>As Shot</i> = the camera's setting
         (Auto → Daylight). Presets match the F828's. <i>Picked</i>: click a grey or white area.</li>
         <li><b>Colour</b>: by default the DNG holds the sensor's R, G, B with a matrix fitted for this camera (the most accurate on the
-        test charts). <i>Include the emerald channel</i> mixes four channels into three instead: Adobe's matrix space, or
-        a noise-limited optimum for a light.</li>
+        test charts). <i>Include the emerald channel</i> mixes four channels into three instead: Adobe's matrix space,
+        a noise-limited optimum for a light, or <i>emerald denoise</i> (experimental): the full-accuracy 4-colour matrix, with its one
+        noisy colour direction (mostly green minus emerald) smoothed by an edge-aware filter guided by brightness. Colour edges
+        can show slight fringes.</li>
         <li><b>Lens corrections</b>: distortion and colour fringes for the photo's focal length, applied by Camera Raw, Lightroom and Apple
         apps (Resolve ignores them).</li>
         <li><b>Bayer</b> DNGs open in Resolve and nearly everything; <b>Linear</b> ones in Camera Raw, Lightroom, LibRaw.
@@ -72,8 +74,11 @@
         else the processor) and the denoised pixels go into the DNG. The first use downloads the 30 MB model; a full photo takes
         roughly 5–30 s on WebGPU, minutes without it. <b>Amount</b> blends denoised and original.</li>
       </ul>
+      <h2>Coming</h2>
+      <p>Coming: the calibration will be updated with dedicated measurements under more lights: D50 (Yuji LED), Standard Illuminant A (tungsten) and common household LEDs. Today the colour is fitted from two daylight chart shots, and the other lights are simulated with
+      CIE illuminants.</p>
       <h2>Not in the browser version</h2>
-      <ul><li>Emerald-denoise colour and embedding calibrated profiles: use the desktop app
+      <ul><li>Embedding calibrated profiles: use the desktop app
       (<code>python gui/server.py</code>, see the repository).</li></ul>
       <p class="dim">Keys: ←/→ browse · space tick · Z fit/1:1 · I info · [ ] rotate.</p>
     </div>
@@ -96,8 +101,10 @@
   </div></details>
   <details class="panel" open><summary title="How the four sensor colours become three">Color</summary><div class="pbody">
     <label title="Mix the 4th (emerald) channel in. Off = the most accurate, least noisy option on the charts"><input type="checkbox" id="emerald"> Include the emerald channel</label>
-    <label class="l" id="methodrow" style="display:none">Method <select id="method"><option value="adobe">Adobe matrix space</option><option value="opt">Optimised for the light</option></select></label>
+    <label class="l" id="methodrow" style="display:none">Method <select id="method"><option value="adobe">Adobe matrix space</option><option value="opt">Optimised for the light</option><option value="edn">Emerald denoise (experimental)</option></select></label>
     <label class="l" id="lightrow">Tuned for <select id="light" title="The light the colour matrix is optimised for"></select></label>
+    <div class="note" id="projnote"></div>
+    <div class="note" style="color:#9cc3ff" title="Today the colour is fitted from two daylight chart shots; the other lights are simulated with CIE illuminants.">Coming: measured calibrations under D50 (Yuji LED), Std. A tungsten and common LEDs.</div>
   </div></details>
   <details class="panel" open><summary title="Noise reduction written into the DNG">Detail</summary><div class="pbody">
     <label title="RawNIND neural denoiser (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included. The first use downloads the 30 MB model."><input type="checkbox" id="dn"> Neural denoise</label>
@@ -120,6 +127,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>
