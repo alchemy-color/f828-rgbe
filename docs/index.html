@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -16,7 +16,7 @@
   .badge.web { color:#9cc3ff; }
   #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(20,20,20,.9); padding:10px 16px; border-radius:4px; display:none; z-index:4; color:var(--hi); }
   a { color:#9cc3ff; }
-  #histo { height:72px; }
+  #histo { height:72px; } #tech, #help { z-index:3; }
   #view { display:block; } #view img { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
   aside::-webkit-scrollbar { width:8px; } aside::-webkit-scrollbar-thumb { background:#4a4a4a; border-radius:4px; }
   aside { scrollbar-width:thin; scrollbar-color:#4a4a4a transparent; }
@@ -25,7 +25,7 @@
 <body>
 <header>
   <div class="plate"><img src="icon.svg" alt=""><b>F828 <span>RGBE</span></b><small>four-colour raws → 3-channel DNG · in your browser, nothing is uploaded</small></div>
-  <nav class="modules" id="viewseg"><button data-v="photo" class="on" title="Browse, preview and convert">Develop</button><span>|</span><button data-v="help" title="What this does">Help</button><span>|</span><a href="https://github.com/alchemy-color/f828-rgbe" style="color:#6d6d6d;font-weight:300;font-size:17px;text-decoration:none" title="Source, desktop app and technical notes">GitHub</a></nav>
+  <nav class="modules" id="viewseg"><button data-v="photo" class="on" title="Browse, preview and convert">Develop</button><span>|</span><button data-v="tech" title="The F828's 4 colour sensitivities and how they become the DNG's 3 channels">Tech</button><span>|</span><button data-v="help" title="What this does">Help</button><span>|</span><a href="https://github.com/alchemy-color/f828-rgbe" style="color:#6d6d6d;font-weight:300;font-size:17px;text-decoration:none" title="Source, desktop app and technical notes">GitHub</a></nav>
 </header>
 
 <nav id="left">
@@ -49,6 +49,7 @@
     </div>
     <div id="info"></div>
     <div id="busy"></div>
+    <div id="tech"></div>
     <div id="help">
       <h2>What this does</h2>
       <p>The Sony DSC-F828 has a four-colour sensor (red, green, blue and <b>emerald</b>). Most raw software only
@@ -134,6 +135,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

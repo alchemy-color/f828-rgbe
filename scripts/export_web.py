@@ -45,4 +45,9 @@ if __name__ == '__main__':
            'presets': {k: r6(wbcal.preset_neutral(k)) for k in wbcal.SONY_K},
            'lens': lens, 'FM_adobe': r6(F.FM), 'edn': {'radius': E.RADIUS, 'eps': E.EPS}}
     json.dump(res, open(OUT, 'w'), separators=(',', ':'))
+    # the Tech view's data (gui/server.py tech_data), next to calib.json
+    sys.path.insert(0, os.path.join(ROOT, 'gui')); import server
+    TECH = os.path.join(os.path.dirname(OUT), 'tech.json')
+    json.dump(server.tech_data(), open(TECH, 'w'), separators=(',', ':'))
+    print(TECH, os.path.getsize(TECH) // 1024, 'KB')
     print(OUT, os.path.getsize(OUT) // 1024, 'KB', list(res['projections']))

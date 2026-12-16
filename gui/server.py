@@ -31,6 +31,29 @@ PROJ_LABELS = {'adobe': "Adobe matrix space (exact with Camera Raw + all profile
                **{'edn-' + k: f'Experimental: emerald denoise, {v}' for k, v in F.OPT_LIGHTS.items()}}
 
 
+def tech_data():
+    """Everything the Tech view draws (also exported to web/tech.json by scripts/export_web.py)."""
+    d = {}
+    for k, f in (('ssf', 'ssf_f828.json'), ('charts', 'chart_eval_light6474.json'), ('charts_d50', 'chart_eval.json'),
+                 ('measured', 'ssf_f828_lelong2008.json')):
+        p = os.path.join(ROOT, 'results', f)
+        if os.path.isfile(p): d[k] = json.load(open(p))
+    d['projections'] = {}
+    for k in PROJ_LABELS:
+        if k != 'adobe' and 'ssf' not in d: continue
+        P, M, _ = F.projection(k); d['projections'][k] = {'P': P.round(4).tolist(), 'M': M.round(4).tolist(),
+                                                         'noise_gain': round(float(np.linalg.norm(M @ P)), 3)}
+    d['labels'] = PROJ_LABELS
+    if 'ssf' in d:                               # the DNG's 3 channels as spectral curves, per projection
+        import chart_eval as CE
+        S4 = np.array(d['ssf']['S4']); wl = np.array(d['ssf']['wl'])
+        lw, lp = CE.read_light(os.path.join(ROOT, 'samples', 'chart_shoot_daylight.csv'))
+        L = np.interp(wl, lw, lp); S4n = S4 / (S4 @ L)[:, None]
+        for k, v in d['projections'].items():
+            S3 = np.array(v['P']) @ S4n; v['S3'] = (S3 / np.abs(S3).max()).round(4).tolist()
+    return d
+
+
 def wb_img(img, n, proj):
     """White-balanced 4ch, with the emerald direction smoothed for the edn projections (half-size data: radius / 2)."""
     w = img / n
@@ -255,25 +278,7 @@ class H(BaseHTTPRequestHandler):
                 if not allowed(q.get('path', '')): return self.err('not allowed', 403)
                 return self.send(photo_stats(q['path'], wb_of(q), q.get('proj', 'rgb-daylight')))
             if u.path == '/api/tech':
-                d = {}
-                for k, f in (('ssf', 'ssf_f828.json'), ('charts', 'chart_eval_light6474.json'), ('charts_d50', 'chart_eval.json'),
-                             ('measured', 'ssf_f828_lelong2008.json')):
-                    p = os.path.join(ROOT, 'results', f)
-                    if os.path.isfile(p): d[k] = json.load(open(p))
-                d['projections'] = {}
-                for k in PROJ_LABELS:
-                    if k != 'adobe' and 'ssf' not in d: continue
-                    P, M, _ = F.projection(k); d['projections'][k] = {'P': P.round(4).tolist(), 'M': M.round(4).tolist(),
-                                                                     'noise_gain': round(float(np.linalg.norm(M @ P)), 3)}
-                d['labels'] = PROJ_LABELS
-                if 'ssf' in d:                               # the DNG's 3 channels as spectral curves, per projection
-                    import chart_eval as CE
-                    S4 = np.array(d['ssf']['S4']); wl = np.array(d['ssf']['wl'])
-                    lw, lp = CE.read_light(os.path.join(ROOT, 'samples', 'chart_shoot_daylight.csv'))
-                    L = np.interp(wl, lw, lp); S4n = S4 / (S4 @ L)[:, None]
-                    for k, v in d['projections'].items():
-                        S3 = np.array(v['P']) @ S4n; v['S3'] = (S3 / np.abs(S3).max()).round(4).tolist()
-                return self.send(d)
+                return self.send(tech_data())
             return self.err('not found', 404)
         except Exception as e:
             return self.err(f'{type(e).__name__}: {e}', 500)

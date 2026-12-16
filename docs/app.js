@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=7';
-import * as K from './convert.js?v=7';
-import * as DN from './denoise.js?v=7';
+import {decode, readMeta, thumbBlob} from './srf.js?v=8';
+import * as K from './convert.js?v=8';
+import * as DN from './denoise.js?v=8';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -52,6 +52,7 @@ $('#selall').addEventListener('click', () => { photos.forEach(p => p.sel = true)
 $('#selnone').addEventListener('click', () => { photos.forEach(p => p.sel = false); renderStrip(); });
 
 // ---------- loupe ----------
+window.projKey = () => proj();
 function proj() { const m = $('#method').value, l = $('#light').value; return m === 'rgb' ? 'rgb-' + l : m === 'adobe' ? 'adobe' : m === 'edn' ? 'edn-' + l : l; }
 function wbOf(p) { return wbMode === 'pick' && p.pick ? p.pick : wbMode === 'asshot' || wbMode === 'pick' ? (p.meta.wb || 'daylight') : wbMode; }
 async function show(i) {
@@ -205,14 +206,14 @@ function setSeg(id, v) { $(id).querySelectorAll('button').forEach(x => x.classLi
 seg('#wbseg', v => { if (v === 'pick' && !(photos[cur] && photos[cur].pick)) log('No grey picked for this photo yet: click a neutral area.', 'bad'); wbMode = v; $('#mark').style.display = 'none'; refresh(); });
 seg('#modeseg', v => { mode = v; comboNote(); namePreview(); });
 seg('#viewseg', v => setView(v));
-function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display = v === 'help' ? 'block' : 'none'; $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); }
+function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display = v === 'help' ? 'block' : 'none'; $('#tech').style.display = v === 'tech' ? 'block' : 'none'; if (v === 'tech') drawTech(); $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); }
 $('#auto').addEventListener('change', refresh);
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; clearTimeout(evT); evT = setTimeout(refresh, 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
 ['#method', '#light'].forEach(s => $(s).addEventListener('change', () => {
   const m = $('#method').value; $('#lightrow').style.display = m === 'adobe' ? 'none' : '';
   $('#projnote').textContent = m === 'rgb' ? '' : m === 'adobe' ? 'Camera Raw\'s own 4-colour space; about 10 % noisier than R,G,B only.' : m === 'edn' ? 'Experimental: full 4-colour accuracy, its noisy direction smoothed; slight fringes at colour edges.' : 'Noise-limited 4-colour mix for this light.';
-  namePreview(); refresh(); }));
+  namePreview(); refresh(); if (view === 'tech') drawTech(); }));
 ['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
 function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
 function opts(p) {
@@ -260,9 +261,98 @@ $('#sel').addEventListener('click', async () => {
 });
 function log(s, cls) { const ph = $('#log .dim'); if (ph) ph.remove(); const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = s; $('#log').prepend(d); }
 
+
+// ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
+let tech = null;
+const COLS = {R: '#e0564a', G: '#5cc45c', B: '#4f86e8', E: '#2fc6b0'};
+function plot(canvas, series, opt = {}) {
+  const dpr = devicePixelRatio || 1, W = canvas.clientWidth, H = opt.h || 240;
+  canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.height = H + 'px';
+  const g = canvas.getContext('2d'); g.scale(dpr, dpr);
+  const pad = {l: 34, r: 10, t: 8, b: 22}, x0 = opt.x0 || 380, x1 = opt.x1 || 730;
+  let y0 = opt.y0 ?? Math.min(0, ...series.flatMap(s => s.y)), y1 = opt.y1 ?? Math.max(...series.flatMap(s => s.y)) * 1.05;
+  const X = x => pad.l + (x - x0) / (x1 - x0) * (W - pad.l - pad.r), Y = y => H - pad.b - (y - y0) / (y1 - y0) * (H - pad.t - pad.b);
+  g.strokeStyle = '#2a2a2a'; g.fillStyle = '#777'; g.font = '10px -apple-system, sans-serif'; g.lineWidth = 1;
+  for (let x = Math.ceil(x0 / 50) * 50; x <= x1; x += 50) { g.beginPath(); g.moveTo(X(x), pad.t); g.lineTo(X(x), H - pad.b); g.stroke(); g.fillText(x, X(x) - 9, H - 7); }
+  const step = (y1 - y0) > 1.5 ? 0.5 : 0.2;
+  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) { g.beginPath(); g.moveTo(pad.l, Y(y)); g.lineTo(W - pad.r, Y(y)); g.stroke(); g.fillText(y.toFixed(1), 4, Y(y) + 3); }
+  if (y0 < 0) { g.strokeStyle = '#555'; g.beginPath(); g.moveTo(pad.l, Y(0)); g.lineTo(W - pad.r, Y(0)); g.stroke(); }
+  if (opt.band) { g.fillStyle = 'rgba(47,198,176,.08)'; g.fillRect(X(opt.band[0]), pad.t, X(opt.band[1]) - X(opt.band[0]), H - pad.t - pad.b); }
+  for (const s of series) {
+    g.strokeStyle = s.c; g.lineWidth = s.w || 2; g.setLineDash(s.dash || []); g.beginPath();
+    s.y.forEach((v, i) => { const xx = X(s.x[i]), yy = Y(v); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke();
+  }
+  g.setLineDash([]);
+}
+function legend(items) { return '<div class="legend">' + items.map(([c, t, dash]) => `<span><i style="background:${dash ? 'repeating-linear-gradient(90deg,' + c + ' 0 4px,transparent 4px 7px)' : c}"></i>${t}</span>`).join('') + '</div>'; }
+function mtable(m, rows, cols, hl) {
+  const mx = Math.max(...m.flat().map(Math.abs));
+  return `<table class="t"><tr><th></th>${cols.map(c => `<th>${c}</th>`).join('')}</tr>` + m.map((r, i) => `<tr><td>${rows[i]}</td>${r.map(v => {
+    const a = Math.min(1, Math.abs(v) / mx) * .55; const bg = v >= 0 ? `rgba(63,181,138,${a})` : `rgba(217,83,79,${a})`;
+    return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
+}
+async function drawTech() {
+  if (!tech) tech = await (await fetch('tech.json?v=8')).json();
+  const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
+  if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
+  const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
+  const sim = s.simulation, simCols = Object.keys(sim[0]).filter(k => !['light', 'CCT'].includes(k));
+  const charts = tech.charts || [];
+  const cmfFits = s.luther_fit, lr = s['luther_residual_%'];
+  T.innerHTML = `
+  <h2>How the 4 sensor channels become 3</h2>
+  <p class="note">${esc(s.note)} Peaks ${Object.entries(s.peaks_nm).map(([k, v]) => k + ' ' + v + ' nm').join(', ')}; UV cut ≈ ${s.envelope_nm.uv_cut} nm, IR cut ≈ ${s.envelope_nm.ir_cut} nm. Shaded band = Sony's patent range for the emerald peak (480–570 nm).</p>
+  <div class="cards">
+    <div class="card"><h3>1 · F828 sensitivities: estimated (solid) vs measured, Lelong 2008 (dashed)</h3><canvas id="c1"></canvas>
+      ${legend([...ch.map(c => [COLS[c], c === 'E' ? 'E (emerald)' : c]), ['#999', 'measured at ONERA (Lelong et al. 2008, Sensors 8:3557, Fig. 3b), traced; each scaled to the estimate', 1]])}
+      <p class="note">Both predict the chart raws equally well (rel. rms 7.5–8.1 %), so the shapes agree; the measured curves' channel heights do not match this camera's white balance, so they are shown scaled.</p></div>
+    <div class="card"><h3>2 · The DNG's 3 channels: P × (white-balanced 4ch) · ${esc(tech.labels[proj] || proj)}</h3><canvas id="c2"></canvas>
+      ${legend([[COLS.R, 'virtual R'], [COLS.G, 'virtual G'], [COLS.B, 'virtual B'], ['#666', 'original 4ch (faint)']])}</div>
+    <div class="card"><h3>3 · 4 → 3 projection matrix P (rows = DNG channels)</h3>${mtable(pj.P, ['R′', 'G′', 'B′'], ch, true)}
+      <p class="note">Each DNG channel is a weighted sum of the white-balanced R, G, B, E. Green = adds, red = subtracts. The one direction P discards is its null space.</p>
+      <h3 style="margin-top:10px">DNG matrix M (ForwardMatrix, 3ch → XYZ D50) · noise gain ${pj.noise_gain}</h3>${mtable(pj.M, ['X', 'Y', 'Z'], ['R′', 'G′', 'B′'], false)}
+      <p class="note">M·P = the 3×4 matrix Camera Raw would use on the 4 channels (Adobe projection: exactly Adobe's ForwardMatrix).</p></div>
+    <div class="card"><h3>4 · Luther condition: best fit to the CIE colour-matching functions</h3><canvas id="c4"></canvas>
+      ${legend([['#ddd', 'CIE x̄ ȳ z̄'], [COLS.E, '4 channels', 1], ['#d9a441', 'DNG 3ch (Adobe)', 1], ['#c77dff', 'DNG 3ch (optimised, daylight)', 1]])}
+      <table class="t" style="margin-top:8px"><tr><th>Curves</th><th>misfit to x̄ȳz̄ (%)</th></tr>
+      ${Object.entries(lr).map(([k, v]) => `<tr${v === Math.min(...Object.values(lr)) ? ' class="best"' : ''}><td>${esc(k)}</td><td>${v.toFixed(1)}</td></tr>`).join('')}</table>
+      <p class="note">0 % = a perfect colorimeter. The emerald channel lowers the misfit by about a third, but only a high-gain (noisy) matrix uses all of it.</p></div>
+  </div>
+
+  <h2>Simulated colour error (ΔE00 mean / p90)</h2>
+  <p class="note">${s.n_reflectances} reflectances under each light, using the estimated curves. Each variant gets its own best white-preserving matrix for that light. The "optimised" projection here is the daylight one, scored under every light. Noise-free: real photos add noise.</p>
+  <div class="card"><table class="t"><tr><th>Light</th><th>CCT</th>${simCols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>
+    ${sim.map(r => { const best = Math.min(...simCols.map(c => r[c].mean)); return `<tr><td>${esc(r.light)}</td><td>${r.CCT} K</td>${simCols.map(c => `<td${r[c].mean === best ? ' style="color:var(--acc)"' : ''}>${r[c].mean.toFixed(2)} / ${r[c].p90.toFixed(2)}</td>`).join('')}</tr>`; }).join('')}
+  </table></div>
+
+  <h2>Measured on the test charts (ΔE00 mean / p90, leave-one-out fits)</h2>
+  <p class="note">Real raws, reference = i1Pro 3 readings of the charts under the daylight measured at the shoot (296, 297). Includes the shots' own errors (uneven light, gloss).</p>
+  <div class="card"><table class="t"><tr><th>Shot</th>${charts.length ? Object.keys(charts[0]).filter(k => charts[0][k] && charts[0][k].mean !== undefined).map(k => `<th>${esc(k)}</th>`).join('') : ''}</tr>
+    ${charts.map(r => `<tr><td>${esc(r.shot)} · ${esc(r.chart)} · ${r.n_patches}</td>${Object.keys(r).filter(k => r[k] && r[k].mean !== undefined).map(k => `<td>${r[k].mean.toFixed(2)} / ${r[k].p90.toFixed(2)}</td>`).join('')}</tr>`).join('')}
+  </table></div>
+
+  <h2>Fit quality of the estimate</h2>
+  <div class="card"><table class="t"><tr><th>Channel</th><th>peak nm</th><th>fit error (rel. rms %)</th><th>Passport predicted from SG (%)</th></tr>
+    ${ch.map(c => `<tr><td style="color:${COLS[c]}">${c}</td><td>${s.peaks_nm[c]}</td><td>${s.fit[c]['fit_rel_rms_%']}</td><td>${s.fit[c]['passport_predicted_from_SG_rel_rms_%']}</td></tr>`).join('')}
+  </table><p class="note">Model: two Gaussians per channel × a shared UV/IR-cut edge, fitted to ${s.n_patches} chart patches. An estimate, not a monochromator measurement: treat shapes beyond the main peaks as uncertain.</p></div>`;
+  const S4 = s.S4, xs = wl;
+  const meas = tech.measured ? tech.measured.S4.map((y, i) => { const k = Math.max(...S4[i]) / Math.max(...y); return {x: xs, y: y.map(v => v * k), c: COLS[ch[i]], dash: [5, 3], w: 1.5}; }) : [];
+  plot($('#c1'), [...S4.map((y, i) => ({x: xs, y, c: COLS[ch[i]]})), ...meas], {y0: 0, band: [480, 570]});
+  const S3 = pj.S3 || s.S3_virtual;
+  plot($('#c2'), [...S4.map((y, i) => ({x: xs, y: y.map(v => v / Math.max(...S4.flat())), c: '#3a3a3a', w: 1})),
+                   ...S3.map((y, i) => ({x: xs, y, c: COLS[ch[i]]}))]);
+  const cmf = s.cmf, mxc = Math.max(...cmf.flat());
+  const n = a => a.map(r => r.map(v => v / mxc));
+  plot($('#c4'), [...n(cmf).map(y => ({x: xs, y, c: '#ddd', w: 2})),
+                   ...n(cmfFits['4 channels']).map(y => ({x: xs, y, c: COLS.E, dash: [5, 3], w: 1.5})),
+                   ...n(cmfFits['DNG 3ch, Adobe projection']).map(y => ({x: xs, y, c: '#d9a441', dash: [5, 3], w: 1.5})),
+                   ...n(cmfFits['DNG 3ch, optimised projection']).map(y => ({x: xs, y, c: '#c77dff', dash: [2, 3], w: 1.5}))]);
+}
+window.addEventListener('resize', () => view === 'tech' && drawTech());
+
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=7')).json();
+  C = await (await fetch('calib.json?v=8')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
   $('#light').value = Object.keys(C.lights)[0]; renderStrip();
 })();
