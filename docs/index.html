@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -16,6 +16,9 @@
   .badge.web { color:#9cc3ff; }
   #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(20,20,20,.9); padding:10px 16px; border-radius:4px; display:none; z-index:4; color:var(--hi); }
   a { color:#9cc3ff; }
+  #histo { height:72px; }
+  aside::-webkit-scrollbar { width:8px; } aside::-webkit-scrollbar-thumb { background:#4a4a4a; border-radius:4px; }
+  aside { scrollbar-width:thin; scrollbar-color:#4a4a4a transparent; }
 </style>
 </head>
 <body>
@@ -61,7 +64,7 @@
         presets and the temperature slider work in Resolve, Camera Raw and Lightroom. <i>As Shot</i> = the camera's setting
         (Auto → Daylight). Presets match the F828's. <i>Picked</i>: click a grey or white area.</li>
         <li><b>Colour</b>: by default the DNG holds the sensor's R, G, B with a matrix fitted for this camera (the most accurate on the
-        test charts). <i>Include the emerald channel</i> mixes four channels into three instead: Adobe's matrix space,
+        test charts). The other <i>Methods</i> mix all four channels into three: Adobe's matrix space,
         a noise-limited optimum for a light, or <i>emerald denoise</i> (experimental): the full-accuracy 4-colour matrix, with its one
         noisy colour direction (mostly green minus emerald) smoothed by an edge-aware filter guided by brightness. Colour edges
         can show slight fringes.</li>
@@ -99,26 +102,29 @@
     <div class="slider"><span>Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Preview only; double-click = auto"><output id="evout">auto</output></div>
     <label style="margin-top:0"><input type="checkbox" id="auto" checked> Auto exposure (preview only)</label>
   </div></details>
-  <details class="panel" open><summary title="How the four sensor colours become three">Color</summary><div class="pbody">
-    <label title="Mix the 4th (emerald) channel in. Off = the most accurate, least noisy option on the charts"><input type="checkbox" id="emerald"> Include the emerald channel</label>
-    <label class="l" id="methodrow" style="display:none">Method <select id="method"><option value="adobe">Adobe matrix space</option><option value="opt">Optimised for the light</option><option value="edn">Emerald denoise (experimental)</option></select></label>
-    <label class="l" id="lightrow">Tuned for <select id="light" title="The light the colour matrix is optimised for"></select></label>
-    <div class="note" id="projnote"></div>
-    <div class="note" style="color:#9cc3ff" title="Today the colour is fitted from two daylight chart shots; the other lights are simulated with CIE illuminants.">Coming: measured calibrations under D50 (Yuji LED), Std. A tungsten and common LEDs.</div>
-  </div></details>
   <details class="panel" open><summary title="Noise reduction written into the DNG">Detail</summary><div class="pbody">
     <label title="RawNIND neural denoiser (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included. The first use downloads the 30 MB model."><input type="checkbox" id="dn"> Neural denoise</label>
     <div class="slider"><span>Amount</span><input type="range" id="dnamt" min="5" max="100" step="5" value="50" title="Blend of the denoised and original image, like Lightroom's Denoise amount"><output id="dnout">50</output></div>
     <div class="note" id="dnnote" title="Uses the graphics card (WebGPU) when the browser has it, else the processor, which is several times slower.">Denoised pixels go into the DNG.</div></div></details>
+  <details class="panel" open><summary title="How the four sensor colours become three">Color</summary><div class="pbody">
+    <label class="l">Method <select id="method" title="How the four sensor colours (R, G, B, emerald) become the DNG's three">
+      <option value="rgb">R,G,B only (most accurate, least noise)</option>
+      <option value="edn">Emerald denoise (experimental)</option>
+      <option value="opt">4 channels, optimised for the light</option>
+      <option value="adobe">Adobe matrix space</option></select></label>
+    <label class="l" id="lightrow">Tuned for <select id="light" title="The light the colour matrix is optimised for"></select></label>
+    <div class="note" id="projnote"></div>
+    <div class="note" style="color:#9cc3ff" title="Today the colour is fitted from two daylight chart shots; the other lights are simulated with CIE illuminants.">Coming: measured calibrations under D50 (Yuji LED), Std. A tungsten and common LEDs.</div>
+  </div></details>
   <details class="panel" open><summary title="Written into the DNG">Lens Corrections</summary><div class="pbody">
     <label title="Distortion + lateral chromatic aberration for the photo's focal length"><input type="checkbox" id="lens" checked> Remove distortion and colour fringes</label></div></details>
-  <details class="panel"><summary title="Facts about this photo">Metadata</summary><div class="pbody"><div class="kv" id="stats"><div>—</div><div></div></div></div></details>
   <details class="panel" open><summary title="DNG type, size and name">Export</summary><div class="pbody">
     <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Re-mosaicked RGGB: Resolve and nearly all apps">Bayer (RGGB)</button><button data-v="linear" title="3 samples per pixel: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
     <div class="row"><label class="grow" title="Exact colour per 2×2 cell, a quarter of the pixels"><input type="checkbox" id="half"> Half size</label><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label></div>
     <div class="note" id="combonote" style="color:var(--warn)"></div>
     <div class="note mono" id="namePreview" style="word-break:break-all;font-family:ui-monospace,Menlo,monospace"></div>
   </div></details>
+  <details class="panel"><summary title="Facts about this photo">Metadata</summary><div class="pbody"><div class="kv" id="stats"><div>—</div><div></div></div></div></details>
   <div class="foot"><button class="lrbtn prim" id="one" title="Convert the photo in the loupe and download the DNG">Convert photo</button><button class="lrbtn" id="sel" title="Convert the ticked photos">Convert selected (0)</button></div>
 </aside>
 
@@ -127,6 +133,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

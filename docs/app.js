@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=4';
-import * as K from './convert.js?v=4';
-import * as DN from './denoise.js?v=4';
+import {decode, readMeta, thumbBlob} from './srf.js?v=5';
+import * as K from './convert.js?v=5';
+import * as DN from './denoise.js?v=5';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -52,7 +52,7 @@ $('#selall').addEventListener('click', () => { photos.forEach(p => p.sel = true)
 $('#selnone').addEventListener('click', () => { photos.forEach(p => p.sel = false); renderStrip(); });
 
 // ---------- loupe ----------
-function proj() { const em = $('#emerald').checked, m = $('#method').value, l = $('#light').value; return !em ? 'rgb-' + l : m === 'adobe' ? 'adobe' : m === 'edn' ? 'edn-' + l : l; }
+function proj() { const m = $('#method').value, l = $('#light').value; return m === 'rgb' ? 'rgb-' + l : m === 'adobe' ? 'adobe' : m === 'edn' ? 'edn-' + l : l; }
 function wbOf(p) { return wbMode === 'pick' && p.pick ? p.pick : wbMode === 'asshot' || wbMode === 'pick' ? (p.meta.wb || 'daylight') : wbMode; }
 async function show(i) {
   if (i < 0 || i >= photos.length) return; cur = i; const p = photos[i];
@@ -168,9 +168,9 @@ function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display 
 $('#auto').addEventListener('change', refresh);
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; clearTimeout(evT); evT = setTimeout(refresh, 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
-['#emerald', '#method', '#light'].forEach(s => $(s).addEventListener('change', () => {
-  const em = $('#emerald').checked, m = $('#method').value; $('#methodrow').style.display = em ? '' : 'none'; $('#lightrow').style.display = em && m === 'adobe' ? 'none' : '';
-  $('#projnote').textContent = !em ? '' : m === 'adobe' ? 'Camera Raw\'s own 4-colour space; about 10 % noisier than R,G,B only.' : m === 'edn' ? 'Experimental: full 4-colour accuracy, its noisy direction smoothed; slight fringes at colour edges.' : 'Noise-limited 4-colour mix for this light.';
+['#method', '#light'].forEach(s => $(s).addEventListener('change', () => {
+  const m = $('#method').value; $('#lightrow').style.display = m === 'adobe' ? 'none' : '';
+  $('#projnote').textContent = m === 'rgb' ? '' : m === 'adobe' ? 'Camera Raw\'s own 4-colour space; about 10 % noisier than R,G,B only.' : m === 'edn' ? 'Experimental: full 4-colour accuracy, its noisy direction smoothed; slight fringes at colour edges.' : 'Noise-limited 4-colour mix for this light.';
   namePreview(); refresh(); }));
 ['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
 function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
@@ -220,7 +220,7 @@ function log(s, cls) { const ph = $('#log .dim'); if (ph) ph.remove(); const d =
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=4')).json();
+  C = await (await fetch('calib.json?v=5')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
   $('#light').value = Object.keys(C.lights)[0]; renderStrip();
 })();
