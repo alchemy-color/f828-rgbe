@@ -148,6 +148,9 @@ def _ifd(T, start, img, next_ifd=0, sub=None):
     return out + b"\0" * (len(out) % 2)
 
 
+# Camera Raw renders the native SRF 1.28 EV below 'raw G = k -> Y = k' (DSC00297.tif vs its raw, pixel-aligned,
+# -1.25..-1.35 EV from midtones to highlights). The DNGs carry this in BaselineExposure so they open at the same exposure.
+NATIVE_EV = -1.28
 ORIENT = {0: 1, 90: 6, 180: 3, 270: 8}   # clockwise degrees -> TIFF/DNG Orientation
 
 
@@ -209,7 +212,8 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
         import neural_dn
         out = neural_dn.denoise(out / asn, M, denoise, progress) * asn
     lost = dropped_variance(wbi, P)
-    peak = (np.clip(P, 0, None).sum(1) / n_ref.min()).max()  # largest value a clipped pixel can reach
+    peak = 1.0                                          # P is scaled so raw clip = white level in all 3 channels
+    be = NATIVE_EV - np.log2((P @ (n / n_ref)).max())  # same brightness as Camera Raw on the native SRF
     neg = (out < 0).mean()
     q = np.clip(out / peak, 0, 1) * 65535
     if mode == 'bayer':
@@ -218,7 +222,7 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
         cfa[1::2, 0::2] = q[1:h:2, 0:w:2, 1]; cfa[1::2, 1::2] = q[1:h:2, 1:w:2, 2]
         q = cfa
     tags = wbcal.tags(cal) + [(50728, 5, srat(asn)),
-            (50730, 10, srat([np.log2(peak) + ev], 1000)), (50827, 2, (os.path.basename(src) + "\0").encode())]
+            (50730, 10, srat([be + ev], 1000)), (50827, 2, (os.path.basename(src) + "\0").encode())]
     import json
     info = {'f828_rgbe': 2, 'mode': mode, 'proj': proj or 'adobe', 'wb': wb if isinstance(wb, str) else 'grey', 'wb_K': T,
             'neutral_RGBE': [round(float(v), 5) for v in n], 'dcp': os.path.basename(dcp) if dcp else None,

@@ -218,7 +218,7 @@ export function convert(C, dec, opt, progress) {
   }
   const s1 = p.slots['17'], s2 = p.slots['21'];
   const extra = [[50721, 10, srat(s1.CM)], [50722, 10, srat(s2.CM)], [50778, 3, [17]], [50779, 3, [21]], [50964, 10, srat(s1.FM)], [50965, 10, srat(s2.FM)],
-    [50728, 5, srat(asn)], [50730, 10, srat([Math.log2(peak) + (opt.ev || 0)], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
+    [50728, 5, srat(asn)], [50730, 10, srat([(C.native_ev ?? p.native_ev ?? -1.28) - Math.log2(Math.max(...mv(P, n.map((v, i) => v / nr[i])))) + (opt.ev || 0)], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
   const info = {f828_rgbe: 2, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: null,
     half: !!opt.half, ev: opt.ev || 0, denoise: +(opt.denoise || 0).toFixed(2), rotate: opt.rotate || 0, source: opt.name || '', converter: 'web', ...(opt.meta || {})};
   if (opt.lens !== false && dec.focal) { const lc = opcodeList3(C, dec.focal); extra.push([51022, 7, lc.bytes]); info.lens = {focal_mm: lc.f, zoom: +lc.zoom.toFixed(4)}; }

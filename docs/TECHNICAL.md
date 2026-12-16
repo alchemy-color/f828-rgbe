@@ -20,13 +20,16 @@ one linear 3×4 matrix, which a 3-channel file can reproduce.
 ## 3. The converter (`scripts/f828_to_3ch.py`)
 1. **Demosaic** RGBE to four planes (bilinear per plane), or **half size**: one exact R,G,B,E per 2×2 cell.
 2. **Project** 4 → 3 with a 3×4 matrix P (below) on the raw normalised by a reference neutral *n_ref* (the camera
-   neutral at 5500 K): the DNG stores P·(raw / n_ref). **White balance is not baked in.**
+   neutral at 5500 K): the DNG stores P·(raw / n_ref). **White balance is not baked in.** Each row of P is scaled so a
+   clipped raw pixel lands exactly on the white level in all 3 channels: the raw app sees the clip and recovers
+   highlights as with the SRF (before, G stopped at 44 % of white and clipped areas went magenta).
 3. **Calibrate** (`wbcal.py`): AsShotNeutral for the photo, plus ColorMatrix / ForwardMatrix pairs at Standard A
    (2856 K) and D65, so the raw app interpolates white balance like for any camera.
 4. **Optional:** neural denoise of the 3-channel image; profile tables copied from a DCP (Adobe projection only).
 5. **Write** the DNG: Bayer mode re-mosaics to RGGB (most compatible), linear mode writes 3 samples per pixel.
    IFD0 holds an sRGB preview (thumbnails in Finder / Resolve's browser), the SubIFD the raw; lens opcodes,
-   BaselineExposure (EV), Orientation (rotation) and the options in ImageDescription.
+   BaselineExposure, Orientation (rotation) and the options in ImageDescription. BaselineExposure matches Camera
+   Raw's exposure for the native SRF (−1.28 EV against "raw = output", measured on DSC00297 pixel by pixel) plus the EV option.
 
 ### Projections P
 | `--proj` | What the DNG's 3 channels are | Profile tables |

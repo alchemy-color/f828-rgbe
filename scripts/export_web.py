@@ -28,7 +28,7 @@ def projections():
         cal = wbcal.calibration(k); P = cal['P']
         s = cal['slots']
         out[k] = {'label': label, 'P': r6(P), 'n_ref': r6(cal['n_ref']), 'model': 'DSC-F828 3ch' + cal['suffix'],
-                  'peak': float((np.clip(P, 0, None).sum(1) / cal['n_ref'].min()).max()),
+                  'peak': 1.0, 'native_ev': F.NATIVE_EV,
                   'slots': {str(c): {'CM': r6(s[c][0]), 'FM': r6(s[c][1]), 'T': float(s[c][3])} for c in (17, 21)}}
         if k.startswith('edn-'): out[k]['fm_full'] = r6(E.fm_full(k[4:]))
     return out

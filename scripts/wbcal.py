@@ -105,6 +105,7 @@ def calibration(proj):
     import colour, ssf_estimate as SE, chart_eval as CE
     P, M, suffix = F.projection(proj)
     S4 = _S4(); R = SE.public_R(); n_ref = neutral_T(REF_T)
+    P = P / (P @ (1 / n_ref))[:, None]   # a fully clipped raw pixel -> 1.0 in every channel (Camera Raw sees the clip)
     key = proj.split('-', 1)[1] if '-' in proj else (proj if proj in F.OPT_LIGHTS else None)
     own = _light_spd(key) if key else None
     own_is_warm = own is not None and _cct(own) < 4000
