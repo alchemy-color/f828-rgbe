@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=6';
-import * as K from './convert.js?v=6';
-import * as DN from './denoise.js?v=6';
+import {decode, readMeta, thumbBlob} from './srf.js?v=7';
+import * as K from './convert.js?v=7';
+import * as DN from './denoise.js?v=7';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -75,7 +75,7 @@ async function refresh() {
   if (!full) lastEV = e2;
   const cv = document.createElement('canvas'); cv.width = image.width; cv.height = image.height; cv.getContext('2d').putImageData(image, 0, 0);
   const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
-  const img = $('#prev'), old = img.src; img.onload = () => { if (!full) histogram(image); applyZ(); if (old.startsWith('blob:')) URL.revokeObjectURL(old); };
+  const img = $('#prev'), old = img.src; img.onload = () => { histogram(image); applyZ(); if (old.startsWith('blob:')) URL.revokeObjectURL(old); };
   img.src = URL.createObjectURL(blob); img.style.display = 'block'; shownFull = full;
   if ($('#auto').checked) $('#ev').value = e2.toFixed(1);
   $('#evout').textContent = ($('#auto').checked ? 'auto ' : '') + (e2 > 0 ? '+' : '') + e2.toFixed(1);
@@ -121,18 +121,28 @@ function histogram(im) {
   let lo = 0, hi = 0, n = 0;
   for (let k = 0; k < d.length; k += 16) { n++; for (let ch = 0; ch < 3; ch++) hs[ch][d[k + ch] >> 1]++; if (d[k] < 2 && d[k + 1] < 2 && d[k + 2] < 2) lo++; if (d[k] > 253 || d[k + 1] > 253 || d[k + 2] > 253) hi++; }
   const mx = Math.max(...hs.flatMap(a => [...a].slice(2, N - 2))) || 1;
-  c.width = W * dpr; c.height = H * dpr; const g = c.getContext('2d'); g.scale(dpr, dpr); g.globalCompositeOperation = 'lighter';
+  c.width = W * dpr; c.height = H * dpr; const g = c.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  g.strokeStyle = '#2a2a2a'; for (let q = 1; q < 4; q++) { g.beginPath(); g.moveTo(W * q / 4, 0); g.lineTo(W * q / 4, H); g.stroke(); }
+  g.globalCompositeOperation = 'lighter';
   ['rgba(200,60,60,.75)', 'rgba(60,180,60,.75)', 'rgba(70,110,220,.8)'].forEach((col, ch) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
     for (let b = 0; b < N; b++) g.lineTo(b / (N - 1) * W, H - Math.min(1, Math.sqrt(hs[ch][b] / mx)) * (H - 4)); g.lineTo(W, H); g.fill(); });
+  g.globalCompositeOperation = 'source-over';
   $('#hl').textContent = `shadows clipped ${(100 * lo / n).toFixed(1)} %`; $('#hr').textContent = `highlights ${(100 * hi / n).toFixed(1)} %`;
 }
+// info overlay, like Lightroom's loupe info: I or the Info button cycles off / basic / full
 function showInfo() {
-  const el = $('#info'), p = photos[cur]; if (!p || !infoMode || view !== 'photo') { el.style.display = 'none'; return; }
-  const m = p.meta, exp = [m.shutter && m.shutter + ' s', m.f && 'ƒ/' + m.f, m.iso && 'ISO ' + m.iso, m.focal && m.focal + ' mm', m.ec && m.ec + ' EV'].filter(Boolean).join('   ');
-  el.innerHTML = `<div class="t">${esc(p.name)}</div><div class="s">${esc(m.date)}</div><div class="s">${esc(exp)}</div>` +
-    (infoMode === 2 ? `<div class="s">${esc(m.make)} ${esc(m.model)} · WB ${esc(m.wb || 'auto')} · ${(p.buf.byteLength / 1e6).toFixed(1)} MB</div>` : '');
+  const el = $('#info'), p = photos[cur], ib = $('#infobtn');
+  if (ib) { ib.classList.toggle('on', !!infoMode); ib.textContent = ['Info', 'Info 1', 'Info 2'][infoMode]; }
+  if (!p || !infoMode || view !== 'photo') { el.style.display = 'none'; return; }
+  const m = p.meta, exp = [m.shutter && m.shutter + ' s', m.f && 'ƒ/' + m.f, m.iso && 'ISO ' + m.iso,
+    m.focal && m.focal + ' mm' + (m.focal35 ? ` (${m.focal35} mm eq.)` : ''), m.ec && m.ec !== '0' ? m.ec + ' EV' : ''].filter(Boolean).join('   ');
+  el.innerHTML = infoMode === 1
+    ? `<div class="t">${esc(p.name)}</div><div class="s">${esc(m.date)}</div><div class="s">${esc(exp)}</div>`
+    : `<div class="t">${esc(p.name)}</div><div class="s">${esc(m.make)} ${esc(m.model)} · ${esc(m.size)} · ${(p.buf.byteLength / 1e6).toFixed(1)} MB</div><div class="s">${esc(exp)}</div>
+       <div class="s">${esc([m.program, m.metering, 'WB ' + (m.wb || 'auto'), m.flash].filter(Boolean).join(' · '))}</div><div class="s">${esc(m.date)}</div>`;
   el.style.display = 'block';
 }
+$('#infobtn').addEventListener('click', () => { infoMode = (infoMode + 1) % 3; localStorage.setItem('f828info', infoMode); showInfo(); });
 
 // ---------- zoom + move ----------
 // Z.r = screen (device) pixels per sensor pixel; Fit computes it. Past 55 % the loupe re-renders at full resolution.
@@ -252,7 +262,7 @@ function log(s, cls) { const ph = $('#log .dim'); if (ph) ph.remove(); const d =
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=6')).json();
+  C = await (await fetch('calib.json?v=7')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
   $('#light').value = Object.keys(C.lights)[0]; renderStrip();
 })();

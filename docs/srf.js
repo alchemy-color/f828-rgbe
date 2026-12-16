@@ -59,6 +59,11 @@ export function readMeta(buf) {
     ec: exif[0x9204] ? (exif[0x9204] > 0 ? '+' : '') + (+exif[0x9204].toFixed(1)) : '',
     wb: LIGHT[exif[0x9208]] || null,        // camera WB setting (LightSource); Auto stores none
     thumb: ifd1[0x201] && ifd1[0x202] ? [ifd1[0x201], ifd1[0x202]] : null,
+    focal35: exif[0xa405] || (exif[0x920a] ? Math.round(exif[0x920a] * 3.94) : ''),   // F828: 7.1-51 mm = 28-200 mm eq.
+    program: {1: 'Manual', 2: 'Program', 3: 'Aperture priority', 4: 'Shutter priority'}[exif[0x8822]] || '',
+    metering: {1: 'Average', 2: 'Centre-weighted', 3: 'Spot', 5: 'Multi-segment'}[exif[0x9207]] || '',
+    flash: exif[0x9209] === undefined ? '' : exif[0x9209] & 1 ? 'Flash fired' : 'No flash',
+    size: VIS_W + ' × ' + RAW_H,
   };
 }
 
