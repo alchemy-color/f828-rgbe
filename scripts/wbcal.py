@@ -98,10 +98,13 @@ def _cct(L):
     return float(colour.xy_to_CCT(colour.XYZ_to_xy(SE.CMF @ L), 'McCamy 1992'))
 
 
-def calibration(proj):
-    """-> dict: P, n_ref, slots {17: (CM, FM, n3, T), 21: (...)}. Cached per projection."""
+def calibration(proj, look=False):
+    """-> dict: P, n_ref, slots {17: (CM, FM, n3, T), 21: (...)}. Cached per projection.
+    look=True: both slots fit Adobe's 4ch ForwardMatrix, whatever the projection, for the 3ch copies of DCPs built on
+    Adobe's matrix (DNG Profile Editor, Lumariver): their tables then see the same colours as on the SRF."""
     proj = proj or 'adobe'
-    if proj in _cache: return _cache[proj]
+    ck = (proj, 'look') if look else proj
+    if ck in _cache: return _cache[ck]
     import colour, ssf_estimate as SE, chart_eval as CE
     P, M, suffix = F.projection(proj)
     S4 = _S4(); R = SE.public_R(); n_ref = neutral_T(REF_T)
@@ -116,7 +119,9 @@ def calibration(proj):
         stored = (raw / n_ref) @ P.T; n3 = P @ (n4 / n_ref); wb3 = stored / n3
         Xw = SE.CMF @ L; Xw = Xw / Xw[1]
         Bm = colour.adaptation.matrix_chromatic_adaptation_VonKries(Xw, CE.D50, transform='Bradford')
-        if proj.startswith('rgb-'):
+        if look:
+            X = (raw / n4) @ F.FM.T
+        elif proj.startswith('rgb-'):
             X = ((R * L) @ SE.CMF.T / (SE.CMF @ L)[1]) @ Bm.T
         else:
             fm4 = F.FM if proj == 'adobe' else (np.array(json.load(open(F.SSF_JSON))['FM_opt_by_light'][F.OPT_LIGHTS[key]])
@@ -125,7 +130,7 @@ def calibration(proj):
         FM = CE.fit(wb3, X, M, lam=0, white=np.ones(3))
         CM = np.diag(n3) @ np.linalg.inv(FM) @ Bm; CM = CM / (CM @ Xw).max()
         slots[code] = (CM, FM, n3 / n3.max(), _cct(L))
-    _cache[proj] = cal = {'P': P, 'n_ref': n_ref, 'slots': slots, 'suffix': suffix}
+    _cache[ck] = cal = {'P': P, 'n_ref': n_ref, 'slots': slots, 'suffix': suffix}
     return cal
 
 

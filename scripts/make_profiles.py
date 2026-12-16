@@ -52,7 +52,7 @@ def matrix_tags(cal, name, curve=LINEAR, fm21=None, ucm=UCM):
     converter writes into the DNG; fm21 replaces the D65 ForwardMatrix (chart fit, ColorMatrix-only sources)."""
     import wbcal
     t = [(50708, 2, (ucm + '\0').encode())] + wbcal.tags(cal, fm21) + [
-         (50936, 2, (name + '\0').encode('ascii', 'replace')), (50941, 4, [0]), (50942, 2, b'F828 RGBE project\0'),
+         (50936, 2, (name + '\0').encode('utf8')), (50941, 4, [0]), (50942, 2, b'F828 RGBE project\0'),
          (50932, 2, b'com.adobe\0')]
     if curve is not None: t += [(50940, 11, [float(v) for v in curve])]
     return t
@@ -98,16 +98,21 @@ def main(out):
     put('Matrix (linear)', matrix_tags(cal, 'F828 3ch Matrix (linear)'))
     Mf, sc = chart_fit(P, M)
     put('Chart fit 6474K (linear)', matrix_tags(cal, 'F828 3ch Chart fit 6474K (linear)', fm21=Mf))
+    projs = ['adobe', *F.OPT_LIGHTS, *('rgb-' + k for k in F.OPT_LIGHTS), *('edn-' + k for k in F.OPT_LIGHTS)]
     for name, src in SOURCES:
         if not os.path.isfile(src): print('missing (skipped):', src); continue
         d = dcp_read.read(src)
-        Ms, note = None, 'Adobe look, refitted to the 3ch dual calibration'
-        if 'ForwardMatrix1' not in d:                            # ColorMatrix-only profile: Camera Raw inverts CM
-            Ms, note = cm_only_equivalent(d, P)
-        else:
-            assert np.allclose(d['ForwardMatrix1'], F.FM, atol=1e-3), f'{name}: FM differs from Adobe FM, cannot carry over'
         curve = d['ToneCurve'] if 'ToneCurve' in d else None     # none -> Camera Raw's default curve, as in the source
-        put(name, matrix_tags(cal, f'F828 3ch {name}', curve, fm21=Ms) + table_tags(d)); notes[name] = note
+        pn = profile_name(d, name)
+        if 'ForwardMatrix1' not in d:                            # ColorMatrix-only profile: Camera Raw inverts CM
+            Ms, notes[name] = cm_only_equivalent(d, P)           # (Adobe projection only)
+            put(name, matrix_tags(cal, pn, curve, fm21=Ms) + table_tags(d)); continue
+        assert np.allclose(d['ForwardMatrix1'], F.FM, atol=1e-3), f'{name}: FM differs from Adobe FM, cannot carry over'
+        for pr in projs:                                         # same tables on every projection's DNGs
+            lc = wbcal.calibration(pr, look=True); suf = lc['suffix']
+            path = os.path.join(out, f'{UCM}{suf} - {name}.dcp')
+            write_dcp(path, matrix_tags(lc, pn, curve, ucm=UCM + suf) + table_tags(d)); made.append(path)
+        notes[name] = 'tables unchanged, matrix fitted to Adobe 4ch on every projection'
     for key in [*F.OPT_LIGHTS, *('rgb-' + k for k in F.OPT_LIGHTS), *('edn-' + k for k in F.OPT_LIGHTS)]:   # optimised / emerald-denoise: own camera name, matrix only
         if not os.path.isfile(F.SSF_JSON): break
         c = wbcal.calibration(key); suf = c['suffix']
@@ -115,6 +120,12 @@ def main(out):
         t = matrix_tags(c, f'F828 3ch{suf} Matrix (linear)', ucm=UCM + suf)
         write_dcp(p, t); made.append(p)
     return made, Mf, sc, notes
+
+
+def profile_name(d, name):
+    pn = d.get('ProfileName')
+    if isinstance(pn, np.ndarray): pn = bytes(pn.astype('uint8')).split(b'\0')[0].decode('utf8', 'replace')
+    return (pn or f'F828 3ch {name}').strip()
 
 
 def cm_only_equivalent(d, P):

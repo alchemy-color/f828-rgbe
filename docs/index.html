@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -67,8 +67,9 @@
         <li><b>White balance</b>: the DNG is not white-balanced; it carries an As Shot white balance and a two-light calibration, so
         presets and the temperature slider work in Resolve, Camera Raw and Lightroom. <i>As Shot</i> = the camera's setting
         (Auto → Daylight). Presets match the F828's. <i>Picked</i>: turn on the <b>white-balance picker</b> (eyedropper button or W) and click a grey or white area; clicks on the photo do nothing otherwise.</li>
-        <li><b>Colour</b>: by default the DNG holds the sensor's R, G, B with a matrix fitted for this camera (the most accurate on the
-        test charts). The other <i>Methods</i> mix all four channels into three: Adobe's matrix space,
+        <li><b>Colour</b>: by default (<i>Adobe</i>) the four channels are mixed into Camera Raw's own colour space, so the DNG
+        renders like the SRF in Camera Raw and F828 Camera Raw profiles apply. <i>R,G,B only</i> keeps the sensor's R, G, B with a
+        fitted matrix: closest to the measured chart colours and best highlight recovery, ~10 % more noise, colours a little different from the SRF. The other <i>Methods</i>:
         a noise-limited optimum for a light, or <i>emerald denoise</i> (experimental): the full-accuracy 4-colour matrix, with its one
         noisy colour direction (mostly green minus emerald) smoothed by an edge-aware filter guided by brightness. Colour edges
         can show slight fringes.</li>
@@ -112,11 +113,11 @@
     <div class="note" id="dnnote" title="Uses the graphics card (WebGPU) when the browser has it, else the processor, which is several times slower.">Denoised pixels go into the DNG.</div></div></details>
   <details class="panel" open><summary title="How the four sensor colours become three">Color</summary><div class="pbody">
     <label class="l">Method <select id="method" title="How the four sensor colours (R, G, B, emerald) become the DNG's three">
-      <option value="rgb">R,G,B only (most accurate, least noise)</option>
+      <option value="adobe" selected>Adobe (renders like the SRF)</option>
+      <option value="rgb">R,G,B only (closest to measured colour)</option>
       <option value="edn">Emerald denoise (experimental)</option>
-      <option value="opt">4 channels, optimised for the light</option>
-      <option value="adobe">Adobe matrix space</option></select></label>
-    <label class="l" id="lightrow">Tuned for <select id="light" title="The light the colour matrix is optimised for"></select></label>
+      <option value="opt">4 channels, optimised for the light</option></select></label>
+    <label class="l" id="lightrow" style="display:none">Tuned for <select id="light" title="The light the colour matrix is optimised for"></select></label>
     <div class="note" id="projnote"></div>
     <div class="note" style="color:#9cc3ff" title="Today the colour is fitted from two daylight chart shots; the other lights are simulated with CIE illuminants.">Coming: measured calibrations under D50 (Yuji LED), Std. A tungsten and common LEDs.</div>
   </div></details>
@@ -137,6 +138,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=11"></script>
 </body>
 </html>

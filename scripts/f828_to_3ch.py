@@ -12,7 +12,7 @@ Optional --dcp copies a DCP's HueSatMap/LookTable/tone curve (e.g. the user's ca
 those tables act after the FM in ProPhoto-linear, so they mean the same thing here.
 
 usage: python f828_to_3ch.py in.SRF out.dng [--mode bayer|linear] [--wb asshot|daylight|cloudy|shade|tungsten|x,y,w,h]
-       [--proj rgb-daylight|adobe|<light>|edn-<light>] [--dcp prof.dcp] [--half] [--ev N] [--rotate 0|90|180|270]
+       [--proj adobe|rgb-daylight|<light>|edn-<light>] [--dcp prof.dcp] [--half] [--ev N] [--rotate 0|90|180|270]
        [--denoise 0..1] [--no-lens]
 """
 import argparse, struct, sys, os
@@ -192,7 +192,7 @@ def profile_tags(dcp_path, name):
     return t
 
 
-def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='rgb-daylight', ev=0.0, meta=None,
+def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='adobe', ev=0.0, meta=None,
             lens=True, denoise=0.0, progress=None, rotate=0):
     if dcp and proj not in (None, '', 'adobe'):
         raise ValueError('profile tables are built on Adobe\'s matrix: use projection "adobe" to embed them')
@@ -247,7 +247,7 @@ if __name__ == '__main__':
     a.add_argument('--no-lens', action='store_true', help='no distortion / CA correction opcode')
     a.add_argument('--rotate', type=int, default=0, choices=[0, 90, 180, 270], help='clockwise; written as the DNG Orientation tag')
     a.add_argument('--denoise', type=float, default=0.0, help='neural denoise amount 0..1 (RawNIND model; 0 = off)')
-    a.add_argument('--proj', default='rgb-daylight', help='adobe | <light> | rgb-<light> | edn-<light>; light = ' + ' | '.join(OPT_LIGHTS)); a.add_argument('--ev', type=float, default=0.0)
+    a.add_argument('--proj', default='adobe', help='adobe | <light> | rgb-<light> | edn-<light>; light = ' + ' | '.join(OPT_LIGHTS)); a.add_argument('--ev', type=float, default=0.0)
     o = a.parse_args()
     np.set_printoptions(precision=4, suppress=True)
     r = convert(o.src, o.dst, o.mode, o.wb, o.dcp, o.half, proj=o.proj, ev=o.ev, lens=not o.no_lens, denoise=o.denoise, rotate=o.rotate)

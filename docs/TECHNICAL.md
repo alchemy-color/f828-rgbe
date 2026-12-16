@@ -34,8 +34,8 @@ one linear 3×4 matrix, which a 3-channel file can reproduce.
 ### Projections P
 | `--proj` | What the DNG's 3 channels are | Profile tables |
 |---|---|---|
-| `rgb-<light>` (default `rgb-daylight`, CIE D65) | the sensor's own R, G, B (E dropped), 3×3 matrix fitted per light | matrix |
-| `adobe` | Adobe's ForwardMatrix row space, rotated close to R,G,B, white = 1,1,1 (M·P = FM exactly) | any F828 DCP |
+| `adobe` (default) | Adobe's ForwardMatrix row space, rotated close to R,G,B, white = 1,1,1 (M·P = FM exactly): renders like Camera Raw on the SRF | any F828 DCP |
+| `rgb-<light>` (e.g. `rgb-daylight`, CIE D65) | the sensor's own R, G, B (E dropped), 3×3 matrix fitted per light: closest to measured colour, ~10 % more noise | matrix |
 | `<light>` | the noise-limited 3-D subspace that keeps the most colour under that light | matrix |
 | `edn-<light>` | full 4-channel colour with its noisy emerald direction smoothed (experimental) | matrix |
 
@@ -85,6 +85,8 @@ used. The Tech view shows both.
   On real charts the emerald channel adds nothing over R,G,B, and both beat Adobe's matrix. R,G,B-only costs about
   10 % more noise than Adobe's projection. **Conclusion:** the F828 is a very good matrix
   camera, not a hidden colorimeter; dropping emerald is the most accurate practical choice.
+  The converter still defaults to the Adobe projection: it renders like Camera Raw on the SRF (ΔE00 0.15 on the
+  charts), so F828 profiles built on the native raw (Lumariver, DNG Profile Editor) keep their look on the DNGs.
 
 **Emerald denoise (`edn-`)** keeps the full 4-channel matrix but takes its most-amplified chroma direction (mostly E)
 from a luminance-guided smoothed copy. Less noise than the raw 4-channel matrix, still more than Adobe's, and colour

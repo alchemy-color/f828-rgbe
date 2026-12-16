@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=10';
-import * as K from './convert.js?v=10';
-import * as DN from './denoise.js?v=10';
+import {decode, readMeta, thumbBlob} from './srf.js?v=11';
+import * as K from './convert.js?v=11';
+import * as DN from './denoise.js?v=11';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -217,10 +217,11 @@ function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display 
 $('#auto').addEventListener('change', refresh);
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; clearTimeout(evT); evT = setTimeout(refresh, 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
-['#method', '#light'].forEach(s => $(s).addEventListener('change', () => {
+function methodNote() {
   const m = $('#method').value; $('#lightrow').style.display = m === 'adobe' ? 'none' : '';
-  $('#projnote').textContent = m === 'rgb' ? '' : m === 'adobe' ? 'Camera Raw\'s own 4-colour space; about 10 % noisier than R,G,B only.' : m === 'edn' ? 'Experimental: full 4-colour accuracy, its noisy direction smoothed; slight fringes at colour edges.' : 'Noise-limited 4-colour mix for this light.';
-  namePreview(); refresh(); if (view === 'tech') drawTech(); }));
+  $('#projnote').textContent = m === 'rgb' ? 'Emerald dropped: closest to the measured chart colours, best highlight recovery, ~10 % more noise; differs a little from the SRF.' : m === 'adobe' ? 'Camera Raw\'s own 4-colour space: renders like the SRF, and F828 Camera Raw profiles apply.' : m === 'edn' ? 'Experimental: full 4-colour accuracy, its noisy direction smoothed; slight fringes at colour edges.' : 'Noise-limited 4-colour mix for this light.'; }
+methodNote();
+['#method', '#light'].forEach(s => $(s).addEventListener('change', () => { methodNote(); namePreview(); refresh(); if (view === 'tech') drawTech(); }));
 ['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
 function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
 function opts(p) {
@@ -301,7 +302,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=10')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=11')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -361,7 +362,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=10')).json();
+  C = await (await fetch('calib.json?v=11')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
   $('#light').value = Object.keys(C.lights)[0]; renderStrip();
 })();

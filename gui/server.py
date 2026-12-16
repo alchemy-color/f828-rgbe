@@ -95,7 +95,7 @@ def half(path):
 _dncache = {}
 
 
-def render(img, n, proj='rgb-daylight', ev=None, width=1400, dn=0.0, key=None, rot=0):
+def render(img, n, proj='adobe', ev=None, width=1400, dn=0.0, key=None, rot=0):
     Mr, _ = wbcal.render_matrix(wbcal.calibration(proj), n)          # as Camera Raw renders the DNG at As Shot
     xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj))
     if dn > 0:                                         # neural denoise preview (XYZ in, so M = I); full result cached
@@ -164,7 +164,7 @@ def dcp_slug(path):
 def options_of(body):
     """The conversion options as short tokens, in a fixed order (file names + the DNG's ImageDescription)."""
     ev = float(body.get('ev') or 0)
-    o = {'mode': body.get('mode', 'bayer'), 'proj': body.get('proj', 'rgb-daylight') or 'rgb-daylight',
+    o = {'mode': body.get('mode', 'bayer'), 'proj': body.get('proj', 'adobe') or 'adobe',
          'wb': 'grey' if body.get('n') is not None else (body.get('wb') or 'daylight'),
          'profile': dcp_slug(body.get('dcp')), 'size': 'half' if body.get('half') else 'full',
          'ev': f'{ev:+.1f}EV' if ev else '', 'lens': 'lens' if body.get('lens', True) else '',
@@ -246,7 +246,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/preview':
                 if not allowed(q.get('path', '')): return self.err('not allowed', 403)
                 img, _ = half(q['path']); n = neutral_for(img, wb_of(q))
-                jpg, ev = render(img, n, q.get('proj', 'rgb-daylight'), float(q['ev']) if q.get('ev') not in (None, '', 'auto') else None,
+                jpg, ev = render(img, n, q.get('proj', 'adobe'), float(q['ev']) if q.get('ev') not in (None, '', 'auto') else None,
                                  dn=min(1.0, max(0.0, float(q.get('dn') or 0))), key=q['path'], width=int(q.get('w') or 1400), rot=int(q.get('rot') or 0))
                 return self.send(jpg, 'image/jpeg', extra={'X-EV': f'{ev:.2f}', 'X-Full-W': str((img.shape[0] if int(q.get('rot') or 0) % 180 else img.shape[1]) * 2), 'X-Neutral': ','.join(f'{v:.4f}' for v in n)})
             if u.path == '/api/info':                    # EXIF for the loupe overlay (exiftool, cached)
@@ -276,7 +276,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send(_info[p])
             if u.path == '/api/photostats':
                 if not allowed(q.get('path', '')): return self.err('not allowed', 403)
-                return self.send(photo_stats(q['path'], wb_of(q), q.get('proj', 'rgb-daylight')))
+                return self.send(photo_stats(q['path'], wb_of(q), q.get('proj', 'adobe')))
             if u.path == '/api/tech':
                 return self.send(tech_data())
             return self.err('not found', 404)
@@ -323,7 +323,7 @@ class H(BaseHTTPRequestHandler):
                 c = conf(); res = []
                 dcp = body.get('dcp') or None
                 if dcp and dcp not in [p for _, p in DCPS]: return self.err('unknown dcp', 403)
-                proj = body.get('proj', 'rgb-daylight')
+                proj = body.get('proj', 'adobe')
                 if proj not in PROJ_LABELS: return self.err('unknown projection', 400)
                 for it in body['items']:
                     p = it['path']

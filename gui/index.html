@@ -184,13 +184,13 @@
   <ul>
     <li><b>Bayer (RGGB)</b> (default): a normal mosaic DNG; Resolve and most apps open it.
     <b>Linear 3ch</b>: already demosaiced; Camera Raw, Lightroom and LibRaw.</li>
-    <li><b>Include the emerald channel</b> (off by default). Off: the DNG keeps the sensor's R, G, B with a colour
-    matrix fitted for this camera — the most accurate option on all test charts, with exact white balance at any
-    temperature. On: the four channels are mixed into three:
-      <ul><li><i>Adobe matrix space</i> — Camera Raw's own four-colour colour; needed to embed calibrated profiles' tables.</li>
+    <li><b>Include the emerald channel</b> (on by default, Method <i>Adobe</i>). The four channels are mixed into three:
+      <ul><li><i>Adobe matrix space</i> (default) — Camera Raw's own four-colour colour: the DNG renders like the SRF in Camera Raw,
+      and the 3-channel copies of your F828 profiles (Lumariver, DNG Profile Editor) apply with their tables unchanged.</li>
       <li><i>Optimised for the light</i> — the best mix for one measured light, noise-limited.</li>
       <li><i>Emerald denoise</i> (experimental) — full four-colour accuracy with the noisy emerald part smoothed; noisier and fringes at edges.</li></ul>
-    The emerald channel adds colour information in theory, but on this camera it costs noise; see the Tech view.</li>
+    Off: the DNG keeps the sensor's R, G, B with a colour matrix fitted for this camera — closest to the measured chart colours (~10 % more noise), best highlight
+    recovery, exact white balance at any temperature, but saturated colours differ a little from the SRF render.</li>
     <li><b>Colour matrix tuned for</b>: the light the colour matrix is optimised for (set in config: standard illuminants or measured lights). Daylight suits most photos.</li>
     <li><b>Lens corrections</b> (on by default): the lens's barrel distortion at the wide end (about 1.6 % at 7.1 mm) and
     its colour fringes (blue up to about 1 px at the corners), corrected for the photo's focal length. Written into the DNG as
@@ -257,9 +257,9 @@
   </div></details>
 
   <details class="panel" open><summary title="How the four sensor colours become the DNG's three">Color</summary><div class="pbody">
-    <input type="hidden" id="proj" value="rgb-daylight">
-    <label><input type="checkbox" id="emerald" title="Use the 4th (emerald) sensor channel too. Off = the most accurate and least noisy option on the test charts"> Include the emerald channel</label>
-    <label class="l" id="methodrow" style="display:none">Method <select id="method" title="How the 4 channels are mixed into 3">
+    <input type="hidden" id="proj" value="adobe">
+    <label><input type="checkbox" id="emerald" title="Use the 4th (emerald) sensor channel too. On + Adobe (default) = renders like Camera Raw on the SRF; off = sensor R,G,B only, closest to the measured chart colours" checked> Include the emerald channel</label>
+    <label class="l" id="methodrow">Method <select id="method" title="How the 4 channels are mixed into 3">
       <option value="adobe">Adobe matrix space (calibrated profiles)</option>
       <option value="opt">Optimised for the light</option>
       <option value="edn">Emerald denoise (experimental)</option></select></label>
@@ -574,7 +574,7 @@ let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').textContent =
   if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 200); } });
 function setDefaults() {
   wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); mode = 'bayer'; setSeg('#modeseg', 'bayer');
-  $('#emerald').checked = false; $('#method').value = 'adobe'; $('#light').value = 'daylight';
+  $('#emerald').checked = true; $('#method').value = 'adobe'; $('#light').value = 'daylight';
   $('#dcp').value = ''; $('#half').checked = false; $('#lens').checked = true; $('#xev').value = 0;
   $('#dn').checked = false; $('#dnamt').value = 50; $('#dnout').textContent = 50; setProj();
 }
@@ -588,8 +588,8 @@ function setProj() {
 function projState() {
   const p = $('#proj').value, adobe = p === 'adobe';
   $('#dcp').disabled = !adobe; if (!adobe) $('#dcp').value = '';
-  const pn = $('#projnote'); pn.textContent = adobe ? 'For calibrated Camera Raw profiles; ~10 % noisier.' : p.startsWith('rgb-') ? 'Best tested option: sensor R,G,B, fitted matrix.' : p.startsWith('edn-') ? 'Experimental: full 4-channel colour, fringes at edges.' : 'Noise-limited 4-channel mix for this light.';
-  pn.title = adobe ? 'Camera Raw\'s 4-colour matrix space, so calibrated F828 profiles (tables) can be embedded / applied. ~10% noisier colour than the default on the charts.'
+  const pn = $('#projnote'); pn.textContent = adobe ? 'Renders like the SRF; your F828 profiles apply.' : p.startsWith('rgb-') ? 'Least noise; colours differ a little from the SRF.' : p.startsWith('edn-') ? 'Experimental: full 4-channel colour, fringes at edges.' : 'Noise-limited 4-channel mix for this light.';
+  pn.title = adobe ? 'Default. Camera Raw\'s 4-colour matrix space: the DNG renders like the SRF (ΔE00 0.15 on the charts before profile tables), and the 3-channel copies of your F828 profiles apply unchanged. About 10% less colour noise than R,G,B only.'
     : p.startsWith('rgb-') ? 'Best tested option. Emerald dropped; R,G,B matrix fitted from the estimated curves. Beat Adobe\'s 4-channel matrix on all 3 charts (ΔE 2.1–2.4 vs 2.6–2.7), ~10% more noise. Exact white balance at any temperature.'
     : p.startsWith('edn-') ? 'Experimental: full 4-channel colour matrix, its noisy emerald direction smoothed (edge-aware). Less noise than without smoothing, still more than Adobe\'s, and colour fringes at sharp edges. Matrix profile only.'
     : 'Built from the estimated sensitivities for that light, noise gain limited to 1.25× Adobe\'s. Own camera name; matrix profiles only. See Tech.';
