@@ -1,0 +1,10 @@
+# machine-specific
+config.local.json
+.DS_Store
+__pycache__/
+*.pyc
+# your own raws / outputs
+*.dng
+data/
+models/
+out/

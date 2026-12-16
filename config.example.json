@@ -1,0 +1,20 @@
+{
+ "raw_folders": [
+  "samples",
+  "/path/to/your/F828 raws"
+ ],
+ "out_dir": "~/Pictures/F828 DNG",
+ "models_dir": "~/.cache/f828-rgbe/models",
+ "dcps": [
+  [
+   "My calibrated profile",
+   "/path/to/Sony DSC-F828 calibrated.dcp"
+  ]
+ ],
+ "lights": [
+  [
+   "My LED",
+   "/path/to/spectrum.txt"
+  ]
+ ]
+}

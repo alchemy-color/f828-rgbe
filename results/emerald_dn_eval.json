@@ -1,0 +1,134 @@
+[
+ {
+  "shot": "DSC00296",
+  "chart": "passport",
+  "n_patches": 39,
+  "light_key": "daylight",
+  "reference": "measured light",
+  "methods": {
+   "Adobe FM": {
+    "dE00_mean": 2.73,
+    "dE00_p90": 5.62,
+    "noise_Lab_rms_mean": 2.82,
+    "noise_Lab_rms_dark_patches": 3.14,
+    "noise_gain": 2.61
+   },
+   "R,G,B only": {
+    "dE00_mean": 2.36,
+    "dE00_p90": 4.31,
+    "noise_Lab_rms_mean": 3.12,
+    "noise_Lab_rms_dark_patches": 3.4,
+    "noise_gain": 2.67
+   },
+   "Adobe + same smoothing (control)": {
+    "dE00_mean": 2.73,
+    "dE00_p90": 5.61,
+    "noise_Lab_rms_mean": 2.42,
+    "noise_Lab_rms_dark_patches": 2.7,
+    "noise_gain": 2.61
+   },
+   "Full 4ch (noisy)": {
+    "dE00_mean": 1.97,
+    "dE00_p90": 3.18,
+    "noise_Lab_rms_mean": 4.01,
+    "noise_Lab_rms_dark_patches": 4.58,
+    "noise_gain": 3.8
+   },
+   "Full 4ch + emerald denoise": {
+    "dE00_mean": 1.95,
+    "dE00_p90": 3.21,
+    "noise_Lab_rms_mean": 3.27,
+    "noise_Lab_rms_dark_patches": 3.61,
+    "noise_gain": 3.8
+   }
+  }
+ },
+ {
+  "shot": "DSC00297",
+  "chart": "sg",
+  "n_patches": 127,
+  "light_key": "daylight",
+  "reference": "measured light",
+  "methods": {
+   "Adobe FM": {
+    "dE00_mean": 2.55,
+    "dE00_p90": 3.99,
+    "noise_Lab_rms_mean": 3.91,
+    "noise_Lab_rms_dark_patches": 4.22,
+    "noise_gain": 2.61
+   },
+   "R,G,B only": {
+    "dE00_mean": 2.09,
+    "dE00_p90": 3.46,
+    "noise_Lab_rms_mean": 4.31,
+    "noise_Lab_rms_dark_patches": 4.51,
+    "noise_gain": 2.67
+   },
+   "Adobe + same smoothing (control)": {
+    "dE00_mean": 2.56,
+    "dE00_p90": 4.03,
+    "noise_Lab_rms_mean": 3.47,
+    "noise_Lab_rms_dark_patches": 3.72,
+    "noise_gain": 2.61
+   },
+   "Full 4ch (noisy)": {
+    "dE00_mean": 2.31,
+    "dE00_p90": 4.74,
+    "noise_Lab_rms_mean": 5.23,
+    "noise_Lab_rms_dark_patches": 5.83,
+    "noise_gain": 3.83
+   },
+   "Full 4ch + emerald denoise": {
+    "dE00_mean": 2.28,
+    "dE00_p90": 4.66,
+    "noise_Lab_rms_mean": 4.59,
+    "noise_Lab_rms_dark_patches": 4.92,
+    "noise_gain": 3.83
+   }
+  }
+ },
+ {
+  "shot": "DSC00294",
+  "chart": "passport",
+  "n_patches": 40,
+  "light_key": "daylight",
+  "reference": "chart D50 Lab",
+  "methods": {
+   "Adobe FM": {
+    "dE00_mean": 2.7,
+    "dE00_p90": 5.43,
+    "noise_Lab_rms_mean": 2.91,
+    "noise_Lab_rms_dark_patches": 3.33,
+    "noise_gain": 2.49
+   },
+   "R,G,B only": {
+    "dE00_mean": 2.19,
+    "dE00_p90": 5.1,
+    "noise_Lab_rms_mean": 3.16,
+    "noise_Lab_rms_dark_patches": 3.55,
+    "noise_gain": 2.55
+   },
+   "Adobe + same smoothing (control)": {
+    "dE00_mean": 2.69,
+    "dE00_p90": 5.42,
+    "noise_Lab_rms_mean": 2.46,
+    "noise_Lab_rms_dark_patches": 2.81,
+    "noise_gain": 2.49
+   },
+   "Full 4ch (noisy)": {
+    "dE00_mean": 2.7,
+    "dE00_p90": 7.5,
+    "noise_Lab_rms_mean": 4.3,
+    "noise_Lab_rms_dark_patches": 5.2,
+    "noise_gain": 3.8
+   },
+   "Full 4ch + emerald denoise": {
+    "dE00_mean": 2.69,
+    "dE00_p90": 7.56,
+    "noise_Lab_rms_mean": 3.38,
+    "noise_Lab_rms_dark_patches": 3.9,
+    "noise_gain": 3.8
+   }
+  }
+ }
+]

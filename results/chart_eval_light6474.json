@@ -1,0 +1,151 @@
+[
+ {
+  "shot": "DSC00296",
+  "chart": "passport",
+  "n_patches": 39,
+  "neutral_RGBE": [
+   0.3946,
+   1.0,
+   0.7474,
+   0.8129
+  ],
+  "page_gain": {
+   "cc": 0.879,
+   "sat": 0.784
+  },
+  "clipped": [
+   "NEU8"
+  ],
+  "flare_%clip": {},
+  "light": "share_FS_20261216_130136_lights.csv",
+  "light_CCT": 6471,
+  "Adobe FM 3x4 (ACR / our DNG)": {
+   "mean": 2.72,
+   "median": 2.35,
+   "p90": 5.57,
+   "max": 7.59,
+   "worst": "C3"
+  },
+  "Fitted 3x4 (RGBE, LOO)": {
+   "mean": 2.38,
+   "median": 2.1,
+   "p90": 4.15,
+   "max": 4.88,
+   "worst": "C3"
+  },
+  "Fitted 3x3 on R,G,B only (LOO)": {
+   "mean": 2.36,
+   "median": 2.06,
+   "p90": 3.95,
+   "max": 4.75,
+   "worst": "D1"
+  },
+  "Fitted 3x3 after DNG reduction (LOO)": {
+   "mean": 2.41,
+   "median": 2.11,
+   "p90": 4.27,
+   "max": 5.12,
+   "worst": "C3"
+  },
+  "fitted_FM_3x4": [
+   [
+    0.7023,
+    0.3389,
+    0.0487,
+    -0.1257
+   ],
+   [
+    0.3446,
+    0.7622,
+    -0.2215,
+    0.1147
+   ],
+   [
+    0.0289,
+    -0.2135,
+    0.9782,
+    0.0314
+   ]
+  ]
+ },
+ {
+  "shot": "DSC00297",
+  "chart": "sg",
+  "n_patches": 127,
+  "neutral_RGBE": [
+   0.3991,
+   1.0,
+   0.7213,
+   0.8012
+  ],
+  "page_gain": {
+   "sg": 0.734
+  },
+  "clipped": [
+   "D1",
+   "G1",
+   "J1",
+   "A4",
+   "N4",
+   "E5",
+   "A7",
+   "N7",
+   "A10",
+   "D10",
+   "G10",
+   "J10",
+   "N10"
+  ],
+  "flare_%clip": {},
+  "light": "share_FS_20261216_130136_lights.csv",
+  "light_CCT": 6471,
+  "Adobe FM 3x4 (ACR / our DNG)": {
+   "mean": 2.56,
+   "median": 2.32,
+   "p90": 3.96,
+   "max": 7.57,
+   "worst": "E4"
+  },
+  "Fitted 3x4 (RGBE, LOO)": {
+   "mean": 2.16,
+   "median": 1.95,
+   "p90": 3.4,
+   "max": 6.7,
+   "worst": "E4"
+  },
+  "Fitted 3x3 on R,G,B only (LOO)": {
+   "mean": 2.18,
+   "median": 1.95,
+   "p90": 3.56,
+   "max": 6.45,
+   "worst": "A1"
+  },
+  "Fitted 3x3 after DNG reduction (LOO)": {
+   "mean": 2.2,
+   "median": 2.05,
+   "p90": 3.47,
+   "max": 7.29,
+   "worst": "E4"
+  },
+  "fitted_FM_3x4": [
+   [
+    0.7486,
+    0.297,
+    0.0174,
+    -0.0988
+   ],
+   [
+    0.3588,
+    0.7785,
+    -0.2613,
+    0.124
+   ],
+   [
+    0.0126,
+    -0.204,
+    1.0223,
+    -0.006
+   ]
+  ]
+ }
+]

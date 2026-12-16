@@ -1,0 +1,157 @@
+"""White balance + dual-illuminant DNG calibration for the 3-channel DNGs.
+
+The DNG stores data that has not been white-balanced: 3ch = P (raw4 / n_ref), with n_ref the camera neutral at 5500 K
+daylight (a fixed per-channel scale, so the Bayer data stays balanced). AsShotNeutral = P (n_scene / n_ref). Each
+DNG and DCP carries two calibrations, Standard A (17) and D65 (21), so Camera Raw / Resolve can interpolate any white
+balance, presets included ("Daylight" 5500 K etc.).
+
+Camera neutrals come from the estimated curves (results/ssf_f828.json). They match the chart greys under the
+measured daylight (R 0.398 vs 0.395-0.399); Adobe's F828 ColorMatrix puts R about 8% high, so whites came out off.
+
+Per slot, ForwardMatrix = white-preserving least-squares fit on 1947 reflectances:
+  rgb-<light>  target = true XYZ (D50-adapted)                       E dropped, exact white balance (P = [I|0])
+  adobe        target = Adobe's 4ch ForwardMatrix applied to 4ch-balanced data   (keeps Camera Raw's look)
+  <light>      target = that light's optimised 4ch matrix;  edn-<light>  target = its full 4ch matrix
+The slot nearest the projection's light uses that light's spectrum; the other slot uses CIE A or D65.
+"""
+import json, os
+import numpy as np
+import f828_to_3ch as F
+
+REF_T = 5500
+WL = np.arange(380, 731, 10)
+# "Daylight" = the camera's: the raw neutral of the sunlit + shaded white walls in DSC01867 (WB set to Daylight on the
+# camera, walls white in its JPEG). ~4800 K on the curve scale, tint included. The other presets keep Sony's
+# spacing in mired from Daylight (Daylight 5200, Cloudy 6000, Shade 7000, Tungsten 3200, Fluorescent 4000, Flash 5500).
+DAYLIGHT_N = np.array([0.4968000054359436, 1.0, 0.6164000034332275, 0.7613999843597412])
+SONY_K = {'daylight': 5200, 'cloudy': 6000, 'shade': 7000, 'tungsten': 3200, 'fluorescent': 4000, 'flash': 5500}
+PRESETS = {'d65': 6504, 'd50': 5003, 'a': 2856}          # physical (curve-predicted) neutrals
+EXIF_LS = {'Daylight': 'daylight', 'Fine Weather': 'daylight', 'Cloudy': 'cloudy', 'Shade': 'shade',
+           'Tungsten (Incandescent)': 'tungsten', 'Tungsten': 'tungsten', 'Flash': 'flash', 'Fluorescent': 'fluorescent',
+           'Cool White Fluorescent': 'fluorescent', 'Day White Fluorescent': 'fluorescent',
+           'Daylight Fluorescent': 'fluorescent', 'White Fluorescent': 'fluorescent'}
+_cache = {}
+
+
+def _S4():
+    if 'S4' not in _cache: _cache['S4'] = np.array(json.load(open(F.SSF_JSON))['S4'])
+    return _cache['S4']
+
+
+def spd(T):
+    """Relative SPD on WL: CIE daylight (>= 4000 K) or blackbody; T = 2856 gives CIE A."""
+    import colour
+    sh = colour.SpectralShape(380, 730, 10)
+    if abs(T - 2856) < 1: sd = colour.SDS_ILLUMINANTS['A']
+    elif T >= 4000: sd = colour.sd_CIE_illuminant_D_series(colour.temperature.CCT_to_xy_CIE_D(T * 1.4388 / 1.4380))
+    else: sd = colour.sd_blackbody(T, sh)
+    return sd.copy().align(sh).values
+
+
+def neutral_T(T):
+    n = _S4() @ spd(T); return n / n.max()
+
+
+def preset_neutral(name):
+    """Camera preset: the measured Daylight neutral, moved along the curve-predicted locus by Sony's mired spacing."""
+    if name == 'daylight': return DAYLIGHT_N.copy()
+    Td = cct_of(DAYLIGHT_N); Tp = 1 / (1 / Td + 1 / SONY_K[name] - 1 / SONY_K['daylight'])
+    n = DAYLIGHT_N * neutral_T(Tp) / neutral_T(Td); return n / n.max()
+
+
+def cct_of(n4):
+    """Colour temperature whose curve-predicted neutral is closest to n4 (green/emerald-normalised log distance)."""
+    n4 = np.asarray(n4, float); best = (1e9, REF_T)
+    for T in range(2000, 12001, 25):
+        m = neutral_T(T); e = float(np.abs(np.log((m / m[1]) / (n4 / n4[1]))).sum())
+        if e < best[0]: best = (e, T)
+    return best[1]
+
+
+def neutral(img, wb):
+    """wb: preset name | 'k5200' | 4 numbers | 'x,y,w,h' grey area -> camera neutral (4,), max 1."""
+    if isinstance(wb, str) and wb in SONY_K: return preset_neutral(wb)
+    if isinstance(wb, str) and wb in PRESETS: return neutral_T(PRESETS[wb])
+    if isinstance(wb, str) and wb[:1] == 'k' and wb[1:].isdigit(): return neutral_T(int(wb[1:]))
+    return F.neutral(img, wb)
+
+
+def exif_wb(path):
+    """Camera WB setting from EXIF -> preset name, or None (Auto: no multipliers are stored in the SRF)."""
+    import subprocess
+    try:
+        o = subprocess.run(['exiftool', '-s', '-s', '-s', '-LightSource', '-WhiteBalance', path], capture_output=True,
+                           text=True, timeout=10).stdout.split('\n')
+    except Exception:
+        return None
+    ls = o[0].strip() if o else ''
+    return EXIF_LS.get(ls)
+
+
+def _light_spd(key):
+    import ssf_estimate as SE
+    return SE.light_on_grid(dict(SE.TEST_LIGHTS)[F.OPT_LIGHTS[key]])
+
+
+def _cct(L):
+    import colour, ssf_estimate as SE
+    return float(colour.xy_to_CCT(colour.XYZ_to_xy(SE.CMF @ L), 'McCamy 1992'))
+
+
+def calibration(proj):
+    """-> dict: P, n_ref, slots {17: (CM, FM, n3, T), 21: (...)}. Cached per projection."""
+    proj = proj or 'adobe'
+    if proj in _cache: return _cache[proj]
+    import colour, ssf_estimate as SE, chart_eval as CE
+    P, M, suffix = F.projection(proj)
+    S4 = _S4(); R = SE.public_R(); n_ref = neutral_T(REF_T)
+    key = proj.split('-', 1)[1] if '-' in proj else (proj if proj in F.OPT_LIGHTS else None)
+    own = _light_spd(key) if key else None
+    own_is_warm = own is not None and _cct(own) < 4000
+    slots = {}
+    for code, base in ((17, spd(2856)), (21, spd(6504))):
+        L = own if (own is not None and (code == 17) == own_is_warm) else base
+        raw = (R * L) @ S4.T; w4 = S4 @ L; s = w4.max(); raw, n4 = raw / s, w4 / s
+        stored = (raw / n_ref) @ P.T; n3 = P @ (n4 / n_ref); wb3 = stored / n3
+        Xw = SE.CMF @ L; Xw = Xw / Xw[1]
+        Bm = colour.adaptation.matrix_chromatic_adaptation_VonKries(Xw, CE.D50, transform='Bradford')
+        if proj.startswith('rgb-'):
+            X = ((R * L) @ SE.CMF.T / (SE.CMF @ L)[1]) @ Bm.T
+        else:
+            fm4 = F.FM if proj == 'adobe' else (np.array(json.load(open(F.SSF_JSON))['FM_opt_by_light'][F.OPT_LIGHTS[key]])
+                                                 if not proj.startswith('edn-') else __import__('emerald_dn').fm_full(key))
+            X = (raw / n4) @ fm4.T
+        FM = CE.fit(wb3, X, M, lam=0, white=np.ones(3))
+        CM = np.diag(n3) @ np.linalg.inv(FM) @ Bm; CM = CM / (CM @ Xw).max()
+        slots[code] = (CM, FM, n3 / n3.max(), _cct(L))
+    _cache[proj] = cal = {'P': P, 'n_ref': n_ref, 'slots': slots, 'suffix': suffix}
+    return cal
+
+
+def as_shot(cal, n_scene):
+    a = cal['P'] @ (np.asarray(n_scene, float) / cal['n_ref']); return a / a.max()
+
+
+def scene_fm(cal, n_scene):
+    """Interpolated ForwardMatrix for the scene (DNG rule: linear in 1/CCT between the two slots)."""
+    T = cct_of(n_scene); (C1, F1, _, T1), (C2, F2, _, T2) = cal['slots'][17], cal['slots'][21]
+    g = np.clip((1 / T - 1 / T2) / (1 / T1 - 1 / T2), 0, 1)
+    return g * F1 + (1 - g) * F2, T
+
+
+def render_matrix(cal, n_scene):
+    """3x4 mapping scene-white-balanced 4ch -> XYZ D50, as Camera Raw would render the DNG at As Shot."""
+    FMs, T = scene_fm(cal, n_scene); a = as_shot(cal, n_scene)
+    return FMs @ np.diag(1 / a) @ cal['P'] @ np.diag(np.asarray(n_scene, float) / cal['n_ref']), T
+
+
+def tags(cal, fm21=None):
+    """DNG/DCP tags: ColorMatrix1/2, CalibrationIlluminant1/2, ForwardMatrix1/2. fm21 replaces the D65 slot's FM."""
+    (C1, F1, _, _), (C2, F2, n3, _) = cal['slots'][17], cal['slots'][21]
+    if fm21 is not None:
+        import colour, chart_eval as CE
+        F2 = np.asarray(fm21); Xw = colour.xy_to_XYZ(colour.CCS_ILLUMINANTS['CIE 1931 2 Degree Standard Observer']['D65'])
+        Bm = colour.adaptation.matrix_chromatic_adaptation_VonKries(Xw, CE.D50, transform='Bradford')
+        C2 = np.diag(n3) @ np.linalg.inv(F2) @ Bm; C2 = C2 / (C2 @ Xw).max()
+    return [(50721, 10, F.srat(C1)), (50722, 10, F.srat(C2)), (50778, 3, [17]), (50779, 3, [21]),
+            (50964, 10, F.srat(F1)), (50965, 10, F.srat(F2))]
