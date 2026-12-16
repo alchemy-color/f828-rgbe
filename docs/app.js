@@ -1,13 +1,13 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=5';
-import * as K from './convert.js?v=5';
-import * as DN from './denoise.js?v=5';
+import {decode, readMeta, thumbBlob} from './srf.js?v=6';
+import * as K from './convert.js?v=6';
+import * as DN from './denoise.js?v=6';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 let C = null, photos = [], cur = -1, wbMode = 'asshot', mode = 'bayer', view = 'photo', infoMode = +(localStorage.getItem('f828info') ?? 1);
-let L = null, Lkey = null, dec = null;      // current photo's decoded raw + half image
+let L = null, Lkey = null, dec = null, Lfull = null;   // current photo's decoded raw, half image, full image (when zoomed)
 
 // ---------- loading ----------
 async function addFiles(list) {
@@ -64,14 +64,19 @@ async function refresh() {
   if (cur < 0) return; const p = photos[cur];
   $('#spin').textContent = 'rendering…'; await tick();
   try {
-    if (Lkey !== p) { dec = decode(p.buf); dec.focal = p.meta.focal; L = K.load4(dec, true); Lkey = p; }
+    if (Lkey !== p) { dec = decode(p.buf); dec.focal = p.meta.focal; L = K.load4(dec, true); Lfull = null; Lkey = p; }
+    if (wantFull() && !Lfull) { $('#spin').textContent = 'full resolution…'; await tick(); Lfull = K.load4(dec, false); }
   } catch (e) { $('#spin').textContent = ''; log(`${p.name}: ${e.message}`, 'bad'); return; }
-  const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : +$('#ev').value;
-  let cam = null; const Lr = ednL(p, n, pr);
-  if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr, Lr); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
-  const {image, ev: e2} = K.render(C, Lr, pr, n, ev, p.rot, cam);
+  const full = wantFull(), Lb = full ? Lfull : L;
+  const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : (+$('#ev').value);
+  let cam = null; const Lr = ednL(p, n, pr, Lb, full);
+  if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr, Lr, full); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
+  const {image, ev: e2} = K.render(C, Lr, pr, n, full && $('#auto').checked ? lastEV : ev, p.rot, cam);
+  if (!full) lastEV = e2;
   const cv = document.createElement('canvas'); cv.width = image.width; cv.height = image.height; cv.getContext('2d').putImageData(image, 0, 0);
-  const img = $('#prev'); img.onload = () => { histogram(image); zoom(); }; img.src = cv.toDataURL('image/jpeg', 0.9); img.style.display = 'block';
+  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
+  const img = $('#prev'), old = img.src; img.onload = () => { if (!full) histogram(image); applyZ(); if (old.startsWith('blob:')) URL.revokeObjectURL(old); };
+  img.src = URL.createObjectURL(blob); img.style.display = 'block'; shownFull = full;
   if ($('#auto').checked) $('#ev').value = e2.toFixed(1);
   $('#evout').textContent = ($('#auto').checked ? 'auto ' : '') + (e2 > 0 ? '+' : '') + e2.toFixed(1);
   stats(p, n, pr); namePreview(); $('#spin').textContent = '';
@@ -85,14 +90,14 @@ function camOf(L, pr, n) {      // white-balanced 3ch image + its ForwardMatrix
 }
 const blend = (o, d, t) => { if (t >= 1) return d; const r = new Float32Array(o.length); for (let i = 0; i < o.length; i++) r[i] = o[i] + t * (d[i] - o[i]); return r; };
 let ednCache = {key: null, L: null};
-function ednL(p, n, pr) {       // half image with the emerald direction smoothed (edn- projections only)
-  if (!pr.startsWith('edn-')) return L;
-  const key = [p.name, cur, pr, n.join()].join('|');
-  if (ednCache.key !== key) ednCache = {key, L: K.emeraldDN(C, L, pr, n, true)};
+function ednL(p, n, pr, Lb, full) {   // preview image with the emerald direction smoothed (edn- projections only)
+  if (!pr.startsWith('edn-')) return Lb;
+  const key = [p.name, cur, pr, n.join(), full].join('|');
+  if (ednCache.key !== key) ednCache = {key, L: K.emeraldDN(C, Lb, pr, n, !full)};
   return ednCache.L;
 }
-async function previewDN(p, n, pr, Lr) {
-  const key = [p.name, cur, pr, n.join()].join('|');
+async function previewDN(p, n, pr, Lr, full) {
+  const key = [p.name, cur, pr, n.join(), full].join('|');
   if (dnCache.key !== key) {
     const {cam, M} = camOf(Lr, pr, n);
     $('#spin').textContent = 'denoising…';
@@ -129,23 +134,49 @@ function showInfo() {
   el.style.display = 'block';
 }
 
-// zoom: fit, or 1:1 of the half-size preview with drag to move
-let Z = {fit: true, tx: 0, ty: 0}, drag = null, moved = false;
-function zoom(fit) {
-  if (fit !== undefined) Z = {fit, tx: 0, ty: 0};
-  const img = $('#prev'), v = $('#view').getBoundingClientRect(); document.querySelectorAll('#zoomctl button').forEach(b => b.classList.toggle('on', (b.dataset.z === 'fit') === Z.fit));
-  if (Z.fit) { img.style.maxWidth = img.style.maxHeight = ''; img.style.transform = 'none'; $('#view').classList.remove('zoomed'); return; }
-  img.style.maxWidth = img.style.maxHeight = 'none'; $('#view').classList.add('zoomed');
-  const s = 1 / devicePixelRatio, w = img.naturalWidth * s, h = img.naturalHeight * s; img.style.transform = 'none'; const b = img.getBoundingClientRect();
-  Z.tx = w <= v.width ? v.left + (v.width - w) / 2 - b.left : Math.min(v.left - b.left, Math.max(v.right - w - b.left, Z.tx));
-  Z.ty = h <= v.height ? v.top + (v.height - h) / 2 - b.top : Math.min(v.top - b.top, Math.max(v.bottom - h - b.top, Z.ty));
-  img.style.transform = `translate(${Z.tx}px,${Z.ty}px) scale(${s})`;
+// ---------- zoom + move ----------
+// Z.r = screen (device) pixels per sensor pixel; Fit computes it. Past 55 % the loupe re-renders at full resolution.
+let Z = {fit: true, r: 0, tx: 0, ty: 0}, lastZ = '', drag = null, moved = false, lastEV = 0, shownFull = false, zT;
+const LEVELS = [0.125, 0.25, 0.5, 1, 2, 4];
+function sensorWH() { if (!L) return [1, 1]; const w = L.w * 2, h = L.h * 2; return photos[cur] && photos[cur].rot % 180 ? [h, w] : [w, h]; }
+function vbox() { return $('#view').getBoundingClientRect(); }
+function fitR() { const v = vbox(), [w, h] = sensorWH(); return Math.min(v.width / w, v.height / h) * devicePixelRatio; }
+const curR = () => (Z.fit ? fitR() : Z.r);
+function wantFull() { return !Z.fit && Z.r > 0.55; }
+function applyZ() {
+  const img = $('#prev'), v = vbox(), [sw, sh] = sensorWH(), r = curR(), w = sw * r / devicePixelRatio, h = sh * r / devicePixelRatio;
+  Z.tx = w <= v.width ? (v.width - w) / 2 : Math.min(0, Math.max(v.width - w, Z.tx));
+  Z.ty = h <= v.height ? (v.height - h) / 2 : Math.min(0, Math.max(v.height - h, Z.ty));
+  img.style.width = w + 'px'; img.style.height = h + 'px'; img.style.transform = `translate(${Z.tx}px,${Z.ty}px)`;
+  $('#view').classList.toggle('zoomed', !Z.fit && (w > v.width || h > v.height));
+  $('#zpct').textContent = L ? Math.round(r * 100) + ' %' : '';
+  document.querySelectorAll('#zoomctl button').forEach(b => b.classList.toggle('on', b.dataset.z === 'fit' ? Z.fit : !Z.fit && Math.abs(+b.dataset.z - Z.r) < 1e-6));
+  const zk = [Z.fit, Z.r, Z.tx, Z.ty].join(); if (zk !== lastZ) { lastZ = zk; $('#mark').style.display = 'none'; }   // the pick mark stays only while the view does
+  if (L && wantFull() !== shownFull) { clearTimeout(zT); zT = setTimeout(refresh, 200); }   // switch preview resolution
 }
-$('#zoomctl').addEventListener('click', e => { const b = e.target.closest('button'); if (b) zoom(b.dataset.z === 'fit'); });
-$('#prev').addEventListener('mousedown', e => { if (Z.fit) return; e.preventDefault(); drag = {x: e.clientX, y: e.clientY, tx: Z.tx, ty: Z.ty}; moved = false; });
-window.addEventListener('mousemove', e => { if (!drag) return; if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 3) moved = true; Z.tx = drag.tx + e.clientX - drag.x; Z.ty = drag.ty + e.clientY - drag.y; zoom(); });
-window.addEventListener('mouseup', () => { drag = null; });
-window.addEventListener('resize', () => zoom());
+function zoom(fit) { if (fit === true) Z = {fit: true, r: 0, tx: 0, ty: 0}; applyZ(); }
+function zoomTo(r, cx, cy) {     // keep the point under (cx, cy) (default: view centre) where it is
+  if (!L) return;
+  const v = vbox(), r0 = curR(); r = Math.min(8, Math.max(fitR(), r));
+  if (cx === undefined) { cx = v.left + v.width / 2; cy = v.top + v.height / 2; }
+  const px = cx - v.left, py = cy - v.top;
+  if (Z.fit) { const [sw, sh] = sensorWH(), w = sw * r0 / devicePixelRatio, h = sh * r0 / devicePixelRatio; Z.tx = (v.width - w) / 2; Z.ty = (v.height - h) / 2; }
+  Z.tx = px - (px - Z.tx) * r / r0; Z.ty = py - (py - Z.ty) * r / r0;
+  Z.fit = r <= fitR() * 1.001; Z.r = r; applyZ();
+}
+const step = d => { const r = curR(); return d > 0 ? LEVELS.find(l => l > r * 1.01) || 8 : [...LEVELS].reverse().find(l => l < r * 0.99) || fitR(); };
+$('#zoomctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !L) return; const z = b.dataset.z;
+  if (z === 'fit') zoom(true); else if (z === '+' || z === '-') zoomTo(step(z === '+' ? 1 : -1)); else zoomTo(+z); });
+$('#view').addEventListener('wheel', e => {
+  if (!L || view !== 'photo') return; e.preventDefault();
+  if (e.ctrlKey || e.metaKey || Z.fit) zoomTo(curR() * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY);   // pinch / ctrl+scroll, or scroll from Fit
+  else { Z.tx -= e.deltaX; Z.ty -= e.deltaY; applyZ(); }
+}, {passive: false});
+$('#prev').addEventListener('dblclick', e => { if (Z.fit) zoomTo(1, e.clientX, e.clientY); else zoom(true); });
+$('#prev').addEventListener('mousedown', e => { if (Z.fit) return; e.preventDefault(); drag = {x: e.clientX, y: e.clientY, tx: Z.tx, ty: Z.ty}; moved = false; $('#view').classList.add('drag'); });
+window.addEventListener('mousemove', e => { if (!drag) return; if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 3) moved = true; Z.tx = drag.tx + e.clientX - drag.x; Z.ty = drag.ty + e.clientY - drag.y; applyZ(); });
+window.addEventListener('mouseup', () => { drag = null; $('#view').classList.remove('drag'); });
+window.addEventListener('resize', () => applyZ());
 $('#prev').addEventListener('click', e => {
   if (moved) { moved = false; return; }
   const p = photos[cur], rc = e.target.getBoundingClientRect(), xd = (e.clientX - rc.left) / rc.width, yd = (e.clientY - rc.top) / rc.height;
@@ -186,7 +217,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); show(Math.min(photos.length - 1, cur + 1)); }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); show(Math.max(0, cur - 1)); }
   if (e.key === ' ' && cur >= 0) { e.preventDefault(); photos[cur].sel = !photos[cur].sel; renderStrip(); }
-  if (e.key === 'z' || e.key === 'Z') zoom(!Z.fit);
+  if (e.key === 'z' || e.key === 'Z') { if (Z.fit) zoomTo(1); else zoom(true); }
+  if (e.key === '+' || e.key === '=') zoomTo(step(1)); if (e.key === '-' || e.key === '_') zoomTo(step(-1));
   if (e.key === 'i' || e.key === 'I') { infoMode = (infoMode + 1) % 3; localStorage.setItem('f828info', infoMode); showInfo(); }
   if (e.key === '[') rotate(-90); if (e.key === ']') rotate(90);
 });
@@ -220,7 +252,7 @@ function log(s, cls) { const ph = $('#log .dim'); if (ph) ph.remove(); const d =
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=5')).json();
+  C = await (await fetch('calib.json?v=6')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
   $('#light').value = Object.keys(C.lights)[0]; renderStrip();
 })();

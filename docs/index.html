@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -17,6 +17,7 @@
   #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(20,20,20,.9); padding:10px 16px; border-radius:4px; display:none; z-index:4; color:var(--hi); }
   a { color:#9cc3ff; }
   #histo { height:72px; }
+  #view { display:block; } #view img { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
   aside::-webkit-scrollbar { width:8px; } aside::-webkit-scrollbar-thumb { background:#4a4a4a; border-radius:4px; }
   aside { scrollbar-width:thin; scrollbar-color:#4a4a4a transparent; }
 </style>
@@ -83,13 +84,13 @@
       <h2>Not in the browser version</h2>
       <ul><li>Embedding calibrated profiles: use the desktop app
       (<code>python gui/server.py</code>, see the repository).</li></ul>
-      <p class="dim">Keys: ←/→ browse · space tick · Z fit/1:1 · I info · [ ] rotate.</p>
+      <p class="dim">Keys: ←/→ browse · space tick · Z fit/1:1 · + − zoom · I info · [ ] rotate. Pinch or ctrl+scroll zooms at the pointer; scroll or drag moves; double-click switches Fit / 1:1. Past 50 % the loupe shows full resolution.</p>
     </div>
   </div>
-  <div class="toolbar"><span class="zoomctl" id="zoomctl" title="Z = Fit / 1:1 · drag moves when zoomed">
-    <button data-z="fit" class="on">Fit</button><button data-z="1" title="One screen pixel = 2 sensor pixels (the preview is half size)">1:1</button></span>
+  <div class="toolbar"><span class="zoomctl" id="zoomctl" title="Z = Fit / 1:1 · + / − zoom · pinch or ctrl+scroll zooms at the pointer · scroll or drag moves when zoomed · double-click = Fit / 1:1">
+    <button data-z="fit" class="on" title="Fit the whole photo (Z)">Fit</button><button data-z="0.5" title="One screen pixel = 2 sensor pixels">50%</button><button data-z="1" title="One screen pixel = one sensor pixel (Z)">1:1</button><button data-z="2" title="Magnified, for checking detail and noise">2:1</button><button data-z="-" title="Zoom out (−)">−</button><button data-z="+" title="Zoom in (+)">+</button><span id="zpct" class="dim" style="min-width:38px;text-align:right"></span></span>
     <span class="zoomctl"><button id="rotl" title="Rotate left ([), written into the DNG"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3 2v3.5h3.5"/></svg></button><button id="rotr" title="Rotate right (]), written into the DNG"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2v3.5H9.5"/></svg></button></span>
-    <span id="capt"></span><span class="hint">click = pick white · I = info · ←/→ · [ ] rotate</span><span id="spin"></span></div>
+    <span id="capt"></span><span class="hint">click = pick white · drag = move · I = info</span><span id="spin"></span></div>
 </main>
 
 <aside>
@@ -133,6 +134,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>
