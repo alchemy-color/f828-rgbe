@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=8';
-import * as K from './convert.js?v=8';
-import * as DN from './denoise.js?v=8';
+import {decode, readMeta, thumbBlob} from './srf.js?v=9';
+import * as K from './convert.js?v=9';
+import * as DN from './denoise.js?v=9';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -59,7 +59,7 @@ async function show(i) {
   if (i < 0 || i >= photos.length) return; cur = i; const p = photos[i];
   if (p.pick && wbMode !== 'pick') { wbMode = 'pick'; setSeg('#wbseg', 'pick'); } else if (!p.pick && wbMode === 'pick') { wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); }
   renderStrip(); document.querySelector(`.item[data-i="${i}"]`)?.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
-  $('#capt').textContent = p.name; showInfo(); if (view !== 'photo') setView('photo'); zoom(true); await refresh();
+  setPicking(false); $('#capt').textContent = p.name; showInfo(); if (view !== 'photo') setView('photo'); zoom(true); await refresh();
 }
 async function refresh() {
   if (cur < 0) return; const p = photos[cur];
@@ -188,12 +188,19 @@ $('#prev').addEventListener('mousedown', e => { if (Z.fit) return; e.preventDefa
 window.addEventListener('mousemove', e => { if (!drag) return; if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 3) moved = true; Z.tx = drag.tx + e.clientX - drag.x; Z.ty = drag.ty + e.clientY - drag.y; applyZ(); });
 window.addEventListener('mouseup', () => { drag = null; $('#view').classList.remove('drag'); });
 window.addEventListener('resize', () => applyZ());
+// white-balance picker: an explicit tool (button / W); clicks on the photo pick only while it is on
+let picking = false;
+function setPicking(on) { picking = !!on && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking);
+  $('#capt').textContent = picking ? 'Click a grey or white area · Esc cancels' : (photos[cur] ? photos[cur].name : ''); }
+$('#pickbtn').addEventListener('click', () => setPicking(!picking));
 $('#prev').addEventListener('click', e => {
   if (moved) { moved = false; return; }
+  if (!picking) return;
   const p = photos[cur], rc = e.target.getBoundingClientRect(), xd = (e.clientX - rc.left) / rc.width, yd = (e.clientY - rc.top) / rc.height;
   const [x, y] = p.rot === 90 ? [yd, 1 - xd] : p.rot === 180 ? [1 - xd, 1 - yd] : p.rot === 270 ? [1 - yd, xd] : [xd, yd];
   const r = K.pick(L, x, y); if (r.error) { log(`${p.name}: ${r.error}`, 'bad'); return; }
-  p.pick = r.n; wbMode = 'pick'; setSeg('#wbseg', 'pick');
+  p.pick = r.n; wbMode = 'pick'; setSeg('#wbseg', 'pick'); setPicking(false);
+  log(`${p.name}: white balance picked ≈ ${K.sceneFM(C, C.projections[proj()], K.neutral(C, r.n)).T} K`, 'ok');
   const vr = $('#view').getBoundingClientRect(), m = $('#mark'); m.style.left = (e.clientX - vr.left) + 'px'; m.style.top = (e.clientY - vr.top) + 'px'; m.style.display = 'block';
   renderStrip(); refresh();
 });
@@ -203,7 +210,7 @@ $('#rotl').addEventListener('click', () => rotate(-90)); $('#rotr').addEventList
 // ---------- controls ----------
 function seg(id, cb) { $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setSeg(id, b.dataset.v); cb(b.dataset.v); }); }
 function setSeg(id, v) { $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); }
-seg('#wbseg', v => { if (v === 'pick' && !(photos[cur] && photos[cur].pick)) log('No grey picked for this photo yet: click a neutral area.', 'bad'); wbMode = v; $('#mark').style.display = 'none'; refresh(); });
+seg('#wbseg', v => { if (v === 'pick' && !(photos[cur] && photos[cur].pick)) { setSeg('#wbseg', wbMode); setPicking(true); return; } setPicking(false); wbMode = v; $('#mark').style.display = 'none'; refresh(); });
 seg('#modeseg', v => { mode = v; comboNote(); namePreview(); });
 seg('#viewseg', v => setView(v));
 function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display = v === 'help' ? 'block' : 'none'; $('#tech').style.display = v === 'tech' ? 'block' : 'none'; if (v === 'tech') drawTech(); $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); }
@@ -228,6 +235,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); show(Math.min(photos.length - 1, cur + 1)); }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); show(Math.max(0, cur - 1)); }
   if (e.key === ' ' && cur >= 0) { e.preventDefault(); photos[cur].sel = !photos[cur].sel; renderStrip(); }
+  if (e.key === 'w' || e.key === 'W') setPicking(!picking);
+  if (e.key === 'Escape' && picking) setPicking(false);
   if (e.key === 'z' || e.key === 'Z') { if (Z.fit) zoomTo(1); else zoom(true); }
   if (e.key === '+' || e.key === '=') zoomTo(step(1)); if (e.key === '-' || e.key === '_') zoomTo(step(-1));
   if (e.key === 'i' || e.key === 'I') { infoMode = (infoMode + 1) % 3; localStorage.setItem('f828info', infoMode); showInfo(); }
@@ -292,7 +301,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=8')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=9')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -352,7 +361,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=8')).json();
+  C = await (await fetch('calib.json?v=9')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
   $('#light').value = Object.keys(C.lights)[0]; renderStrip();
 })();

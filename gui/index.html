@@ -51,7 +51,8 @@
   #view { overflow:hidden; }
   #view img { max-width:100%; max-height:100%; cursor:crosshair; display:block; box-shadow:0 0 0 1px #000, 0 6px 22px rgba(0,0,0,.5);
      transform-origin:0 0; will-change:transform; }
-  #view.zoomed img { cursor:grab; } #view.drag img { cursor:grabbing; }
+  #view.zoomed img { cursor:grab; } #view.drag img { cursor:grabbing; } #view img { cursor:default; } #view.zoomed img { cursor:grab; } #view.picking img { cursor:crosshair; }
+  #pickbtn { display:flex; align-items:center; gap:4px; } #pickbtn.on { background:#3d6fb6; border-color:#5a8bd6; color:#fff; }
   .zoomctl { display:flex; gap:3px; align-items:center; } .zoomctl svg { display:block; } .zoomctl button { background:none; border:1px solid #3c3c3c; color:var(--dim); font:inherit; font-size:12px;
      padding:3px 9px; min-width:30px; cursor:pointer; border-radius:2px; } .zoomctl button:hover { color:var(--hi); } .zoomctl button.on { background:#505050; color:var(--hi); }
   #info { position:absolute; top:12px; left:14px; z-index:3; pointer-events:none; font-size:13px; line-height:1.35; color:#eee;
@@ -175,7 +176,7 @@
     (no setting stored) it falls back to Daylight.</li>
     <li><b>Daylight, Cloudy, Shade, Tungsten</b>: matched to the F828's own presets. Daylight renders sunlit white
     walls white, like the camera's JPEG.</li>
-    <li><b>Picked</b>: click a grey or white area in the image (for a chart: the Passport neutral 8 patch). Picks are
+    <li><b>Picked</b>: turn on the <b>WB picker</b> (eyedropper button under the photo, or W), then click a grey or white area in the image; clicks on the photo do nothing otherwise (for a chart: the Passport neutral 8 patch). Picks are
     kept per photo (WB badge in the list).</li>
   </ul>
 
@@ -236,8 +237,9 @@
   </div>
   <div class="toolbar"><span class="zoomctl" id="zoomctl" title="Z = Fit / 1:1 · + / − · pinch or ctrl+scroll zooms at the pointer (scroll zooms in from Fit) · drag or scroll moves">
     <button data-z="fit" title="Fit the whole photo in the view (Z)" class="on">Fit</button><button data-z="0.5" title="Half size: one screen pixel = 2 sensor pixels">50%</button><button data-z="1" title="1:1: one screen pixel = one sensor pixel (Z)">1:1</button><button data-z="2" title="2:1: magnified, for checking fine detail and noise">2:1</button><span id="zpct" style="margin-left:6px"></span></span>
+    <span class="zoomctl"><button id="pickbtn" title="White-balance picker (W): click it, then click a grey or white area of the photo (for a chart: the Passport neutral 8 patch). Esc cancels"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10.5 2.5l3 3-1.6 1.6-3-3z"/><path d="M8.9 4.1l3 3-6.4 6.4H2.5v-3z"/></svg> WB</button></span>
     <span class="zoomctl"><button id="rotl" title="Rotate left 90° ([). Written into the DNG as its orientation; the pixels are not resampled"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3 2v3.5h3.5"/></svg></button><button id="rotr" title="Rotate right 90° (]). Written into the DNG as its orientation; the pixels are not resampled"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2v3.5H9.5"/></svg></button></span>
-    <span id="capt"></span><span class="hint">click = pick white · drag = move · I = info · ←/→ · space = tick</span><span id="spin"></span></div>
+    <span id="capt"></span><span class="hint">W = WB picker · drag = move · I = info · ←/→ · space = tick</span><span id="spin"></span></div>
 </main>
 
 <aside>
@@ -248,7 +250,7 @@
   <details class="panel" open><summary title="White balance and preview exposure">Basic</summary><div class="pbody">
     <label class="l">WB <span class="dim" id="wbnote"></span></label>
     <div class="seg" id="wbseg"><button data-v="asshot" title="The camera's own white balance setting, read from the photo (Auto → Daylight)" class="on">As Shot</button><button data-v="daylight" title="F828 Daylight preset: sunlit white walls render white">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset (warmer than Daylight)">Cloudy</button><button data-v="shade" title="F828 Shade preset (warmer still)">Shade</button><button data-v="tungsten" title="F828 Tungsten preset, for incandescent light">Tungsten</button><button data-v="pick" title="White balance from the grey or white spot you clicked in the photo">Picked</button></div>
-    <div class="note" title="The data stays un-balanced, so Resolve and Camera Raw presets and the Temp slider still work.">Sets the DNG's As Shot white. Picked: click a grey area.</div>
+    <div class="note" title="The data stays un-balanced, so Resolve and Camera Raw presets and the Temp slider still work.">Sets the DNG's As Shot white. Picked: use the WB picker (W) under the photo.</div>
     <div class="slider"><span>Exposure</span><input type="range" id="ev" title="Preview brightness only; does not change the DNG. Double-click = auto" min="-4" max="6" step="0.1" value="0"><output id="evout">auto</output></div>
     <label style="margin-top:0" title="Preview brightness only. For the DNG, use Export › EV."><input type="checkbox" id="auto" checked> Auto exposure (preview only)</label>
 
@@ -414,6 +416,7 @@ function wbParams(path) {
   return 'wb=' + (wbMode === 'pick' ? 'asshot' : wbMode);
 }
 async function show(i) {
+  if (typeof setPicking === 'function' && picking) setPicking(false);
   if (i < 0 || i >= files.length) return;
   cur = i; curPath = files[i].path; document.querySelectorAll('.item').forEach(x => x.classList.toggle('cur', +x.dataset.i === i));
   document.querySelector(`.item[data-i="${i}"]`).scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
@@ -534,8 +537,14 @@ window.addEventListener('mousemove', e => { if (!drag) return; const dx = e.clie
   if (Math.abs(dx) + Math.abs(dy) > 3) moved = true; Z.tx = drag.tx + dx; Z.ty = drag.ty + dy; applyZ(); });
 window.addEventListener('mouseup', () => { if (drag) { drag = null; $('#view').classList.remove('drag'); } });
 window.addEventListener('resize', () => view === 'photo' && applyZ());
+// white-balance picker: an explicit tool (button / W); clicks on the photo pick only while it is on
+let picking = false, capt0 = '';
+function setPicking(on) { picking = !!on && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking);
+  if (picking) { capt0 = $('#capt').textContent; $('#capt').textContent = 'Click a grey or white area · Esc cancels'; } else if (capt0) { $('#capt').textContent = capt0; capt0 = ''; } }
+$('#pickbtn').addEventListener('click', () => setPicking(!picking));
 $('#prev').addEventListener('click', async e => {
   if (moved) { moved = false; e.stopImmediatePropagation(); return; }
+  if (!picking) return;
   const img = e.target, rc = img.getBoundingClientRect(), f = files[cur];
   const xd = (e.clientX - rc.left) / rc.width, yd = (e.clientY - rc.top) / rc.height, rt = rotOf(f.path);
   // back to the unrotated sensor frame (the preview is shown rotated)
@@ -545,11 +554,11 @@ $('#prev').addEventListener('click', async e => {
   picks[f.path] = j.n; localStorage.setItem('f828picks', JSON.stringify(picks)); badges(cur);
   const vr = $('#view').getBoundingClientRect(); const m = $('#mark');
   m.style.left = (e.clientX - vr.left) + 'px'; m.style.top = (e.clientY - vr.top) + 'px'; m.style.display = 'block';
-  wbMode = 'pick'; setSeg('#wbseg', 'pick');
+  wbMode = 'pick'; setSeg('#wbseg', 'pick'); setPicking(false); log(f.name + ': white balance picked', 'ok');
   if (j.level < 0.05) log(f.name + ': picked area is dark (' + (j.level*100).toFixed(1) + '% of clip): noisy WB', 'bad');
   refresh();
 });
-seg('#wbseg', v => { if (v === 'pick' && !(files[cur] && picks[files[cur].path])) log('No grey picked for this photo yet: click a neutral patch.', 'bad'); wbMode = v; refresh(); });
+seg('#wbseg', v => { if (v === 'pick' && !(files[cur] && picks[files[cur].path])) { setSeg('#wbseg', wbMode); setPicking(true); return; } setPicking(false); wbMode = v; refresh(); });
 seg('#modeseg', v => mode = v);
 seg('#viewseg', v => setView(v));
 function setView(v) { view = v; setSeg('#viewseg', v); $('#tech').style.display = v === 'tech' ? 'block' : 'none'; $('#help').style.display = v === 'help' ? 'block' : 'none';
@@ -663,6 +672,8 @@ document.addEventListener('keydown', e => {
   if (e.key === '[') { e.preventDefault(); rotate(-90); }
   if (e.key === ']') { e.preventDefault(); rotate(90); }
   if (e.key === 'i' || e.key === 'I') { e.preventDefault(); infoMode = (infoMode + 1) % 3; localStorage.setItem('f828info', infoMode); showInfo(); }
+  if (e.key === 'w' || e.key === 'W') setPicking(!picking);
+  if (e.key === 'Escape' && picking) setPicking(false);
   if ((e.key === 'z' || e.key === 'Z') && $('#prev').naturalWidth) { e.preventDefault(); if (Z.fit) zoomTo(1); else { Z.fit = true; applyZ(); } }
   if ((e.key === '+' || e.key === '=') && $('#prev').naturalWidth) { e.preventDefault(); zoomTo(Z.r * 1.5); }
   if (e.key === '-' && $('#prev').naturalWidth) { e.preventDefault(); zoomTo(Z.r / 1.5); }

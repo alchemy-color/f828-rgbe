@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -16,7 +16,9 @@
   .badge.web { color:#9cc3ff; }
   #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(20,20,20,.9); padding:10px 16px; border-radius:4px; display:none; z-index:4; color:var(--hi); }
   a { color:#9cc3ff; }
-  #histo { height:72px; } #tech, #help { z-index:3; }
+  #histo { height:72px; }
+  #view img { cursor:default; } #view.zoomed img { cursor:grab; } #view.picking img { cursor:crosshair; }
+  #pickbtn { display:flex; align-items:center; gap:4px; } #pickbtn.on { background:#3d6fb6; border-color:#5a8bd6; color:#fff; } #tech, #help { z-index:3; }
   #view { display:block; } #view img { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
   aside::-webkit-scrollbar { width:8px; } aside::-webkit-scrollbar-thumb { background:#4a4a4a; border-radius:4px; }
   aside { scrollbar-width:thin; scrollbar-color:#4a4a4a transparent; }
@@ -64,7 +66,7 @@
       <ul>
         <li><b>White balance</b>: the DNG is not white-balanced; it carries an As Shot white balance and a two-light calibration, so
         presets and the temperature slider work in Resolve, Camera Raw and Lightroom. <i>As Shot</i> = the camera's setting
-        (Auto → Daylight). Presets match the F828's. <i>Picked</i>: click a grey or white area.</li>
+        (Auto → Daylight). Presets match the F828's. <i>Picked</i>: turn on the <b>white-balance picker</b> (eyedropper button or W) and click a grey or white area; clicks on the photo do nothing otherwise.</li>
         <li><b>Colour</b>: by default the DNG holds the sensor's R, G, B with a matrix fitted for this camera (the most accurate on the
         test charts). The other <i>Methods</i> mix all four channels into three: Adobe's matrix space,
         a noise-limited optimum for a light, or <i>emerald denoise</i> (experimental): the full-accuracy 4-colour matrix, with its one
@@ -85,13 +87,13 @@
       <h2>Not in the browser version</h2>
       <ul><li>Embedding calibrated profiles: use the desktop app
       (<code>python gui/server.py</code>, see the repository).</li></ul>
-      <p class="dim">Keys: ←/→ browse · space tick · Z fit/1:1 · + − zoom · I info · [ ] rotate. Pinch or ctrl+scroll zooms at the pointer; scroll or drag moves; double-click switches Fit / 1:1. Past 50 % the loupe shows full resolution.</p>
+      <p class="dim">Keys: ←/→ browse · space tick · W white-balance picker · Z fit/1:1 · + − zoom · I info · [ ] rotate. Pinch or ctrl+scroll zooms at the pointer; scroll or drag moves; double-click switches Fit / 1:1. Past 50 % the loupe shows full resolution.</p>
     </div>
   </div>
   <div class="toolbar"><span class="zoomctl" id="zoomctl" title="Z = Fit / 1:1 · + / − zoom · pinch or ctrl+scroll zooms at the pointer · scroll or drag moves when zoomed · double-click = Fit / 1:1">
     <button data-z="fit" class="on" title="Fit the whole photo (Z)">Fit</button><button data-z="0.5" title="One screen pixel = 2 sensor pixels">50%</button><button data-z="1" title="One screen pixel = one sensor pixel (Z)">1:1</button><button data-z="2" title="Magnified, for checking detail and noise">2:1</button><button data-z="-" title="Zoom out (−)">−</button><button data-z="+" title="Zoom in (+)">+</button><span id="zpct" class="dim" style="min-width:38px;text-align:right"></span></span>
     <span class="zoomctl"><button id="rotl" title="Rotate left ([), written into the DNG"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3 2v3.5h3.5"/></svg></button><button id="rotr" title="Rotate right (]), written into the DNG"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2v3.5H9.5"/></svg></button></span>
-    <span class="zoomctl"><button id="infobtn" title="Photo info over the loupe (I): off / basic / full, like Lightroom">Info</button></span><span id="capt"></span><span class="hint">click = pick white · drag = move · I = info</span><span id="spin"></span></div>
+    <span class="zoomctl"><button id="pickbtn" title="White-balance picker (W): click it, then click a grey or white area of the photo. Esc cancels"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10.5 2.5l3 3-1.6 1.6-3-3z"/><path d="M8.9 4.1l3 3-6.4 6.4H2.5v-3z"/></svg> WB</button></span><span class="zoomctl"><button id="infobtn" title="Photo info over the loupe (I): off / basic / full, like Lightroom">Info</button></span><span id="capt"></span><span class="hint">W = WB picker · drag = move · I = info</span><span id="spin"></span></div>
 </main>
 
 <aside>
@@ -99,8 +101,8 @@
     <div class="pbody"><canvas id="histo" title="Histogram of the preview: red, green, blue; grey where they overlap. Clipping = share of pixels at 0 or 255"></canvas><div class="hinfo"><span id="hl"></span><span id="hr"></span></div></div></details>
   <details class="panel" open><summary title="White balance and preview exposure">Basic</summary><div class="pbody">
     <label class="l">WB <span class="dim" id="wbnote"></span></label>
-    <div class="seg" id="wbseg"><button data-v="asshot" class="on" title="The camera's setting (Auto → Daylight)">As Shot</button><button data-v="daylight" title="F828 Daylight preset">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset">Cloudy</button><button data-v="shade" title="F828 Shade preset">Shade</button><button data-v="tungsten" title="F828 Tungsten preset">Tungsten</button><button data-v="pick" title="From the spot you clicked">Picked</button></div>
-    <div class="note" title="Presets and the Temp slider still work in your raw app.">Sets the DNG's As Shot white. Picked: click a grey area.</div>
+    <div class="seg" id="wbseg"><button data-v="asshot" class="on" title="The camera's setting (Auto → Daylight)">As Shot</button><button data-v="daylight" title="F828 Daylight preset">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset">Cloudy</button><button data-v="shade" title="F828 Shade preset">Shade</button><button data-v="tungsten" title="F828 Tungsten preset">Tungsten</button><button data-v="pick" title="From a grey you pick with the WB picker (W); starts the picker when there is none yet">Picked</button></div>
+    <div class="note" title="Presets and the Temp slider still work in your raw app.">Sets the DNG's As Shot white. Picked: use the WB picker (W) under the photo.</div>
     <div class="slider"><span>Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Preview only; double-click = auto"><output id="evout">auto</output></div>
     <label style="margin-top:0"><input type="checkbox" id="auto" checked> Auto exposure (preview only)</label>
   </div></details>
@@ -135,6 +137,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>
