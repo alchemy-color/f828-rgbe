@@ -157,6 +157,7 @@ def photo_stats(path, wb, proj):
 
 def dcp_slug(path):
     if not path: return 'calibrated'
+    if path == 'linear': return 'calibrated-linear'
     lab = next((l for l, p in DCPS if p == path), os.path.basename(path))
     return lab.split(' (')[0].lower().replace(' ', '-')
 
@@ -322,7 +323,7 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/convert':
                 c = conf(); res = []
                 dcp = body.get('dcp') or None
-                if dcp and dcp not in [p for _, p in DCPS]: return self.err('unknown dcp', 403)
+                if dcp and dcp != 'linear' and dcp not in [p for _, p in DCPS]: return self.err('unknown dcp', 403)
                 proj = body.get('proj', 'adobe')
                 if proj not in PROJ_LABELS: return self.err('unknown projection', 400)
                 for it in body['items']:

@@ -130,6 +130,7 @@ colour the look tables were built for.
   matrices are Adobe's bare matrix, which turns every hue by about +5° when Adobe's tables are left out. Leave-one-shot-out
   ΔE00: 2.5–3.2 → 1.7–2.5 (Adobe projection); 1.7–2.6 → 1.6–2.5 (R,G,B). Dual-illuminant measurements under D50 and
   Std. A are coming.
+- **Calibrated linear**: the same matrices with an identity ProfileToneCurve (scene-linear) instead of Camera Raw's default curve.
 - **Real SOOC / Standard SOOC**: the F828's own JPEG in that colour mode. Fitted from raw + JPEG pairs of a Passport
   under one high-CRI 4800 K light: the JPEG is a plain crop of the raw, matched block by block (12×12 px, flat blocks only).
   A monotone tone curve on the greys of an 11-frame bracket (1/15–0.6 s), +1.5 EV profile exposure offset, then a smooth
@@ -157,3 +158,7 @@ true 496), over-subtracting R and G so shadows turn blue. The converter takes th
   do not match the raw's grey (they apply to the camera's own processing, not to the raw channels), and they stay the
   same for every frame of a custom-WB session. So the converter does not use them: set white balance from a preset or a
   grey you pick (W). Comparing SRF and DNG? Pick white balance on the same grey patch in both.
+- **Camera Raw renders the SRF with deeper shadows than the DNG.** Matched through the same Adobe Standard profile, the
+  SRF render behaves as if about 0.8 % of full scale (~130 raw counts) more black were subtracted and the rest scaled up
+  ~10 %, the same kind of error as LibRaw's mean black. The DNG uses the true black (the median of the masked columns),
+  so its shadows sit ~2 L* higher and its highlights keep a little more room.

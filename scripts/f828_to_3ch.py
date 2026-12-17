@@ -208,6 +208,7 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
     img, clip = load4(src, half)
     if isinstance(wb, str) and wb == 'asshot': wb = wbcal.exif_wb(src) or 'daylight'   # camera setting (Auto -> Daylight)
     n = wbcal.neutral(img, wb)                         # scene neutral -> AsShotNeutral only (WB is not baked in)
+    lin = dcp == 'linear'; dcp = None if lin else dcp   # 'linear': Calibrated with a straight tone curve
     cal = wbcal.calibration(proj, look=bool(dcp))       # a look's tables expect Adobe's colour: matrices fitted to it
     P = cal['P']; model = model + cal['suffix']; n_ref = cal['n_ref']
     M, T = wbcal.scene_fm(cal, n)
@@ -237,7 +238,8 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
             'neutral_RGBE': [round(float(v), 5) for v in n], 'dcp': os.path.basename(dcp) if dcp else None,
             'half': bool(half), 'ev': ev, 'denoise': round(float(denoise), 2), 'rotate': int(rotate) % 360, 'source': os.path.basename(src), **(meta or {})}
     tags.append((270, 2, ('F828 RGBE ' + json.dumps(info, ensure_ascii=True) + '\0').encode()))
-    if not dcp: tags += [(50936, 2, b'F828 Calibrated\0'), (50941, 4, [0])]     # the DNG's own matrices, named
+    if not dcp: tags += [(50936, 2, b'F828 Calibrated linear\0' if lin else b'F828 Calibrated\0'), (50941, 4, [0])]  # own matrices, named
+    if lin: tags += [(50940, 11, [0.0, 0.0, 1.0, 1.0])]                                # ProfileToneCurve: identity (scene-linear)
     if dcp: tags += profile_tags(dcp, os.path.splitext(os.path.basename(dcp))[0] + " (3ch)")
     if lens:                                            # distortion + lateral CA, applied by the raw converter
         import lens as L

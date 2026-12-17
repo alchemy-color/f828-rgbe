@@ -185,7 +185,7 @@ function opcodeList3(C, focal) {
 // ---------- the conversion ----------
 // opt: {mode: 'bayer'|'linear', proj, wb: preset | [4 numbers], half, ev, lens, rotate, name, meta}
 export function convert(C, dec, opt, progress) {
-  const look = opt.look != null && opt.look !== '' ? C.looks[+opt.look] : null;   // embedded look (Real / Standard SOOC)
+  const lin = opt.look === 'lin', look = opt.look != null && opt.look !== '' && !lin ? C.looks[+opt.look] : null;   // embedded look (Real / Standard SOOC)
   const p0 = C.projections[opt.proj], p = look ? {...p0, slots: p0.look_slots} : p0, O3 = opt.out3 || null;   // out3: precomputed (denoised) project3
   const wbName = Array.isArray(opt.wb) ? 'grey' : opt.wb, n = neutral(C, opt.wb);
   const L = opt.L || emeraldDN(C, load4(dec, opt.half), opt.proj, n, opt.half);   // opt.L: already loaded (and edn-filtered)
@@ -221,7 +221,8 @@ export function convert(C, dec, opt, progress) {
   const s1 = p.slots['17'], s2 = p.slots['21'];
   const extra = [[50721, 10, srat(s1.CM)], [50722, 10, srat(s2.CM)], [50778, 3, [17]], [50779, 3, [21]], [50964, 10, srat(s1.FM)], [50965, 10, srat(s2.FM)],
     [50728, 5, srat(asn)], [50730, 10, srat([(C.native_ev ?? p.native_ev ?? -1.28) - Math.log2(Math.max(...mv(P, n.map((v, i) => v / nr[i])))) + (opt.ev || 0)], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
-  if (!look) extra.push([50936, 2, 'F828 Calibrated\0'], [50941, 4, [0]]);
+  if (!look) extra.push([50936, 2, lin ? 'F828 Calibrated linear\0' : 'F828 Calibrated\0'], [50941, 4, [0]]);
+  if (lin) extra.push([50940, 11, [0, 0, 1, 1]]);   // ProfileToneCurve: identity (scene-linear)
   if (look) extra.push([50936, 2, look.name + '\0'], [50941, 4, [0]], [50932, 2, 'com.adobe\0'], [50981, 4, look.dims], [50982, 11, look.table],
     [50940, 11, look.curve], [51109, 10, srat([look.ev_offset], 1000)]);
   const info = {f828_rgbe: 2, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: look ? look.label : null,
