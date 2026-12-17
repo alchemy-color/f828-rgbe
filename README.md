@@ -45,28 +45,28 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
 
 ## Dynamic range
 
-**More highlight range than the SRF.** In Camera Raw, with the exposure matched, the DNGs keep about **0.6 stop more
-highlight** than the original SRFs. The F828's green channel clips first. Camera Raw sees that in the SRF and fills the
-area in itself: flat cloud tops, cyan and orange fringes. Each DNG channel mixes all four raw channels, so red, blue and
-emerald, still unclipped, carry the detail on; the DNG only reaches white once all four have clipped (about 0.6 stop
-later on the Passport chart bracket). Where emerald also clips (yellow below), green is a little low and the brightest
-neutrals can lean magenta; in this photo that does not show. The shadows are the same in both: with Adobe's matrices
-the DNG's noise matches the SRF's.
+**More highlight range than the SRF.** The F828's green channel clips first. Camera Raw sees that in the SRF and fills
+the area in itself: flat cloud tops, cyan and orange fringes. Each DNG channel mixes all four raw channels, so red,
+blue and emerald, still unclipped, carry the detail on, and the DNG only reaches white once they clip too: **about
+1 EV later in daylight, 0.4 EV under tungsten** (measured on the Passport's white patch through each bracket; under
+tungsten red clips sooner). Over that extra range green is a little low, so the brightest neutrals can lean magenta;
+in the photo below that does not show. The shadows are the same in both: with Adobe's matrices the DNG's noise
+matches the SRF's.
 
 <img src="docs/img/DSC00082_highlights.jpg" width="720" alt="Sky crops from Camera Raw: DNG with cloud texture, SRF with flat tops and colour fringes, and a map of clipped raw channels" title="Same photo in Camera Raw, exposure lowered on both: the DNG (top, F828 Standard SOOC) keeps cloud texture where the SRF (middle, Adobe Color) flattens and fringes. Bottom: where the raw clipped">
 
-**The sensor, measured** at ISO 64 on the D50 Passport bracket (1/13–0.6 s, 382 unclipped patch readings) and the raw's
-covered (optical black) columns:
+**The sensor, measured** at ISO 64 on two Passport brackets (a D50 LED, 1/15–0.6 s, and Std. A tungsten, 0.5–1.6 s;
+843 unclipped patch readings; both give the same noise) and the raw's covered (optical black) columns:
 
-| | |
-|---|---|
-| Full well / read noise | about 7,200 e⁻ / 6.3 e⁻, the same in all four channels |
-| Engineering DR (raw, clip ÷ read noise) | 10.2 EV |
-| Image luminance, highlights to SNR 1 | 9.0 EV (SRF) · 9.6 EV (DNG) |
-| … to SNR 4 (usable shadows) | 6.9 EV · 7.5 EV |
-| … to SNR 10 (clean) | 5.3 EV · 5.9 EV |
+| | SRF | DNG, daylight | DNG, tungsten |
+|---|---|---|---|
+| Full well / read noise | 7,200 e⁻ / 6.3 e⁻ (all four channels) | | |
+| Engineering DR (raw, clip ÷ read noise) | 10.2 EV | | |
+| Image luminance, highlights to SNR 1 | 9.1 EV | 10.0 EV | 9.5 EV |
+| … to SNR 4 (usable shadows) | 6.9 EV | 7.9 EV | 7.3 EV |
+| … to SNR 10 (clean) | 5.3 EV | 6.3 EV | 5.8 EV |
 
-<img src="docs/img/dr.png" width="820" alt="Left: luminance signal-to-noise ratio against brightness relative to raw clip, chart patches and a noise model. Right: dynamic range at SNR 1, 4 and 10 for the SRF and the DNG" title="Left: each grey dot is a chart patch from one of the 10 exposures; the line is the shot + read noise model; black dots mark SNR 1, 4 and 10. The DNG clips 0.6 EV later than the SRF. Right: the dynamic range each gives">
+<img src="docs/img/dr.png" width="820" alt="Left: luminance signal-to-noise ratio against brightness relative to raw clip, chart patches from both brackets and a noise model. Right: dynamic range at SNR 1, 4 and 10 for the SRF and the DNG in daylight and tungsten" title="Left: each grey mark is a chart patch from one exposure (circles daylight, triangles tungsten); the line is the shot + read noise model; black dots mark SNR 1, 4 and 10. Vertical lines: where the SRF and the DNG clip. Right: the dynamic range each gives">
 
 Luminance SNR is per value of the half-size image (one per 2×2 colour block, 2 MP), from the noise between neighbours,
 so chart texture and lens shading don't count as noise.
