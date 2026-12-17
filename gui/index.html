@@ -49,9 +49,9 @@
   #stage { position:relative; flex:1; }
   #view { position:absolute; inset:18px; display:flex; align-items:center; justify-content:center; }
   #view { overflow:hidden; }
-  #view img { max-width:100%; max-height:100%; cursor:crosshair; display:block; box-shadow:0 0 0 1px #000, 0 6px 22px rgba(0,0,0,.5);
+  #view #prev { max-width:100%; max-height:100%; cursor:crosshair; display:block; box-shadow:0 0 0 1px #000, 0 6px 22px rgba(0,0,0,.5);
      transform-origin:0 0; will-change:transform; }
-  #view.zoomed img { cursor:grab; } #view.drag img { cursor:grabbing; } #view img { cursor:default; } #view.zoomed img { cursor:grab; } #view.picking img { cursor:crosshair; }
+  #view.zoomed #prev { cursor:grab; } #view.drag #prev { cursor:grabbing; } #view #prev { cursor:default; } #view.zoomed #prev { cursor:grab; } #view.picking #prev { cursor:crosshair; }
   #pickbtn { display:flex; align-items:center; gap:4px; } #pickbtn.on { background:#3d6fb6; border-color:#5a8bd6; color:#fff; }
   .zoomctl { display:flex; gap:3px; align-items:center; } .zoomctl svg { display:block; } .zoomctl button { background:none; border:1px solid #3c3c3c; color:var(--dim); font:inherit; font-size:12px;
      padding:3px 9px; min-width:30px; cursor:pointer; border-radius:2px; } .zoomctl button:hover { color:var(--hi); } .zoomctl button.on { background:#505050; color:var(--hi); }
@@ -185,6 +185,7 @@
     <li><b>Daylight, Cloudy, Shade, Tungsten</b>: matched to the F828's own presets. Daylight renders sunlit white
     walls white, like the camera's JPEG.</li>
     <li><b>Temp</b> (orange ↔ blue) and <b>Tint</b> (magenta ↔ green), like Lightroom's: they set a <b>Custom</b> white balance for the photo. <b>Copy</b> / <b>Paste</b> (⌘ ⇧ C / V) carry it to the ticked photos.</li>
+    <li><b>Graphics card</b>: Exposure and the denoise Amount redraw on the GPU (WebGL2), so they follow the slider at once.</li>
     <li><b>Sliders</b>: type a value in the box beside a slider (↑ ↓ step it); double-click a slider or its name to reset it.</li>
     <li><b>Custom</b> from a grey: turn on the <b>WB picker</b> (eyedropper button under the photo, or W), then click a grey or white area in the image; clicks on the photo do nothing otherwise (for a chart: the Passport neutral 8 patch). Picks are
     kept per photo (WB badge in the list).</li>
@@ -341,6 +342,46 @@ function rotate(d) { if (cur < 0) return; const p = files[cur].path, r = (rotOf(
 function thumbRot(i) { const el = document.querySelector(`.item[data-i="${i}"] img`); if (el) { const r = rotOf(files[i].path); el.style.transform = r ? `rotate(${r}deg)` + (r % 180 ? ' scale(.57)' : '') : ''; } }
 const selected = new Set();
 let reqId = 0;
+// ---------- GPU preview (WebGL2) ----------
+// The server sends the linear preview once (float16, plus the denoised version when Neural denoise is on); exposure,
+// the denoise Amount and the sRGB encoding run on the graphics card, so those sliders redraw at once.
+// Without WebGL2 (or with ?cpu in the address) the server renders JPEGs as before.
+const GPU = (() => {
+  if (/[?&]cpu\b/.test(location.search)) return null;
+  const cv = document.createElement('canvas'), gl = cv.getContext('webgl2', {preserveDrawingBuffer: true, antialias: false});
+  if (!gl) return null;
+  const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+  const pr = gl.createProgram();
+  try {
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }'));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `#version 300 es
+precision highp float; uniform sampler2D base, den; uniform float gain, amt; uniform int H; out vec4 o;
+float e(float x) { return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1. / 2.4) - 0.055; }
+void main() { ivec2 q = ivec2(gl_FragCoord.xy); q.y = H - 1 - q.y; vec3 b = texelFetch(base, q, 0).rgb;
+  if (amt > 0.) b = mix(b, texelFetch(den, q, 0).rgb, amt);
+  vec3 c = clamp(b * gain, 0., 1.); o = vec4(e(c.r), e(c.g), e(c.b), 1.); }`));
+    gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+  } catch (err) { console.warn('GPU preview off:', err.message); return null; }
+  gl.useProgram(pr); const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  const U = n => gl.getUniformLocation(pr, n), tex = [gl.createTexture(), gl.createTexture()];
+  gl.uniform1i(U('base'), 0); gl.uniform1i(U('den'), 1); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  let drawn = false;                                     // the view code asks the preview for naturalWidth / naturalHeight
+  Object.defineProperty(cv, 'naturalWidth', {get: () => drawn ? cv.width : 0});
+  Object.defineProperty(cv, 'naturalHeight', {get: () => drawn ? cv.height : 0});
+  cv.id = 'prev'; cv.style.display = 'none'; const old = document.getElementById('prev'); old.replaceWith(cv);
+  return {
+    upload(buf, w, h, hasDn) {
+      cv.width = w; cv.height = h; const n = w * h * 3;
+      for (let i = 0; i < (hasDn ? 2 : 1); i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[i]);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, w, h, 0, gl.RGB, gl.HALF_FLOAT, new Uint16Array(buf, i * n * 2, n)); }
+    },
+    draw(ev, amt) { gl.viewport(0, 0, cv.width, cv.height); gl.uniform1f(U('gain'), 2 ** ev); gl.uniform1f(U('amt'), amt); gl.uniform1i(U('H'), cv.height);
+      gl.drawArrays(gl.TRIANGLES, 0, 3); drawn = true; cv.style.display = 'block'; },
+  };
+})();
+let lin = null;                                          // what the GPU holds: {key, dn, med, hi}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const post = (u, b) => fetch(u, {method: 'POST', body: JSON.stringify(b || {})}).then(r => r.json());
 
@@ -447,6 +488,28 @@ async function show(i) {
   await refresh();
 }
 async function refresh(_) {
+  if (!GPU) return refreshImg();
+  if (cur < 0) return;
+  const f = files[cur], proj = $('#proj').value, want = dnAmt() > 0;
+  const key = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}&w=${Z.fit ? 1400 : 4000}&rot=${rotOf(f.path)}`;
+  if (!lin || lin.key !== key || (want && !lin.dn)) {
+    const id = ++reqId; $('#spin').textContent = want ? 'denoising…' : 'rendering…'; $('#vmsg').textContent = '';
+    const qs = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}`;
+    const [r, st] = await Promise.all([fetch(`/api/linear?${key}&dn=${want ? 1 : 0}`), fetch(`/api/photostats?${qs}`).then(x => x.json())]);
+    if (id !== reqId) return;
+    $('#spin').textContent = '';
+    if (!r.ok) { $('#prev').style.display = 'none'; $('#vmsg').textContent = (await r.json()).error; lin = null; return; }
+    const buf = await r.arrayBuffer(); if (id !== reqId) return;
+    const dn = r.headers.get('X-DN') === '1'; GPU.upload(buf, +r.headers.get('X-W'), +r.headers.get('X-H'), dn);
+    lin = {key, dn, med: +r.headers.get('X-Med'), hi: +r.headers.get('X-Hi')}; fullW = +r.headers.get('X-Full-W') || 0;
+    syncTT(f.path, r.headers.get('X-Neutral')); showStats(st);
+  }
+  if ($('#auto').checked) $('#ev').value = Math.log2(Math.min(0.18 / Math.max(lin.med, 1e-4), 0.98 / Math.max(lin.hi, 1e-4))).toFixed(2);
+  GPU.draw(+$('#ev').value, lin.dn ? dnAmt() : 0); histogram(); applyZ();
+  if (document.activeElement !== $('#evout')) $('#evout').value = (+$('#ev').value).toFixed(1);
+  namePreview();
+}
+async function refreshImg() {
   if (cur < 0) return;
   const f = files[cur], id = ++reqId, proj = $('#proj').value;
   const ev = $('#auto').checked ? 'auto' : $('#ev').value;
@@ -584,7 +647,7 @@ function setView(v) { view = v; setSeg('#viewseg', v); $('#tech').style.display 
   $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); if (v === 'tech') drawTech(); }
 $('#auto').addEventListener('change', refresh);
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#evout').value = (+$('#ev').value).toFixed(1);
-  clearTimeout(evT); evT = setTimeout(refresh, 120); });
+  clearTimeout(evT); evT = setTimeout(refresh, GPU ? 0 : 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
 // reset buttons: preview exposure, denoise, DNG exposure (EV)
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
@@ -647,7 +710,7 @@ $('#dnamt').addEventListener('dblclick', () => { $('#dnamt').value = 50; fire('#
 const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
 $('#dn').addEventListener('change', () => { refresh(); namePreview(); });
 let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').value = $('#dnamt').value; namePreview();
-  if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 200); } });
+  if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, GPU && lin && lin.dn ? 0 : 200); } });
 function setDefaults() {
   wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); mode = 'bayer'; setSeg('#modeseg', 'bayer');
   $('#emerald').checked = true; $('#method').value = 'adobe'; $('#light').value = 'daylight';
