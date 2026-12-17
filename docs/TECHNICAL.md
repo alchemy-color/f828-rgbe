@@ -27,7 +27,7 @@ one linear 3×4 matrix, which a 3-channel file can reproduce.
    (2856 K) and D65, so the raw app interpolates white balance like for any camera.
 4. **Optional:** neural denoise of the 3-channel image; profile tables copied from a DCP (Adobe projection only).
 5. **Write** the DNG: Bayer mode re-mosaics to RGGB (most compatible), linear mode writes 3 samples per pixel.
-   IFD0 holds an sRGB preview (thumbnails in Finder / Resolve's browser), the SubIFD the raw; lens opcodes,
+   IFD0 holds an sRGB preview (thumbnails in Finder / Resolve's browser), the SubIFD the raw;
    BaselineExposure, Orientation (rotation) and the options in ImageDescription. BaselineExposure matches Camera
    Raw's exposure for the native SRF (−1.28 EV against "raw = output", measured on DSC00297 pixel by pixel) plus the EV option.
 
@@ -102,15 +102,7 @@ fringes at sharp edges: experimental.
 - Check: the chart greys give the DNG white point 6454 K, Δuv 0.0013 from the spectrometer reading.
 - In Resolve use **As Shot**: its "Daylight" preset is 5500 K, which renders 4800 K sunlight walls lilac.
 
-## 7. Lens corrections (`scripts/lens.py`, `results/lens_f828.json`)
-- **Distortion:** lensfun's F828 data, refitted as a smooth function of 1/focal length: −1.6 % at 7.1 mm (barrel),
-  ≈ 0 at 15 mm, +0.1 % at 41 mm.
-- **Lateral CA:** measured by phase correlation of the high-passed R and B planes against G, per tile, on 37 raws;
-  radial model d = r(k1 + k3 r²), smoothed over 1/f. Blue reaches ≈ 1.1 px at the corners at 7.1 mm, red ≈ 0.4 px.
-- Written as **OpcodeList3 / WarpRectilinear** (DNG 1.3) with one plane per channel. Camera Raw / Lightroom apply
-  both; Apple applies the distortion only; Resolve ignores opcodes. Axial (purple) fringing is not corrected.
-
-## 8. Neural denoise (`scripts/neural_dn.py`)
+## 7. Neural denoise (`scripts/neural_dn.py`)
 - Model: darktable's `rawdenoise-nind`, linear variant (UtNet2 trained on RawNIND, B. Brummer), ONNX, lin
   Rec.2020 in/out, 512 px tiles.
 - The white-balanced 3-channel image → XYZ (the DNG's ForwardMatrix) → lin Rec.2020, scaled so the 99.5th percentile
@@ -120,7 +112,7 @@ fringes at sharp edges: experimental.
 - On an ISO 64 photo the high-frequency noise halves (high-pass σ 0.0051 → 0.0025) with the mean unchanged.
 - Works with Bayer and Linear output; Linear keeps every denoised value.
 
-## 9. Embedded looks (`scripts/jpeg_look.py`, `data/looks/`)
+## 8. Embedded looks (`scripts/jpeg_look.py`, `data/looks/`)
 The Profile option embeds a look for Camera Raw and Lightroom; Resolve reads the matrices only. With a look, the DNG's
 matrices are refitted to Adobe's 4-colour ForwardMatrix, the colour the look tables were built for. Every profile is
 dual-illuminant: Std. A (slot 1) and D65 (slot 2), blended by the DNG SDK in 1/CCT.
@@ -179,7 +171,7 @@ few of them catch light in bright frames: its R/G black grows with exposure (G 5
 true 496), over-subtracting R and G so shadows turn blue. The converter takes the median of the same columns
 (492–498 in every file checked); all fits were redone with it.
 
-## 10. Known limits
+## 9. Known limits
 - Bilinear demosaicing inside the converter (Bayer mode re-mosaics an already interpolated image). `--half` (CLI) is exact.
 - About 1 % of pixels in saturated or deep-shadow colours fall outside the 3-channel space and are clipped at 0
   (shown as "Negative in 3ch" in the app).

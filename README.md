@@ -35,8 +35,6 @@ the converter's preview, within about 1 ΔE00 of Camera Raw):
   light. The online preview shows the DNG through the chosen profile.
 - **Real white balance.** The data is not white-balanced. Each DNG carries As Shot white balance and the dual-illuminant
   calibration, so presets and the temperature slider work in every app. The F828's own presets are matched.
-- **Lens corrections.** Distortion and lateral chromatic aberration for every focal length, written as a DNG opcode
-  (applied by Camera Raw, Lightroom and Apple Photos).
 - **Neural denoise (optional).** darktable's RawNIND model cleans the image before it is written, so the DNG
   is clean in every app. Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
   AI **Denoise** (Enhance) on them (not on Linear 3ch DNGs, which are already demosaiced).
@@ -83,14 +81,13 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `scripts/wbcal.py` | white balance presets and the dual-illuminant calibration |
 | `scripts/ssf_estimate.py` | spectral sensitivities estimated from the chart shots; optimised matrices per illuminant |
 | `scripts/chart_eval.py` | colour error on the charts (ΔE00) |
-| `scripts/lens.py` | distortion + lateral CA model and the DNG opcode |
 | `scripts/neural_dn.py`, `get_model.py` | optional neural denoise |
 | `scripts/emerald_dn.py` | experimental emerald-denoise projection |
 | `scripts/trace_lelong.py` | traces the only published F828 sensitivity curves (Lelong et al. 2008) |
 | `scripts/make_profiles.py` | Camera Raw profiles for the converted DNGs → `profiles/` |
 | `samples/` | DSC01867 (sunlit white walls, camera JPEG alongside), two ColorChecker Passport shots, and `chart_raw_patches.json`: the raw patch values of a ColorChecker SG shot (the photo itself is not published) |
 | `reference/` | i1Pro 3 spectral measurements of the X-Rite ColorChecker Passport and ColorChecker SG used in the shots |
-| `results/` | sensitivities, chart scores, lens data, figures |
+| `results/` | sensitivities, chart scores, figures |
 | `docs/` | [TECHNICAL.md](docs/TECHNICAL.md) (method and results), [SOURCES.md](docs/SOURCES.md) |
 
 ## Status and limits
@@ -100,11 +97,11 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
   Their shapes agree with the curves Lelong et al. measured in 2008.
 - **Demosaicing** is bilinear (Bayer DNGs re-mosaic it). About 1 % of pixels, in extreme colours, fall outside the
   3-channel space and are clipped.
-- **Lens:** distortion and lateral chromatic aberration only, no vignetting. Resolve ignores the lens corrections.
+- **No lens corrections** (distortion, colour fringes, vignetting): use your raw app's.
 - **Noise:** deep shadows show the sensor's column noise (faint vertical lines); it is in the raw. Denoised DNGs hold
   processed pixels.
 - **Comparing with the SRF in Camera Raw:** its As Shot white balance on SRFs is off, and its SRF shadows are a little
-  deeper. Set white balance on the same grey in both ([details](docs/TECHNICAL.md#10-known-limits)).
+  deeper. Set white balance on the same grey in both ([details](docs/TECHNICAL.md#9-known-limits)).
 - Other colour mixes (R,G,B only, per-light optima, emerald denoise) are command-line only (`--proj`).
 
 ## Licence

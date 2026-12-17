@@ -13,7 +13,7 @@ those tables act after the FM in ProPhoto-linear, so they mean the same thing he
 
 usage: python f828_to_3ch.py in.SRF out.dng [--mode bayer|linear] [--wb asshot|daylight|cloudy|shade|tungsten|x,y,w,h]
        [--proj adobe|rgb-daylight|<light>|edn-<light>] [--dcp prof.dcp] [--half] [--ev N] [--rotate 0|90|180|270]
-       [--denoise 0..1] [--no-lens]
+       [--denoise 0..1]
 """
 import argparse, struct, sys, os
 import numpy as np, rawpy
@@ -203,7 +203,7 @@ def profile_tags(dcp_path, name):
 
 
 def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='adobe', ev=0.0, meta=None,
-            lens=True, denoise=0.0, progress=None, rotate=0):
+            lens=False, denoise=0.0, progress=None, rotate=0):
     import wbcal
     img, clip = load4(src, half)
     if isinstance(wb, str) and wb == 'asshot': wb = wbcal.exif_wb(src) or 'daylight'   # camera setting (Auto -> Daylight)
@@ -256,11 +256,11 @@ if __name__ == '__main__':
     a = argparse.ArgumentParser(); a.add_argument('src'); a.add_argument('dst')
     a.add_argument('--mode', default='bayer', choices=['linear', 'bayer']); a.add_argument('--wb', default='asshot', help='asshot | daylight | cloudy | shade | tungsten | fluorescent | flash | k5200 | x,y,w,h')
     a.add_argument('--dcp'); a.add_argument('--half', action='store_true')
-    a.add_argument('--no-lens', action='store_true', help='no distortion / CA correction opcode')
+    a.add_argument('--lens', action='store_true', help=argparse.SUPPRESS)   # unfinished: distortion / CA opcode
     a.add_argument('--rotate', type=int, default=0, choices=[0, 90, 180, 270], help='clockwise; written as the DNG Orientation tag')
     a.add_argument('--denoise', type=float, default=0.0, help='neural denoise amount 0..1 (RawNIND model; 0 = off)')
     a.add_argument('--proj', default='adobe', help='adobe | <light> | rgb-<light> | edn-<light>; light = ' + ' | '.join(OPT_LIGHTS)); a.add_argument('--ev', type=float, default=0.0)
     o = a.parse_args()
     np.set_printoptions(precision=4, suppress=True)
-    r = convert(o.src, o.dst, o.mode, o.wb, o.dcp, o.half, proj=o.proj, ev=o.ev, lens=not o.no_lens, denoise=o.denoise, rotate=o.rotate)
+    r = convert(o.src, o.dst, o.mode, o.wb, o.dcp, o.half, proj=o.proj, ev=o.ev, lens=o.lens, denoise=o.denoise, rotate=o.rotate)
     for k, v in r.items(): print(k, v)

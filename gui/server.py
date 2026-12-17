@@ -168,7 +168,7 @@ def options_of(body):
     o = {'mode': body.get('mode', 'bayer'), 'proj': body.get('proj', 'adobe') or 'adobe',
          'wb': 'grey' if body.get('n') is not None else (body.get('wb') or 'daylight'),
          'profile': dcp_slug(body.get('dcp')), 'size': 'half' if body.get('half') else 'full',
-         'ev': f'{ev:+.1f}EV' if ev else '', 'lens': 'lens' if body.get('lens', True) else '',
+         'ev': f'{ev:+.1f}EV' if ev else '', 'lens': 'lens' if body.get('lens', False) else '',
          'dn': f"nr{round(100 * float(body.get('denoise') or 0))}" if float(body.get('denoise') or 0) > 0 else ''}
     o['opts'] = '_'.join(v for v in (o['mode'], o['proj'], o['wb'], o['profile'], o['size'], o['lens'], o['dn'], o['ev']) if v)
     return o
@@ -338,7 +338,7 @@ class H(BaseHTTPRequestHandler):
                         meta = {k: v for k, v in options_of(body_i).items() if k not in ('opts', 'ev')}
                         meta.update(source=os.path.basename(p), neutral=None if it.get('n') is None else [round(x, 5) for x in it['n']])
                         r = F.convert(p, dst, body.get('mode', 'bayer'), wb, dcp, bool(body.get('half')), proj=proj,
-                                      ev=float(body.get('ev') or 0), meta=meta, lens=bool(body.get('lens', True)),
+                                      ev=float(body.get('ev') or 0), meta=meta, lens=bool(body.get('lens', False)),
                                       denoise=min(1.0, max(0.0, float(body.get('denoise') or 0))),
                                       rotate=int(it.get('rot') or 0) % 360)
                         res.append({'path': p, 'dst': dst, 'sec': round(time.time() - t, 1), 'neg': round(100 * r['neg_frac'], 2),

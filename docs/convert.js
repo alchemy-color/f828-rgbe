@@ -1,6 +1,6 @@
 // F828 RGBE in the browser: the same pipeline as scripts/f828_to_3ch.py + wbcal.py, using web/calib.json.
 // raw 4ch -> (bilinear demosaic | exact half size) -> P (raw / n_ref) -> 3-channel DNG (Bayer RGGB or linear),
-// AsShotNeutral + dual calibration (Std A / D65), BaselineExposure, lens WarpRectilinear, orientation, sRGB preview.
+// AsShotNeutral + dual calibration (Std A / D65), BaselineExposure, orientation, sRGB preview.
 
 export const ORIENT = {0: 1, 90: 6, 180: 3, 270: 8};
 const XYZ_D50_TO_SRGB = [[3.1339, -1.6169, -0.4906], [-0.9788, 1.9161, 0.0335], [0.0719, -0.2290, 1.4052]];
@@ -314,7 +314,8 @@ export function convert(C, dec, opt, progress) {
   }
   const info = {f828_rgbe: 2, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: look ? look.label : null,
     half: !!opt.half, ev: opt.ev || 0, denoise: +(opt.denoise || 0).toFixed(2), rotate: opt.rotate || 0, source: opt.name || '', converter: 'web', ...(opt.meta || {})};
-  if (opt.lens !== false && dec.focal) { const lc = opcodeList3(C, dec.focal); extra.push([51022, 7, lc.bytes]); info.lens = {focal_mm: lc.f, zoom: +lc.zoom.toFixed(4)}; }
+  // lens corrections are unfinished: off unless asked for
+  if (opt.lens === true && dec.focal) { const lc = opcodeList3(C, dec.focal); extra.push([51022, 7, lc.bytes]); info.lens = {focal_mm: lc.f, zoom: +lc.zoom.toFixed(4)}; }
   extra.push([270, 2, 'F828 RGBE ' + JSON.stringify(info) + '\0']);
   const blob = writeDNG(q, w, opt.mode === 'bayer' ? h : L.h, opt.mode === 'bayer', extra, p.model, {data: tdata, w: tw, h: th}, ORIENT[(opt.rotate || 0) % 360]);
   return {blob, wb_K: T, neg: neg / N, w, h: opt.mode === 'bayer' ? h : L.h, model: 'Sony ' + p.model};

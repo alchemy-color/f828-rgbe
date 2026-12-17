@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -74,8 +74,8 @@
         presets and the temperature slider work in Resolve, Camera Raw and Lightroom. <i>As Shot</i> = the camera's setting
         (Auto → Daylight). Presets match the F828's. <i>Picked</i>: turn on the <b>white-balance picker</b> (eyedropper button or W) and click a grey or white area; clicks on the photo do nothing otherwise.</li>
         <li><b>Preview only</b>: the Exposure slider only brightens the photo on screen, like Camera Raw's; it is not written to
-        the DNG. Everything else is: the white balance as the DNG's starting (As Shot) white, the profile, denoise, lens
-        corrections, rotation, type and EV.</li>
+        the DNG. Everything else is: the white balance as the DNG's starting (As Shot) white, the profile, denoise,
+        rotation, type and EV.</li>
         <li><b>Profile</b>: the look embedded in the DNG for Camera Raw / Lightroom. All are <b>dual illuminant</b>: a tungsten
         (Std. A) and a daylight (D65) calibration, blended by the photo's colour temperature (Real / Standard also have a
         colour table per light; Adobe Standard has one table). <i>Calibrated</i>: the colour matrices only, corrected on real chart shots; <i>Calibrated linear</i>: the same with a straight tone curve (scene-linear).
@@ -84,8 +84,6 @@
         here). Resolve ignores the look and reads the matrices.</li>
         <li><b>Colour</b>: the four channels are mixed into Camera Raw's own colour space, so the DNG renders like the SRF in
         Camera Raw, and in other apps looks as Camera Raw shows the SRF.</li>
-        <li><b>Lens corrections</b>: distortion and colour fringes for the photo's focal length, applied by Camera Raw, Lightroom and Apple
-        apps (Resolve ignores them).</li>
         <li><b>Bayer</b> DNGs open in Resolve and nearly everything; <b>Linear</b> ones in Camera Raw, Lightroom, LibRaw.
         <b>EV</b>: exposure stored in the DNG.</li>
         <li><b>Rotate</b> (⟲ ⟳ or [ ]): written as the DNG's orientation.</li>
@@ -129,13 +127,11 @@
     <div class="note" style="color:#9cc3ff" title="Measured from your chart shots under each light; within about 1 ΔE00 of Camera Raw's own render of the DNG.">The preview shows the DNG through this profile, as Camera Raw opens it. Calibrated under a Yuji D50 LED and Std. A tungsten.</div>
     <div class="note" title="Adobe's own profile cannot be shipped with this page. Mac: /Library/Application Support/Adobe/CameraRaw/CameraProfiles/Adobe Standard/Sony DSC-F828 Adobe Standard.dcp. Windows: C:\ProgramData\Adobe\CameraRaw\CameraProfiles\Adobe Standard\. The file is read in this page, never uploaded, and forgotten when you close it.">Adobe Standard: pick <i>load yours</i> and choose <code>Sony DSC-F828 Adobe Standard.dcp</code> from Camera Raw's <i>CameraProfiles/Adobe Standard</i> folder (hover for the full path). It stays in this page.</div>
   </div></details>
-  <details class="panel" open><summary title="Written into the DNG">Lens Corrections</summary><div class="pbody">
-    <label title="Distortion + lateral chromatic aberration for the photo's focal length"><input type="checkbox" id="lens" checked> Remove distortion and colour fringes</label></div></details>
   <details class="panel" open><summary title="DNG type, size and name">Export</summary><div class="pbody">
     <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Re-mosaicked RGGB: Resolve and nearly all apps">Bayer (RGGB)</button><button data-v="linear" title="3 samples per pixel: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
-    <div class="row"><input type="checkbox" id="half" hidden><input type="file" id="dcpfile" accept=".dcp" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label></div>
+    <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><input type="file" id="dcpfile" accept=".dcp" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label></div>
     <div class="note" id="combonote" style="color:var(--warn)"></div>
-    <div class="note">Everything except the preview panel goes into the DNG: white balance, denoise, profile, lens corrections, rotation, type and EV.</div>
+    <div class="note">Everything except the preview panel goes into the DNG: white balance, denoise, profile, rotation, type and EV.</div>
     <div class="note mono" id="namePreview" style="word-break:break-all;font-family:ui-monospace,Menlo,monospace"></div>
   </div></details>
   <details class="panel"><summary title="Facts about this photo">Metadata</summary><div class="pbody"><div class="kv" id="stats"><div>—</div><div></div></div></div></details>
@@ -147,6 +143,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=26"></script>
+<script type="module" src="app.js?v=27"></script>
 </body>
 </html>
