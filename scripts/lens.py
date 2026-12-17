@@ -58,7 +58,8 @@ def dist_ratio(coef, f, r_dng):
 def planes(path):
     import rawpy
     r = rawpy.imread(path); raw = r.raw_image_visible.astype(np.float32); col = r.raw_colors_visible
-    black = np.array(r.black_level_per_channel, np.float32); h, w = (s // 2 * 2 for s in raw.shape)
+    import f828_to_3ch as F
+    black = F.black_of(r); h, w = (s // 2 * 2 for s in raw.shape)
     P = {}
     for dy in (0, 1):
         for dx in (0, 1):

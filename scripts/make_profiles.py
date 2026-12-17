@@ -125,7 +125,10 @@ def main(out):
 def profile_name(d, name):
     pn = d.get('ProfileName')
     if isinstance(pn, np.ndarray): pn = bytes(pn.astype('uint8')).split(b'\0')[0].decode('utf8', 'replace')
-    return (pn or f'F828 3ch {name}').strip()
+    pn = (pn or f'F828 3ch {name}').strip()
+    # Camera Raw makes a profile named exactly "Adobe Standard" / "Adobe Color"... the camera's default, which would
+    # override the look embedded in the DNG: keep Adobe's names for Adobe's own files only
+    return f'F828 3ch {pn}' if pn.startswith('Adobe ') else pn
 
 
 def cm_only_equivalent(d, P):

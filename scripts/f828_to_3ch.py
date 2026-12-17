@@ -57,11 +57,20 @@ def dropped_variance(wbi, P, step=4):
     tot = (c ** 2).sum(1).mean(); return float(((c @ v) ** 2).mean() / max(tot, 1e-12))
 
 
+def black_of(r):
+    """Black per CFA colour: MEDIAN of the masked columns right of the image (LibRaw's region, 3293-3343). LibRaw takes
+    the mean, and a few of those columns catch light in bright frames: its R/G black grew with exposure (G 552 at
+    1/15 s, 954 at 0.6 s against a true 496), over-subtracting R and G and turning shadows blue."""
+    x0 = r.sizes.left_margin + r.sizes.width
+    R = r.raw_image[:, x0:r.raw_image.shape[1] - 17].astype(np.float64); c = r.raw_colors[:, x0:r.raw_image.shape[1] - 17]
+    return np.array([np.median(R[c == k]) for k in range(4)], np.float32)
+
+
 def load4(path, half=False):
     """-> (H,W,4) float, 1.0 = clip, planes R,G,B,E; plus clip mask."""
     r = rawpy.imread(path)
     raw = r.raw_image_visible.astype(np.float32); col = r.raw_colors_visible
-    black = np.array(r.black_level_per_channel, np.float32); white = float(r.white_level)
+    black = black_of(r); white = float(r.white_level)
     assert r.num_colors == 4 and r.color_desc == b'RGBE', r.color_desc
     norm = (raw - black[col]) / (white - black[col])
     clip = raw >= white - 64

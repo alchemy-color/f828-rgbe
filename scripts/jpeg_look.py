@@ -166,7 +166,7 @@ def fit_lut(xin, ytar, HD=36, SD=8, lam=3.0, wt=None):
 CAL = os.path.join(ROOT, 'calibration')
 MODES = {   # mode -> (raw+JPEG pairs, tone curve source). The F828 does not record its colour mode: listed by hand.
     'Real': ([(f'DSC00{i}.SRF', f'DSC00{i}.JPG') for i in range(299, 310)], None),      # 1/15-0.6 s bracket, 2026-12-17
-    'Standard': ([('DSC00310.SRF', 'DSC00310_Standard.JPG')], 'Real'),                   # one frame at 1/4 s: Real's curve
+    'Standard': ([('DSC00310.SRF', 'DSC00310_Standard.JPG')], None),                     # one frame at 1/4 s, own contrast curve
 }
 WB_PATCH = (1035, 455)          # Passport neutral 8 (2nd-brightest white) in the 1/5 s frame, half-size raw px
 EV, VMIN, LAM = 1.5, 0.15, 1.0  # profile exposure offset; darker samples (noise, JPEG NR) left out; table smoothness

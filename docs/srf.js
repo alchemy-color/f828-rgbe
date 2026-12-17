@@ -1,6 +1,6 @@
 // Sony DSC-F828 .SRF reader for the browser (and node): decryption after dcraw's sony_load_raw / sony_decrypt
 // (D. Coffin, public domain), TIFF/EXIF metadata and the embedded JPEG preview.
-// Output matches LibRaw/rawpy: raw_image_visible (2460 x 3287), per-channel black from the masked columns.
+// Output: raw_image_visible as LibRaw (2460 x 3287); black = median of the masked columns (LibRaw: mean, see below).
 
 const RAW_W = 3360, RAW_H = 2460, DATA_OFFSET = 862144, LEFT = 6, VIS_W = 3287, WHITE = 16368;
 export const PATTERN = [[3, 0], [2, 1]];          // colours R,G,B,E = 0..3; row 0: E R, row 1: B G (visible frame)
@@ -84,12 +84,13 @@ export function decode(buf) {
   dec(data, 0, RAW_W * RAW_H / 2);
   const full = new Uint16Array(RAW_W * RAW_H);
   for (let i = 0; i < full.length; i++) { const v = data.getUint16(2 * i, false); if (v >> 14) throw new Error('raw data error (damaged file?)'); full[i] = v; }
-  // black per CFA colour from the masked columns: [0, LEFT) and [LEFT + VIS_W, RAW_W - 17)
-  const s = [0, 0, 0, 0], n = [0, 0, 0, 0];
-  for (let r = 0; r < RAW_H; r++) for (const [c0, c1] of [[0, LEFT], [LEFT + VIS_W, RAW_W - 17]]) for (let c = c0; c < c1; c++) {
-    const col = PATTERN[r & 1][((c - LEFT) % 2 + 2) % 2]; s[col] += full[r * RAW_W + c]; n[col]++;
+  // black per CFA colour: MEDIAN of the masked columns right of the image, [LEFT + VIS_W, RAW_W - 17). LibRaw takes
+  // the mean, and a few of those columns catch light in bright frames: its R/G black grew with exposure, blue shadows.
+  const hist = [0, 1, 2, 3].map(() => new Uint32Array(16384)), n = [0, 0, 0, 0];
+  for (let r = 0; r < RAW_H; r++) for (let c = LEFT + VIS_W; c < RAW_W - 17; c++) {
+    const col = PATTERN[r & 1][((c - LEFT) % 2 + 2) % 2]; hist[col][full[r * RAW_W + c]]++; n[col]++;
   }
-  const black = s.map((v, i) => Math.floor(v / n[i]));
+  const black = hist.map((h, k) => { let acc = 0, v = 0; while (acc + h[v] <= n[k] / 2) acc += h[v++]; return v; });
   const raw = new Uint16Array(RAW_H * VIS_W);
   for (let r = 0; r < RAW_H; r++) raw.set(full.subarray(r * RAW_W + LEFT, r * RAW_W + LEFT + VIS_W), r * VIS_W);
   return {raw, W: VIS_W, H: RAW_H, black, white: WHITE, pattern: PATTERN};

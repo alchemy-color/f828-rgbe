@@ -79,8 +79,8 @@ used. The Tech view shows both.
 
   | Shot | 3×3 on R,G,B only | 3×4 on R,G,B,E | Adobe matrix (Camera Raw) |
   |---|---|---|---|
-  | DSC00296 Passport (39 patches) | 2.36 / 3.95 | 2.38 / 4.15 | 2.72 / 5.57 |
-  | DSC00297 ColorChecker SG (127) | 2.18 / 3.56 | 2.16 / 3.40 | 2.56 / 3.96 |
+  | DSC00296 Passport (39 patches) | 2.40 / 4.07 | 2.33 / 3.82 | 2.71 / 5.08 |
+  | DSC00297 ColorChecker SG (127) | 1.99 / 3.15 | 2.07 / 3.35 | 2.51 / 4.15 |
 
   On real charts the emerald channel adds nothing over R,G,B, and both beat Adobe's matrix. R,G,B-only costs about
   10 % more noise than Adobe's projection. **Conclusion:** the F828 is a very good matrix
@@ -130,9 +130,15 @@ colour the look tables were built for.
   A monotone tone curve on the greys of an 11-frame bracket (1/15–0.6 s), +1.5 EV profile exposure offset, then a smooth
   36 × 8 hue/saturation table (DNG order: table, then Adobe's hue-preserving RGB tone). Blocks darker than 15 % are left
   out: there the camera's noise reduction removes chroma the raw still has.
-  Error to the camera JPEG (ΔE00 mean / 95th pct): Real 1.94 / 5.07 (tone curve alone 2.56 / 8.44), 3.45 on saturated
-  colours; Standard 1.45 / 3.18 from one frame, which fits Real's tone curve within 0.04 EV. Real is slightly *less*
-  saturated than Adobe's matrix (table saturation 0.72–1.0, hue shifts within ±5°).
+  Error to the camera JPEG (ΔE00 mean / 95th pct): Real 1.62 / 3.50 (tone curve alone 2.09 / 7.02), 3.06 on saturated
+  colours; Standard 1.36 / 3.57 from one frame at 1/4 s, with its own curve: more contrast than Real (deeper shadows,
+  earlier highlight roll-off). Real is slightly *less* saturated than Adobe's matrix. In the shadows (L* < 50) the looks
+  match the JPEG within ΔE00 1.3.
+
+**Black level.** LibRaw's per-channel black for the F828 is the *mean* of the masked columns right of the image, and a
+few of them catch light in bright frames: its R/G black grows with exposure (G 552 at 1/15 s, 954 at 0.6 s against a
+true 496), over-subtracting R and G so shadows turn blue. The converter takes the median of the same columns
+(492–498 in every file checked); all fits were redone with it.
 
 ## 10. Known limits
 - Bilinear demosaicing inside the converter (Bayer mode re-mosaics an already interpolated image). Half size is exact.

@@ -20,7 +20,7 @@ with colour fitted to this camera, and documents how the fourth channel can and 
 - **Any raw app.** Bayer (RGGB) DNGs for Resolve and nearly everything else, or linear 3-channel DNGs for
   Camera Raw, Lightroom and LibRaw.
 - **Calibrated colour.** The sensor's own R, G, B with a colour matrix fitted from estimated spectral sensitivities;
-  more accurate than Adobe's 4-colour matrix on the test charts (ΔE00 2.2–2.4 against 2.6–2.7).
+  more accurate than Adobe's 4-colour matrix on the test charts (ΔE00 2.0–2.4 against 2.5–2.7).
 - **Real white balance.** The data is not white-balanced. Each DNG carries As Shot white balance and a two-illuminant
   calibration, so presets and the temperature slider work in every app. The F828's own presets are matched.
 - **Lens corrections.** Distortion and lateral chromatic aberration for every focal length, written as a DNG opcode

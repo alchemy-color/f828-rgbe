@@ -600,7 +600,7 @@ function projState() {
   const p = $('#proj').value, adobe = p === 'adobe';
   const pn = $('#projnote'); pn.textContent = adobe ? 'Renders like the SRF; your F828 profiles apply.' : p.startsWith('rgb-') ? 'Least noise; colours differ a little from the SRF.' : p.startsWith('edn-') ? 'Experimental: full 4-channel colour, fringes at edges.' : 'Noise-limited 4-channel mix for this light.';
   pn.title = adobe ? 'Default. Camera Raw\'s 4-colour matrix space: the DNG renders like the SRF (ΔE00 0.15 on the charts before profile tables), and the 3-channel copies of your F828 profiles apply unchanged. About 10% less colour noise than R,G,B only.'
-    : p.startsWith('rgb-') ? 'Best tested option. Emerald dropped; R,G,B matrix fitted from the estimated curves. Beat Adobe\'s 4-channel matrix on all 3 charts (ΔE 2.1–2.4 vs 2.6–2.7), ~10% more noise. Exact white balance at any temperature.'
+    : p.startsWith('rgb-') ? 'Best tested option. Emerald dropped; R,G,B matrix fitted from the estimated curves. Beat Adobe\'s 4-channel matrix on all 3 charts (ΔE 1.6–2.4 vs 2.5–2.7), ~10% more noise. Exact white balance at any temperature.'
     : p.startsWith('edn-') ? 'Experimental: full 4-channel colour matrix, its noisy emerald direction smoothed (edge-aware). Less noise than without smoothing, still more than Adobe\'s, and colour fringes at sharp edges. Matrix profile only.'
     : 'Built from the estimated sensitivities for that light, noise gain limited to 1.25× Adobe\'s. Own camera name; matrix profiles only. See Tech.';
 }
