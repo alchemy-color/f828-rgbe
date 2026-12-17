@@ -1,19 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- F828 RGBE: the sensor's 2x2 colour cell (E R / B G, as the raw stores it) folding into a 3-channel strip -->
+  <!-- F828 RGBE: the sensor's four channels (R, G, emerald, B) merging into the DNG's three -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a3a"/><stop offset="1" stop-color="#1b1b1b"/></linearGradient>
   </defs>
   <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
   <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="#000" stroke-opacity=".5"/>
-  <g transform="translate(10 12)">
-    <rect x="0" y="0" width="18" height="18" rx="4" fill="#2fc6b0"/>
-    <rect x="21" y="0" width="18" height="18" rx="4" fill="#e0564a"/>
-    <rect x="0" y="21" width="18" height="18" rx="4" fill="#4f86e8"/>
-    <rect x="21" y="21" width="18" height="18" rx="4" fill="#5cc45c"/>
-  </g>
-  <g transform="translate(52 12)">
-    <rect x="0" y="0" width="5" height="11.5" rx="2" fill="#e0564a"/>
-    <rect x="0" y="13.75" width="5" height="11.5" rx="2" fill="#5cc45c"/>
-    <rect x="0" y="27.5" width="5" height="11.5" rx="2" fill="#4f86e8"/>
+  <g transform="translate(2 2) scale(0.4286)" fill="none" stroke-width="10" stroke-linecap="round">
+    <path d="M32 30 V70 Q32 90 50 96 V112" stroke="#e0564a"/>
+    <path d="M56 30 V70 Q56 84 70 92 V112" stroke="#5cc45c"/>
+    <path d="M84 30 V70 Q84 84 70 92" stroke="#2fc6b0"/>
+    <path d="M108 30 V70 Q108 90 90 96 V112" stroke="#4f86e8"/>
   </g>
 </svg>
