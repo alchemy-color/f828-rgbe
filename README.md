@@ -92,14 +92,18 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `docs/` | [TECHNICAL.md](docs/TECHNICAL.md) (method and results), [SOURCES.md](docs/SOURCES.md) |
 
 ## Status and limits
-- **Coming:** calibration under common household LEDs. Daylight, a D50 LED and tungsten are measured.
-- Other colour mixes (R,G,B only, per-light optima, emerald denoise) are command-line only (`--proj`); see
-  [TECHNICAL](docs/TECHNICAL.md).
-- The spectral sensitivities are **estimated** from two chart shots (no monochromator measurement exists for this
-  sensor). Their shapes agree with the curves Lelong et al. measured in 2008.
-- The F828's deep shadows show the sensor's own column noise (faint vertical lines); it is in the raw.
-- Vignetting is not corrected. DaVinci Resolve ignores the lens opcode.
-- Denoised DNGs hold processed pixels (as with any pre-denoiser).
+- **Colour** is calibrated under daylight, a D50 LED and tungsten; other lights are interpolated between the two
+  calibration slots (Std. A and D65).
+- **Spectral sensitivities** are estimated from chart shots: no monochromator measurement exists for this sensor.
+  Their shapes agree with the curves Lelong et al. measured in 2008.
+- **Demosaicing** is bilinear (Bayer DNGs re-mosaic it). About 1 % of pixels, in extreme colours, fall outside the
+  3-channel space and are clipped.
+- **Lens:** distortion and lateral chromatic aberration only, no vignetting. Resolve ignores the lens corrections.
+- **Noise:** deep shadows show the sensor's column noise (faint vertical lines); it is in the raw. Denoised DNGs hold
+  processed pixels.
+- **Comparing with the SRF in Camera Raw:** its As Shot white balance on SRFs is off, and its SRF shadows are a little
+  deeper. Set white balance on the same grey in both ([details](docs/TECHNICAL.md#10-known-limits)).
+- Other colour mixes (R,G,B only, per-light optima, emerald denoise) are command-line only (`--proj`).
 
 ## Licence
 Code, documents, chart measurements and sample raws: [MIT](LICENSE).

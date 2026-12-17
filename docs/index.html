@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -93,8 +93,6 @@
         else the processor) and the denoised pixels go into the DNG. The first use downloads the 30 MB model; a full photo takes
         roughly 5–30 s on WebGPU, minutes without it. <b>Amount</b> blends denoised and original.</li>
       </ul>
-      <h2>Coming</h2>
-      <p>Calibration under common household LEDs (daylight, a D50 LED and tungsten are measured).</p>
       <h2>Desktop app only</h2>
       <ul><li>Installing the profiles into Camera Raw, output folders and file-name patterns
       (<code>python gui/server.py</code>, see the repository).</li></ul>
@@ -147,6 +145,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=24"></script>
+<script type="module" src="app.js?v=25"></script>
 </body>
 </html>
