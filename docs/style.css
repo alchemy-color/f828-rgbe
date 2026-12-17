@@ -86,6 +86,7 @@
   #wbseg { flex-wrap:wrap; } #wbseg button { flex:1 0 33%; border-bottom:1px solid #3c3c3c; } #wbseg button:nth-child(3n) { border-right:0; }
   #wbseg button:nth-child(n+4) { border-bottom:0; }
   .row { display:flex; gap:6px; align-items:center; } .row > .grow { flex:1; }
+  .mini { background:#383838; color:var(--dim); border:1px solid #111; border-radius:3px; padding:2px 9px; font:inherit; font-size:11.5px; cursor:pointer; } .mini:hover { color:var(--hi); background:#444; }
   .slider { display:grid; grid-template-columns: 60px 1fr 44px; align-items:center; gap:8px; color:var(--dim); margin:6px 0; }
   .slider output { text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
   input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:14px; background:none; }

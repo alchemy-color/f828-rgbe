@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=27';
-import * as K from './convert.js?v=27';
-import * as DN from './denoise.js?v=27';
+import {decode, readMeta, thumbBlob} from './srf.js?v=30';
+import * as K from './convert.js?v=30';
+import * as DN from './denoise.js?v=30';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -85,7 +85,7 @@ async function refresh() {
 }
 // ---------- neural denoise ----------
 const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
-let dnCache = {key: null, cam: null, full: null};
+let dnCache = {key: null, cam: null, job: null};
 function camOf(L, pr, n) {      // white-balanced 3ch image + its ForwardMatrix
   const P = C.projections[pr], out = K.project3(C, L, pr), a = K.asShot(P, n), {FM} = K.sceneFM(C, P, n);
   for (let i = 0; i < out.length; i++) out[i] /= a[i % 3]; return {cam: out, M: FM, a};
@@ -100,13 +100,15 @@ function ednL(p, n, pr, Lb, full) {   // preview image with the emerald directio
 }
 async function previewDN(p, n, pr, Lr, full) {
   const key = [p.name, cur, pr, n.join(), full].join('|');
-  if (dnCache.key !== key) {
+  if (dnCache.key !== key) {     // one run per image: refreshes during a run wait for it instead of starting another
     const {cam, M} = camOf(Lr, pr, n);
     $('#spin').textContent = 'denoising…';
-    const d = await DN.denoise(cam, Lr.w, Lr.h, M, 1, (k, m) => { $('#spin').textContent = `denoising ${k}/${m}`; });
-    dnCache = {key, cam, full: d}; $('#dnnote').textContent = `Denoised pixels go into the DNG · ${DN.backendName() === 'webgpu' ? 'graphics card (WebGPU)' : 'processor (no WebGPU: slow)'}`;
+    const job = DN.denoise(cam, Lr.w, Lr.h, M, 1, (k, m) => { $('#spin').textContent = `denoising ${k}/${m}`; });
+    dnCache = {key, cam, job};
+    job.then(() => { $('#dnnote').textContent = `Denoised pixels go into the DNG · ${DN.backendName() === 'webgpu' ? 'graphics card (WebGPU)' : 'processor (no WebGPU: slow)'}`; },
+             () => { if (dnCache.job === job) dnCache = {key: null}; });
   }
-  return blend(dnCache.cam, dnCache.full, dnAmt());
+  const c = dnCache; return blend(c.cam, await c.job, dnAmt());
 }
 $('#dn').addEventListener('change', () => { namePreview(); refresh(); });
 let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').textContent = $('#dnamt').value; namePreview(); if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 150); } });
@@ -300,7 +302,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=27')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=30')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -360,7 +362,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=27')).json();
+  C = await (await fetch('calib.json?v=30')).json();
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   let lastLook = $('#look').value;
@@ -377,3 +379,9 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
   });
   renderStrip();
 })();
+
+// reset buttons: preview exposure, denoise, DNG exposure (EV)
+const fire = (s, t) => $(s).dispatchEvent(new Event(t));
+$('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = true; fire('#auto', 'change'); });
+$('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
+$('#xevreset').addEventListener('click', () => { $('#xev').value = 0; fire('#xev', 'input'); });

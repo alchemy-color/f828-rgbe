@@ -131,10 +131,11 @@ export function profileOf(C, proj, n, prof) {
     curve: lin ? null : curveLUT(look && look.curve ? look.curve : C.acr_curve), hsm: null, lut: null};
   if (look && look.lut) out.lut = {HD: look.lut.dims[0], SD: look.lut.dims[1], VD: look.lut.dims[2] || 1, t: Float32Array.from(look.lut.t), srgb: look.lut.enc === 1};
   // highlight roll-off for added exposure (like Camera Raw's Exposure slider): above a knee the brightest channel is
-  // compressed towards the curve's white point instead of clipping; none at exposure 0, full from +1 EV
+  // compressed towards a level just below the curve's white (98.5 % out), so it never quite clips; it eases in with
+  // the added exposure (none at 0, full from +1.5 EV)
   const e = prof.ev || 0;
-  if (e > 0) { let W = 1; if (out.curve) { const i = out.curve.findIndex(v => v >= 0.999); if (i > 0) W = i / 4096; }
-    out.shoulder = {W, t: W * (1 - 0.45 * Math.min(1, e))}; }
+  if (e > 0) { let W = 0.985; if (out.curve) { const i = out.curve.findIndex(v => v >= 0.985); if (i > 0) W = i / 4096; }
+    out.shoulder = {W, t: W * (1 - 0.5 * Math.min(1, e / 1.5))}; }
   if (look && look.hsm) {
     const T = cctOf(C, n), s1 = p.slots['17'], s2 = p.slots['21'], w = Math.min(1, Math.max(0, (1 / T - 1 / s2.T) / (1 / s1.T - 1 / s2.T)));
     out.hsm = {HD: look.hsm.dims[0], SD: look.hsm.dims[1], VD: 1, t: Float32Array.from(look.hsm.t1, (v, i) => w * v + (1 - w) * look.hsm.t2[i])};

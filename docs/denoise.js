@@ -60,7 +60,10 @@ async function run(rgb, W, H, progress, url) {
 }
 
 // cam: Float32 W*H*3 white-balanced camera values (white = 1,1,1); M: camera -> XYZ D50. Returns blended by amount (0..1).
-export async function denoise(cam, W, H, M, amount, progress, url) {
+// one run at a time: onnxruntime crashes when two sessions or runs overlap (e.g. denoise toggled quickly)
+let queue = Promise.resolve();
+export function denoise(...args) { const r = queue.then(() => denoiseRun(...args)); queue = r.catch(() => {}); return r; }
+async function denoiseRun(cam, W, H, M, amount, progress, url) {
   if (!(amount > 0)) return cam;
   const A = mm(mm(XYZ_2020, BRAD_D50_D65), M), Ai = inv3(A), N = W * H, rgb = new Float32Array(N * 3), G = [];
   for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) {

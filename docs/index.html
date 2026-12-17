@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=30">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -112,6 +112,7 @@
     <div class="note">How the photo is shown here. Not written to the DNG.</div>
     <div class="slider"><span>Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Like Camera Raw's Exposure slider: brightens the preview only, the DNG is not changed. Double-click = 0"><output id="evout">0.0</output></div>
     <label style="margin-top:0"><input type="checkbox" id="auto" checked> As the DNG opens (exposure 0)</label>
+    <div class="row"><span class="grow"></span><button class="mini" id="evreset" title="Preview exposure back to 0">Reset</button></div>
   </div></details>
   <details class="panel" open><summary title="Stored in the DNG as its starting white balance">White balance</summary><div class="pbody">
     <label class="l">WB <span class="dim" id="wbnote"></span></label>
@@ -121,7 +122,8 @@
   <details class="panel" open><summary title="Noise reduction written into the DNG">Detail</summary><div class="pbody">
     <label title="RawNIND neural denoiser (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included. The first use downloads the 30 MB model."><input type="checkbox" id="dn"> Neural denoise</label>
     <div class="slider"><span>Amount</span><input type="range" id="dnamt" min="5" max="100" step="5" value="50" title="Blend of the denoised and original image, like Lightroom's Denoise amount"><output id="dnout">50</output></div>
-    <div class="note" id="dnnote" title="Uses the graphics card (WebGPU) when the browser has it, else the processor, which is several times slower.">Denoised pixels go into the DNG. Or leave it off and use Lightroom / Photoshop's AI <i>Denoise</i> (Enhance) on Bayer DNGs.</div></div></details>
+    <div class="note" id="dnnote" title="Uses the graphics card (WebGPU) when the browser has it, else the processor, which is several times slower.">Denoised pixels go into the DNG. Or leave it off and use Lightroom / Photoshop's AI <i>Denoise</i> (Enhance) on Bayer DNGs.</div>
+    <div class="row"><span class="grow"></span><button class="mini" id="dnreset" title="Denoise off, amount 50">Reset</button></div></div></details>
   <details class="panel" open><summary title="The profile embedded in the DNG">Profile</summary><div class="pbody">
     <label class="l">Profile <select id="look" title="The look embedded in the DNG, used by Camera Raw / Lightroom (Resolve reads the matrices only). Calibrated: the colour matrices, no look table. Real / Standard SOOC: fitted to the F828's own JPEG in that colour mode (brighter, like the camera's JPEG)"><option value="">Calibrated</option><option value="lin">Calibrated linear</option></select></label>
     <div class="note" style="color:#9cc3ff" title="Measured from your chart shots under each light; within about 1 ΔE00 of Camera Raw's own render of the DNG.">The preview shows the DNG through this profile, as Camera Raw opens it. Calibrated under a Yuji D50 LED and Std. A tungsten.</div>
@@ -129,7 +131,7 @@
   </div></details>
   <details class="panel" open><summary title="DNG type, size and name">Export</summary><div class="pbody">
     <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Re-mosaicked RGGB: Resolve and nearly all apps">Bayer (RGGB)</button><button data-v="linear" title="3 samples per pixel: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
-    <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><input type="file" id="dcpfile" accept=".dcp" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label></div>
+    <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><input type="file" id="dcpfile" accept=".dcp" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label><button class="mini" id="xevreset" title="EV stored in the DNG back to 0">Reset</button></div>
     <div class="note" id="combonote" style="color:var(--warn)"></div>
     <div class="note">Everything except the preview panel goes into the DNG: white balance, denoise, profile, rotation, type and EV.</div>
     <div class="note mono" id="namePreview" style="word-break:break-all;font-family:ui-monospace,Menlo,monospace"></div>
@@ -143,6 +145,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=27"></script>
+<script type="module" src="app.js?v=30"></script>
 </body>
 </html>

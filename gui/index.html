@@ -94,6 +94,7 @@
   #wbseg { flex-wrap:wrap; } #wbseg button { flex:1 0 33%; border-bottom:1px solid #3c3c3c; } #wbseg button:nth-child(3n) { border-right:0; }
   #wbseg button:nth-child(n+4) { border-bottom:0; }
   .row { display:flex; gap:6px; align-items:center; } .row > .grow { flex:1; }
+  .mini { background:#383838; color:var(--dim); border:1px solid #111; border-radius:3px; padding:2px 9px; font:inherit; font-size:11.5px; cursor:pointer; } .mini:hover { color:var(--hi); background:#444; }
   .slider { display:grid; grid-template-columns: 60px 1fr 44px; align-items:center; gap:8px; color:var(--dim); margin:6px 0; }
   .slider output { text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
   input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:14px; background:none; }
@@ -257,6 +258,7 @@
     <div class="note" title="The data stays un-balanced, so Resolve and Camera Raw presets and the Temp slider still work.">Sets the DNG's As Shot white. Picked: use the WB picker (W) under the photo.</div>
     <div class="slider"><span>Exposure</span><input type="range" id="ev" title="Preview brightness only; does not change the DNG. Double-click = auto" min="-4" max="6" step="0.1" value="0"><output id="evout">auto</output></div>
     <label style="margin-top:0" title="Preview brightness only. For the DNG, use Export › EV."><input type="checkbox" id="auto" checked> Auto exposure (preview only)</label>
+    <div class="row"><span class="grow"></span><button class="mini" id="evreset" title="Preview exposure back to auto">Reset</button></div>
 
   </div></details>
 
@@ -278,6 +280,7 @@
     <label><input type="checkbox" id="dn" title="Clean noise with a neural network before the DNG is written (RawNIND model). Slower: about 10 s a photo"> Neural denoise</label>
     <div class="slider"><span>Amount</span><input type="range" id="dnamt" title="How much of the denoised image to use: 100 = full, 50 = half-way between original and denoised" min="0" max="100" step="5" value="50"><output id="dnout">50</output></div>
     <div class="note" id="dnnote" title="RawNIND model (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included.">Denoised pixels go into the DNG (~10 s a photo).</div>
+    <div class="row"><span class="grow"></span><button class="mini" id="dnreset" title="Denoise off, amount 50">Reset</button></div>
   </div></details>
 
   <details class="panel"><summary title="Measured facts about this photo: white balance, levels, clipping, noise">Metadata</summary><div class="pbody"><div class="kv" id="stats"><div>—</div><div></div></div></div></details>
@@ -285,7 +288,7 @@
   <details class="panel" open><summary title="DNG type, size, folder and file name">Export</summary><div class="pbody">
     <div class="seg" id="modeseg"><button data-v="bayer" title="Re-mosaicked RGGB raw: opens in Resolve and nearly every raw app" class="on">Bayer (RGGB)</button><button data-v="linear" title="Already demosaiced 3-channel raw: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
     <div class="note">Bayer: Resolve + most apps. Linear: Camera Raw, Lightroom.</div>
-    <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px">EV <input type="number" id="xev" title="Extra exposure stored in the DNG (BaselineExposure), in stops. No clipping" step="0.1" value="0"></label></div>
+    <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px">EV <input type="number" id="xev" title="Extra exposure stored in the DNG (BaselineExposure), in stops. No clipping" step="0.1" value="0"></label><button class="mini" id="xevreset" title="EV stored in the DNG back to 0">Reset</button></div>
     <div class="note" id="combonote" style="color:var(--warn)"></div>
     <label><input type="checkbox" id="beside" title="Write each DNG in the folder of its raw instead of the output folder"> Save next to each raw</label>
     <div class="row" id="outrow"><input class="grow" type="text" id="out" title="Folder the DNGs are written to (created on the first conversion)"><button class="sm" id="choose" title="Choose the output folder">Choose…</button><button class="sm" id="revealOut" title="Open the output folder in Finder">Show</button></div>
@@ -568,6 +571,12 @@ $('#auto').addEventListener('change', refresh);
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#evout').textContent = (+$('#ev').value > 0 ? '+' : '') + (+$('#ev').value).toFixed(1);
   clearTimeout(evT); evT = setTimeout(refresh, 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
+// reset buttons: preview exposure, denoise, DNG exposure (EV)
+const fire = (s, t) => $(s).dispatchEvent(new Event(t));
+$('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = true; fire('#auto', 'change'); });
+$('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
+$('#xevreset').addEventListener('click', () => { $('#xev').value = 0; fire('#xev', 'input'); });
+
 // Best options, applied on every launch (conversion settings are not remembered between launches).
 const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
 $('#dn').addEventListener('change', () => { refresh(); namePreview(); });

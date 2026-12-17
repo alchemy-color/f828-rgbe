@@ -140,7 +140,9 @@ which compare raw and JPEG of the same frame.
   plain crop of the raw, matched in flat 12×12 px blocks): a monotone tone curve from the greys of exposure brackets
   under both lights, +1.5 EV exposure offset, and two smooth 36 × 8 hue/saturation tables fitted jointly through the
   slot blend. Blocks darker than 15 % are left out: the camera's noise reduction removes chroma there.
-  Standard has its own curve: more contrast than Real (deeper shadows, earlier highlight roll-off).
+  Standard has its own curve: more contrast than Real (deeper shadows, earlier highlight roll-off). Above 65 % input
+  both curves end in one smooth concave cubic to white (end slope 0.1): highlights compress gradually instead of
+  reaching white early, at most about 0.01 off the camera's curve.
 - **Adobe Standard**: Adobe's profile for the SRF, copied onto the 3-channel DNG (its 36 × 8 × 16 look table and
   Camera Raw's default curve). Not distributed: the desktop app reads it from the local Camera Raw install, the online
   converter from a file you load.
@@ -164,7 +166,8 @@ Error to the camera JPEG (ΔE00 mean / 95th percentile, model):
 offset), the tables blended by the scene's colour temperature, Adobe's RGB tone curve. Camera Raw's default curve
 (used by Calibrated and Adobe Standard) was measured from renders of the same DNG with Calibrated and Calibrated linear
 (`results/real/acr_default_curve.json`; measured to 0.29 linear, smooth roll-off above). Against Camera Raw renders of
-the two SGs: 0.6–1.3 ΔE00 on patches inside sRGB. Added preview exposure rolls highlights off instead of clipping.
+the two SGs: 0.6–1.3 ΔE00 on patches inside sRGB. Added preview exposure rolls highlights off towards 98.5 % instead of clipping (Real at +2 EV: 0.09 % of the
+sample at pure white).
 
 **Black level.** LibRaw's per-channel black for the F828 is the *mean* of the masked columns right of the image, and a
 few of them catch light in bright frames: its R/G black grows with exposure (G 552 at 1/15 s, 954 at 0.6 s against a

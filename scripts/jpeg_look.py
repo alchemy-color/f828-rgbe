@@ -257,9 +257,24 @@ def acr_compensate(r, mode=None):
     return xs, ys2, TA, TD
 
 
+def shoulder(xs, ys, xk=0.65, s1=0.1):
+    """Highlight roll-off: above xk the curve becomes one cubic (Hermite) from the curve's value and slope at xk to
+    (1, 1) with end slope s1, kept concave (no bumps) and monotone, so highlights compress smoothly instead of
+    reaching white early. The knee moves up if the cubic would not be concave."""
+    xs, ys = np.asarray(xs, float), np.asarray(ys, float)
+    for k in np.arange(xk, 0.9, 0.01):
+        yk = np.interp(k, xs, ys); m0 = (np.interp(k + 0.03, xs, ys) - np.interp(k - 0.03, xs, ys)) / 0.06
+        h, d = 1 - k, 1 - yk
+        if 6 * d - 4 * m0 * h - 2 * s1 * h <= 0 and -6 * d + 2 * m0 * h + 4 * s1 * h <= 0: break   # concave at both ends
+    t = np.clip((xs - k) / h, 0, 1); h00, h10, h01, h11 = 2*t**3 - 3*t**2 + 1, t**3 - 2*t**2 + t, -2*t**3 + 3*t**2, t**3 - t**2
+    top = h00 * yk + h10 * h * m0 + h01 * 1.0 + h11 * h * s1
+    return xs, np.where(xs > k, top, ys)
+
+
 def write(mode, r, out_dir):
     from make_profiles import write_dcp
     xs, ys, TA, TD = acr_compensate(r, mode)
+    xs, ys = shoulder(xs, ys)
     kk = np.unique(np.r_[np.linspace(0, 1, 40) ** 2, 1.0])                      # 41 knots, dense in the shadows
     curve = np.c_[kk, np.interp(kk, xs, ys)].ravel()
     name = f'F828 {mode} SOOC'
