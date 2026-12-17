@@ -414,5 +414,71 @@
     -0.1791
    ]
   ]
+ },
+ {
+  "shot": "DSC00328",
+  "chart": "sg",
+  "n_patches": 140,
+  "neutral_RGBE": [
+   0.4907,
+   1.0,
+   0.5428,
+   0.7512
+  ],
+  "page_gain": {
+   "sg": 1.538
+  },
+  "clipped": [],
+  "flare_%clip": {},
+  "light": "Light 4776K.cgats",
+  "light_CCT": 4801,
+  "Adobe FM 3x4 (ACR / our DNG)": {
+   "mean": 2.46,
+   "median": 2.03,
+   "p90": 4.35,
+   "max": 12.72,
+   "worst": "E4"
+  },
+  "Fitted 3x4 (RGBE, LOO)": {
+   "mean": 1.5,
+   "median": 1.35,
+   "p90": 2.57,
+   "max": 11.75,
+   "worst": "E4"
+  },
+  "Fitted 3x3 on R,G,B only (LOO)": {
+   "mean": 1.56,
+   "median": 1.42,
+   "p90": 2.64,
+   "max": 8.34,
+   "worst": "E4"
+  },
+  "Fitted 3x3 after DNG reduction (LOO)": {
+   "mean": 1.54,
+   "median": 1.4,
+   "p90": 2.75,
+   "max": 12.35,
+   "worst": "E4"
+  },
+  "fitted_FM_3x4": [
+   [
+    0.7155,
+    0.3266,
+    0.0094,
+    -0.0873
+   ],
+   [
+    0.3233,
+    0.7862,
+    -0.2754,
+    0.166
+   ],
+   [
+    0.0289,
+    -0.1907,
+    1.0747,
+    -0.0881
+   ]
+  ]
  }
 ]
