@@ -173,12 +173,12 @@ CAL = os.path.join(ROOT, 'calibration')
 # half-size raw px, in the frame named. cct: of the measured light (calibration/<session>/Light *.cgats).
 SESSIONS = {
     'D': dict(dir='2026-12-17 Passport 4776K', cct=4776, wb=('DSC00304', (1035, 455))),
-    'A': dict(dir='2026-12-17 Passport StdA 2536K', cct=2536, wb=('DSC00314', (997, 510))),
+    'A': dict(dir='2026-12-17 Passport StdA 2536K', cct=2536, wb=('DSC00314', (997, 510))),   # + SG frames (same bulb), WB per frame below
 }
 # mode -> {session: frames}. The F828 does not record its colour mode: the JPEGs are named by hand (<stem> <mode> <shutter>).
 MODES = {
-    'Real': {'D': [f'DSC00{i}' for i in range(299, 310)], 'A': [f'DSC00{i}' for i in range(312, 317)]},   # tone curve from the D bracket (1/15-0.6 s)
-    'Standard': {'D': ['DSC00310'], 'A': ['DSC00311'] + [f'DSC00{i}' for i in range(317, 322)]},   # own contrast curve
+    'Real': {'D': [f'DSC00{i}' for i in range(299, 310)], 'A': [f'DSC00{i}' for i in range(312, 317)] + ['DSC00324']},   # tone curve from the D bracket (1/15-0.6 s)
+    'Standard': {'D': ['DSC00310'], 'A': ['DSC00311'] + [f'DSC00{i}' for i in range(317, 322)] + ['DSC00325']},   # own contrast curve
 }
 EV, VMIN, LAM = 1.5, 0.15, 1.0  # profile exposure offset; darker samples (noise, JPEG NR) left out; table smoothness
 T_A, T_D65 = 2856, 6504          # calibration illuminants of the profile (17, 21)
@@ -233,16 +233,37 @@ def build(mode, cache={}):
     cache[mode] = dict(xs=xs, ys=ys, TA=TA, TD=TD, rep=rep); return cache[mode]
 
 
+ACR_FB = os.path.join(OUT, 'acr_feedback.json')
+
+
+def acr_compensate(r):
+    """Pre-compensate for where Camera Raw departs from this model (scripts/acr_feedback.py, measured on Camera Raw
+    renders of the previous looks): it renders greys darker at both ends (x0.80 in deep shadows, x0.93 in the whites,
+    ~x0.97 in the mids) and, at tungsten, 4 % less saturated. -> (curve x, y, TA, TD) to write."""
+    xs, ys, TA, TD = r['xs'], r['ys'], r['TA'].copy(), r['TD'].copy()
+    if not os.path.exists(ACR_FB): return xs, ys, TA, TD
+    fb = json.load(open(ACR_FB)); L, Rt = np.log(fb['lum']), np.array(fb['ratio'])
+    q = lambda m: m * np.exp(np.interp(np.log(np.clip(m, 1e-6, None)), L, np.log(Rt)))     # what Camera Raw shows for model value m
+    grid = np.linspace(0, 1, 4001); qg = q(grid); qg = np.maximum.accumulate(qg)
+    ys2 = np.interp(ys, qg, grid)                                               # model value whose Camera Raw render is ys
+    fade = np.clip((1 - ys) / 0.3, 0, 1)                                        # Camera Raw tops out at ~0.93: no flat clip,
+    ys2 = np.maximum.accumulate(ys + (ys2 - ys) * fade)                         # the correction fades out above 0.7
+    wD = split_A(SESSIONS['D']['cct']); fA = 1 / fb['sat']['A']; fD = (1 / fb['sat']['D'] - wD * fA) / (1 - wD)
+    TA[:, 1:, 1] *= fA; TD[:, 1:, 1] *= fD
+    return xs, ys2, TA, TD
+
+
 def write(mode, r, out_dir):
     from make_profiles import write_dcp
+    xs, ys, TA, TD = acr_compensate(r)
     kk = np.unique(np.r_[np.linspace(0, 1, 40) ** 2, 1.0])                      # 41 knots, dense in the shadows
-    curve = np.c_[kk, np.interp(kk, r['xs'], r['ys'])].ravel()
+    curve = np.c_[kk, np.interp(kk, xs, ys)].ravel()
     name = f'F828 {mode} SOOC'
     tags = [(50708, 2, b'Sony DSC-F828\0'), (50721, 10, F.srat(F.CM_A)), (50722, 10, F.srat(F.CM_D65)),
             (50778, 3, [17]), (50779, 3, [21]), (50964, 10, F.srat(F.FM)), (50965, 10, F.srat(F.FM)),
             (50936, 2, (name + '\0').encode()), (50941, 4, [0]), (50942, 2, b'F828 RGBE project (fitted to the in-camera JPEG)\0'),
-            (50932, 2, b'com.adobe\0'), (50937, 4, [36, 8, 1]), (50938, 11, [float(v) for v in r['TA'].ravel()]),
-            (50939, 11, [float(v) for v in r['TD'].ravel()]),
+            (50932, 2, b'com.adobe\0'), (50937, 4, [36, 8, 1]), (50938, 11, [float(v) for v in TA.ravel()]),
+            (50939, 11, [float(v) for v in TD.ravel()]),
             (50940, 11, [float(v) for v in curve]), (51109, 10, F.srat([EV], 1000))]
     os.makedirs(out_dir, exist_ok=True); p = os.path.join(out_dir, f'Sony DSC-F828 - {mode} SOOC.dcp'); write_dcp(p, tags)
     return p

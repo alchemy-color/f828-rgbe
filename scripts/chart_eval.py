@@ -121,6 +121,11 @@ def evaluate(shot, cfg):
     clip = C.max(1) > 0.97
     nl = cfg['neutrals'] if cfg['neutrals'] != 'auto' else [k for k, v in ref.items() if abs(v[1]) < 1.5 and abs(v[2]) < 2.5 and 30 < v[0] < 90]
     neu = np.array([n in nl for n in names]) & ~clip
+    if cfg.get('flatfield'):                                                  # uneven light (one lamp): smooth gain map from the greys
+        xy = np.array([(p[0], p[1]) for p in pts]); xy = (xy - xy.mean(0)) / xy.std(0)
+        A = np.c_[np.ones(len(xy)), xy, xy[:, 0] * xy[:, 1], xy ** 2]
+        r = np.log((C[:, :3].mean(1) / Xr[:, 1])); co = np.linalg.lstsq(A[neu], r[neu] - np.median(r[neu]), rcond=None)[0]
+        C = C / np.exp(A @ co)[:, None]
     flare = {}
     if FLARE:                                                                  # veiling glare: per page, per channel offset
         for p in set(page):                                                    # = intercept of camera vs reference Y on its greys

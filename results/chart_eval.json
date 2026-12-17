@@ -10,8 +10,8 @@
    0.7826
   ],
   "page_gain": {
-   "low": 0.924,
-   "cc": 0.869
+   "cc": 0.869,
+   "low": 0.924
   },
   "clipped": [],
   "flare_%clip": {},
@@ -157,8 +157,8 @@
    0.7956
   ],
   "page_gain": {
-   "sat": 0.78,
-   "cc": 0.865
+   "cc": 0.865,
+   "sat": 0.78
   },
   "clipped": [
    "NEU8"
@@ -226,8 +226,8 @@
    0.7549
   ],
   "page_gain": {
-   "low": 1.095,
-   "cc": 1.207
+   "cc": 1.207,
+   "low": 1.095
   },
   "clipped": [],
   "flare_%clip": {},
@@ -293,8 +293,8 @@
    0.6532
   ],
   "page_gain": {
-   "low": 1.066,
-   "cc": 1.189
+   "cc": 1.189,
+   "low": 1.066
   },
   "clipped": [],
   "flare_%clip": {},
@@ -346,6 +346,72 @@
     -0.3276,
     1.2717,
     -0.132
+   ]
+  ]
+ },
+ {
+  "shot": "DSC00324",
+  "chart": "sg",
+  "n_patches": 140,
+  "neutral_RGBE": [
+   0.8848,
+   1.0,
+   0.3105,
+   0.6442
+  ],
+  "page_gain": {
+   "sg": 1.42
+  },
+  "clipped": [],
+  "flare_%clip": {},
+  "light": "Light StdA 2536K.cgats",
+  "light_CCT": 2537,
+  "Adobe FM 3x4 (ACR / our DNG)": {
+   "mean": 3.86,
+   "median": 3.04,
+   "p90": 7.29,
+   "max": 15.82,
+   "worst": "E4"
+  },
+  "Fitted 3x4 (RGBE, LOO)": {
+   "mean": 1.86,
+   "median": 1.72,
+   "p90": 3.02,
+   "max": 10.36,
+   "worst": "E4"
+  },
+  "Fitted 3x3 on R,G,B only (LOO)": {
+   "mean": 2.02,
+   "median": 1.83,
+   "p90": 3.3,
+   "max": 6.49,
+   "worst": "E4"
+  },
+  "Fitted 3x3 after DNG reduction (LOO)": {
+   "mean": 1.92,
+   "median": 1.74,
+   "p90": 3.13,
+   "max": 10.38,
+   "worst": "E4"
+  },
+  "fitted_FM_3x4": [
+   [
+    0.7438,
+    0.1773,
+    0.0871,
+    -0.044
+   ],
+   [
+    0.3,
+    0.6777,
+    -0.226,
+    0.2483
+   ],
+   [
+    0.0056,
+    -0.295,
+    1.2934,
+    -0.1791
    ]
   ]
  }

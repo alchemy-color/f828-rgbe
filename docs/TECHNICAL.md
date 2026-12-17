@@ -125,19 +125,25 @@ The Profile option embeds a look in the DNG for Camera Raw and Lightroom; Resolv
 the DNG's matrices are refitted to Adobe's 4-colour ForwardMatrix on every projection, the colour the look tables were
 built for. Every look is dual-illuminant: Std. A (slot 1) and D65 (slot 2), blended by the DNG SDK in 1/CCT.
 Calibration shots (2026-12-17): a Passport under a high-CRI 4776 K light and under a 2536 K tungsten bulb (GE, Std. A
-type), each light measured with an i1Pro 3, plus earlier Passports and a ColorChecker SG in daylight (6471 K).
+type), each light measured with an i1Pro 3, a ColorChecker SG under the same bulb (one lamp: its ±17 % fall-off is
+flattened with a smooth gain map fitted to the SG's greys), plus earlier Passports and an SG in daylight (6471 K).
 - **Calibrated**: no table, the DNG's own matrices. Each slot gets a white-preserving 3×3 correction, fitted jointly to
   all the chart shots through the slot blend (`scripts/chart_patches.py` → `results/chart_patches.json`,
   `wbcal.chart_correction`): the tungsten shot sets slot 1, the daylight shots slot 2, the 4776 K shot a blend of both.
   Without it, the Adobe projection's matrices are Adobe's bare matrix, which turns every hue by about +5° (daylight) when
   Adobe's tables are left out. ΔE00 to the charts (Adobe projection): daylight 2.5–3.2 → 1.6–2.4 (leave-one-shot-out
-  1.7–2.5), tungsten 4.9 → 2.8.
+  1.7–2.5); tungsten: Passport 4.9 → 2.7, SG 4.1 → 2.2. Fitted on the tungsten Passport alone, the SG goes 4.1 → 2.5:
+  the correction carries over to a chart it never saw. Camera Raw renders of the profile: 2.3 (4776 K), 1.3 (tungsten).
 - **Calibrated linear**: the same matrices with an identity ProfileToneCurve (scene-linear) instead of Camera Raw's default curve.
 - **Real SOOC / Standard SOOC**: the F828's own JPEG in that colour mode. Fitted from raw + JPEG pairs: the JPEG is a plain
   crop of the raw, matched block by block (12×12 px, flat blocks only). A monotone tone curve on the greys of an
   11-frame bracket (1/15–0.6 s, 4776 K; tungsten: 0.5–1.3 s Real, 0.5–1.6 s Standard), +1.5 EV profile exposure offset, then two smooth 36 × 8 hue/saturation tables
   (HueSatMap 1 / 2) fitted jointly through the DNG's slot blend, each light weighted equally. Blocks darker than 15 % are
   left out: there the camera's noise reduction removes chroma the raw still has.
+  **Closed loop with Camera Raw** (`scripts/acr_feedback.py`, `results/real/acr_feedback.json`): Camera Raw renders of
+  the looks showed it departs from this model in a consistent way: greys darker at both ends (×0.80 in deep shadows,
+  ×0.97 in the mids, ×0.93 in the whites) and, under tungsten, 4 % less saturation. The written tone curve and the
+  tungsten table pre-compensate it; the highlight part fades out above 70 % so the top end keeps its roll-off.
   Error to the camera JPEG (ΔE00 mean / 95th pct):
 
   | Look | 4776 K | 2536 K tungsten |
