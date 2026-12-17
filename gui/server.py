@@ -133,6 +133,9 @@ def wb_of(q):
     return resolve_wb(q.get('path'), q.get('wb', 'asshot'))
 
 
+_tt = {}
+
+
 def neutral_for(img, wb): return wb if isinstance(wb, np.ndarray) else wbcal.neutral(img, wb)
 
 
@@ -166,7 +169,7 @@ def options_of(body):
     """The conversion options as short tokens, in a fixed order (file names + the DNG's ImageDescription)."""
     ev = float(body.get('ev') or 0)
     o = {'mode': body.get('mode', 'bayer'), 'proj': body.get('proj', 'adobe') or 'adobe',
-         'wb': 'grey' if body.get('n') is not None else (body.get('wb') or 'daylight'),
+         'wb': (body.get('wbname') or 'grey') if body.get('n') is not None else (body.get('wb') or 'daylight'),
          'profile': dcp_slug(body.get('dcp')), 'size': 'half' if body.get('half') else 'full',
          'ev': f'{ev:+.1f}EV' if ev else '', 'lens': 'lens' if body.get('lens', False) else '',
          'dn': f"nr{round(100 * float(body.get('denoise') or 0))}" if float(body.get('denoise') or 0) > 0 else ''}
@@ -278,6 +281,12 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/photostats':
                 if not allowed(q.get('path', '')): return self.err('not allowed', 403)
                 return self.send(photo_stats(q['path'], wb_of(q), q.get('proj', 'adobe')))
+            if u.path == '/api/tt':                         # Temp / Tint <-> camera neutral (wbcal.neutral_tt / tt_of)
+                if 'n' in q:
+                    k = q['n']
+                    if k not in _tt: _tt[k] = wbcal.tt_of([float(v) for v in k.split(',')])
+                    return self.send({'T': _tt[k][0], 'tint': _tt[k][1]})
+                return self.send({'n': [round(float(v), 6) for v in wbcal.neutral_tt(float(q['T']), float(q['tint']))]})
             if u.path == '/api/tech':
                 return self.send(tech_data())
             return self.err('not found', 404)
@@ -329,7 +338,7 @@ class H(BaseHTTPRequestHandler):
                 for it in body['items']:
                     p = it['path']
                     if not allowed(p): res.append({'path': p, 'error': 'not allowed'}); continue
-                    body_i = {**body, 'n': it.get('n'), 'wb': resolve_wb(p, body.get('wb', 'asshot'))}
+                    body_i = {**body, 'n': it.get('n'), 'wbname': it.get('wbname'), 'wb': resolve_wb(p, body.get('wb', 'asshot'))}
                     dst, why = out_path(p, c, body_i)
                     if why == 'skip': res.append({'path': p, 'dst': dst, 'skipped': 'exists'}); continue
                     os.makedirs(os.path.dirname(dst), exist_ok=True)

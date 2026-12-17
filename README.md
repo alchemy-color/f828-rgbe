@@ -34,12 +34,13 @@ the converter's preview, within about 1 ΔE00 of Camera Raw):
   grading), and *Real* / *Standard SOOC*, fitted to the F828's own JPEG in those colour modes, with a colour table per
   light. The online preview shows the DNG through the chosen profile.
 - **Real white balance.** The data is not white-balanced. Each DNG carries As Shot white balance and the dual-illuminant
-  calibration, so presets and the temperature slider work in every app. The F828's own presets are matched.
+  calibration, so presets and the temperature slider work in every app. The F828's own presets are matched; Temp and
+  Tint sliders and a grey picker set your own, per photo, with copy / paste.
 - **Neural denoise (optional).** darktable's RawNIND model cleans the image before it is written, so the DNG
   is clean in every app. Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
   AI **Denoise** (Enhance) on them (not on Linear 3ch DNGs, which are already demosaiced).
-- **A Lightroom-style app.** Folders, filmstrip, loupe with zoom, info overlay and white-balance picker, histogram,
-  rotation, batch conversion, file names that record every option, a Tech view of the sensor's spectral curves, and
+- **A Lightroom-style app.** Folders, filmstrip, loupe with zoom, info overlay, histogram, sliders with typed values and
+  double-click reset, rotation, batch conversion, file names that record every option, a Tech view of the sensor's spectral curves, and
   Camera Raw profiles to install as well as embed.
 
 ## How the emerald channel is used

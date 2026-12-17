@@ -68,6 +68,53 @@ def cct_of(n4):
     return best[1]
 
 
+_TT = {}
+
+
+def _table():
+    if 'T' not in _TT:
+        Ts = np.arange(2000, 12001, 25); _TT['T'] = Ts; _TT['n'] = np.array([neutral_T(T) for T in Ts])
+    return _TT['T'], _TT['n']
+
+
+def _planck_uv(T):   # Krystek 1985, CIE 1960 uv
+    return np.array([(0.860117757 + 1.54118254e-4 * T + 1.28641212e-7 * T * T) / (1 + 8.42420235e-4 * T + 7.08145163e-7 * T * T),
+                     (0.317398726 + 4.22806245e-5 * T + 4.20481691e-8 * T * T) / (1 - 2.89741816e-5 * T + 1.61456053e-7 * T * T)])
+
+
+def _xyz_tt(T, tint):
+    uv = _planck_uv(T); d = _planck_uv(T + 10) - uv; nrm = np.array([-d[1], d[0]]); nrm /= np.linalg.norm(nrm)
+    if nrm[1] < 0: nrm = -nrm
+    u, v = uv + tint / 3000 * nrm; den = 2 * u - 8 * v + 4; x, y = 3 * u / den, 2 * v / den
+    return np.array([x / y, 1, (1 - x - y) / y])
+
+
+def neutral_tt(T, tint):
+    """Lightroom-style Temp / Tint -> camera neutral (4, max 1). Temperature on the curve-predicted neutral table; tint =
+    distance from the Planckian locus in uv (Duv = tint / 3000, + = greener light), applied through Adobe's 4x3
+    ColorMatrix blended at T. Same as web/convert.js neutralTT."""
+    Ts, N = _table(); t = min(Ts[-1], max(Ts[0], T)); n = np.array([np.interp(t, Ts, N[:, c]) for c in range(4)])
+    g = min(1, max(0, (1 / T - 1 / 6504) / (1 / 2856 - 1 / 6504))); CM = g * F.CM_A + (1 - g) * F.CM_D65
+    n = n * (CM @ _xyz_tt(T, tint)) / (CM @ _xyz_tt(T, 0)); return n / n.max()
+
+
+def tt_of(n4):
+    """Nearest (T, tint) for a camera neutral (presets, picked greys)."""
+    n4 = np.asarray(n4, float); err = lambda m: float(np.abs(np.log((m / m[1]) / (n4 / n4[1]))).sum())
+    best = (1e9, 5500, 0)
+    for mired in range(83, 501, 4):
+        for ti in range(-150, 151, 6):
+            T = 1e6 / mired; e = err(neutral_tt(T, ti))
+            if e < best[0]: best = (e, T, ti)
+    for dm, dt in ((2, 3), (1, 1), (0.4, 0.5)):
+        _, T0, t0 = best
+        for i in range(-2, 3):
+            for j in range(-2, 3):
+                T = 1e6 / (1e6 / T0 + i * dm); ti = t0 + j * dt; e = err(neutral_tt(T, ti))
+                if e < best[0]: best = (e, T, ti)
+    return int(round(best[1] / 10) * 10), int(round(best[2]))
+
+
 def neutral(img, wb):
     """wb: preset name | 'k5200' | 4 numbers | 'x,y,w,h' grey area -> camera neutral (4,), max 1."""
     if isinstance(wb, str) and wb in SONY_K: return preset_neutral(wb)

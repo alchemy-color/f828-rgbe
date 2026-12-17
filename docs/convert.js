@@ -67,6 +67,39 @@ export function neutral(C, wb) {
   if (C.presets[wb]) return C.presets[wb].slice();
   return C.presets.daylight.slice();
 }
+// Temp / Tint (Lightroom-style): temperature on the curve-predicted neutral table, tint = distance from the Planckian
+// locus in CIE 1960 uv (Duv = tint / 3000, + = the light is greener, so the photo turns magenta). The tint's effect on
+// the camera neutral comes from the dual-illuminant ColorMatrix blended at that temperature.
+function planckUV(T) {   // Krystek 1985
+  return [(0.860117757 + 1.54118254e-4 * T + 1.28641212e-7 * T * T) / (1 + 8.42420235e-4 * T + 7.08145163e-7 * T * T),
+          (0.317398726 + 4.22806245e-5 * T + 4.20481691e-8 * T * T) / (1 - 2.89741816e-5 * T + 1.61456053e-7 * T * T)];
+}
+function xyzTT(T, tint) {
+  const [u, v] = planckUV(T), [u2, v2] = planckUV(T + 10); let nu = -(v2 - v), nv = u2 - u; const l = Math.hypot(nu, nv);
+  nu /= l; nv /= l; if (nv < 0) { nu = -nu; nv = -nv; }
+  const d = tint / 3000, uu = u + d * nu, vv = v + d * nv, den = 2 * uu - 8 * vv + 4, x = 3 * uu / den, y = 2 * vv / den;
+  return [x / y, 1, (1 - x - y) / y];
+}
+function tableN(C, T) {
+  const {T: Ts, n} = C.neutral_T, t = Math.min(Ts[Ts.length - 1], Math.max(Ts[0], T)); let i = 0;
+  while (i < Ts.length - 2 && Ts[i + 1] < t) i++;
+  const f = (t - Ts[i]) / (Ts[i + 1] - Ts[i]); return n[i].map((v, c) => v + f * (n[i + 1][c] - v));
+}
+export function neutralTT(C, T, tint) {   // camera neutral (4, max 1) for a temperature and tint
+  const g = Math.min(1, Math.max(0, (1 / T - 1 / 6504) / (1 / 2856 - 1 / 6504))), A = C.CM4['17'], D = C.CM4['21'];   // 4x3 XYZ -> RGBE
+  const CM = A.map((r, i) => r.map((v, j) => g * v + (1 - g) * D[i][j]));
+  const a = mv(CM, xyzTT(T, tint)), b = mv(CM, xyzTT(T, 0)), n = tableN(C, T).map((v, c) => v * a[c] / b[c]), mx = Math.max(...n);
+  return n.map(v => v / mx);
+}
+export function ttOf(C, n4) {   // nearest {T, tint} for a camera neutral (presets, picked greys)
+  const err = m => { let e = 0; for (let c = 0; c < 4; c++) e += Math.abs(Math.log((m[c] / m[1]) / (n4[c] / n4[1]))); return e; };
+  let best = [1e9, 5500, 0];
+  for (let mired = 83; mired <= 500; mired += 4) for (let ti = -150; ti <= 150; ti += 6) {
+    const T = 1e6 / mired, e = err(neutralTT(C, T, ti)); if (e < best[0]) best = [e, T, ti]; }
+  for (const [dm, dt] of [[2, 3], [1, 1], [0.4, 0.5]]) { const [, T0, t0] = best;
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const T = 1e6 / (1e6 / T0 + i * dm), ti = t0 + j * dt, e = err(neutralTT(C, T, ti)); if (e < best[0]) best = [e, T, ti]; } }
+  return {T: Math.round(best[1] / 10) * 10, tint: Math.round(best[2])};
+}
 export function pick(L, x, y, r = 6) {   // grey pick on the half image at 0..1 coordinates -> neutral or error
   const X = Math.floor(x * L.w), Y = Math.floor(y * L.h), ch = [[], [], [], []]; let clipped = false;
   for (let yy = Math.max(0, Y - r); yy <= Math.min(L.h - 1, Y + r); yy++) for (let xx = Math.max(0, X - r); xx <= Math.min(L.w - 1, X + r); xx++) {

@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=32';
-import * as K from './convert.js?v=32';
-import * as DN from './denoise.js?v=32';
+import {decode, readMeta, thumbBlob} from './srf.js?v=35';
+import * as K from './convert.js?v=35';
+import * as DN from './denoise.js?v=35';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -16,7 +16,7 @@ async function addFiles(list) {
     const buf = await f.arrayBuffer(); let meta;
     try { meta = readMeta(buf); } catch (e) { log(`${f.name}: ${e.message}`, 'bad'); continue; }
     const t = thumbBlob(buf, meta);
-    photos.push({name: f.name, buf, meta, thumb: t ? URL.createObjectURL(t) : '', rot: 0, pick: null, sel: false, done: false});
+    photos.push({name: f.name, buf, meta, thumb: t ? URL.createObjectURL(t) : '', rot: 0, pick: null, tt: null, sel: false, done: false});
   }
   renderStrip(); if (photos.length > start) show(start);
 }
@@ -80,7 +80,7 @@ async function refresh() {
   const img = $('#prev'), old = img.src; img.onload = () => { histogram(image); applyZ(); if (old.startsWith('blob:')) URL.revokeObjectURL(old); };
   img.src = URL.createObjectURL(blob); img.style.display = 'block'; shownFull = full;
   const pe = $('#auto').checked ? 0 : +$('#ev').value; if ($('#auto').checked) $('#ev').value = 0;
-  $('#evout').textContent = (pe > 0 ? '+' : '') + pe.toFixed(1);
+  if (document.activeElement !== $('#evout')) $('#evout').value = pe.toFixed(1);
   stats(p, n, pr); namePreview(); $('#spin').textContent = '';
 }
 // ---------- neural denoise ----------
@@ -111,12 +111,12 @@ async function previewDN(p, n, pr, Lr, full) {
   const c = dnCache; return blend(c.cam, await c.job, dnAmt());
 }
 $('#dn').addEventListener('change', () => { namePreview(); refresh(); });
-let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').textContent = $('#dnamt').value; namePreview(); if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 150); } });
+let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').value = $('#dnamt').value; namePreview(); if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 150); } });
 
 function stats(p, n, pr) {
   const P = C.projections[pr], {T} = K.sceneFM(C, P, n), chips = (a, d) => '<span class="chips">' + a.map((v, i) => `<span style="color:var(--c${'RGBE'[i]})">${(+v).toFixed(d)}</span>`).join('') + '</span>';
-  $('#wbnote').textContent = T + ' K';
-  $('#stats').innerHTML = `<div>White balance</div><div>${esc(Array.isArray(wbOf(p)) ? 'picked' : wbOf(p))} ≈ ${T} K <span class="dim">(camera: ${esc(p.meta.wb || 'auto')})</span></div>
+  syncTT(p, n);
+  $('#stats').innerHTML = `<div>White balance</div><div>${esc(Array.isArray(wbOf(p)) ? 'custom' : wbOf(p))} ≈ ${T} K <span class="dim">(camera: ${esc(p.meta.wb || 'auto')})</span></div>
     <div>Neutral R G B E</div><div>${chips(n, 3)}</div><div>Black level</div><div>${chips(dec.black, 0)}</div>
     <div>Lens</div><div>${p.meta.focal} mm</div><div>DNG camera</div><div class="mono">${esc('Sony ' + P.model)}</div>`;
 }
@@ -202,7 +202,7 @@ $('#prev').addEventListener('click', e => {
   const p = photos[cur], rc = e.target.getBoundingClientRect(), xd = (e.clientX - rc.left) / rc.width, yd = (e.clientY - rc.top) / rc.height;
   const [x, y] = p.rot === 90 ? [yd, 1 - xd] : p.rot === 180 ? [1 - xd, 1 - yd] : p.rot === 270 ? [1 - yd, xd] : [xd, yd];
   const r = K.pick(L, x, y); if (r.error) { log(`${p.name}: ${r.error}`, 'bad'); return; }
-  p.pick = r.n; wbMode = 'pick'; setSeg('#wbseg', 'pick'); setPicking(false);
+  p.pick = r.n; p.tt = null; wbMode = 'pick'; setSeg('#wbseg', 'pick'); setPicking(false);
   log(`${p.name}: white balance picked ≈ ${K.sceneFM(C, C.projections[proj()], K.neutral(C, r.n)).T} K`, 'ok');
   const vr = $('#view').getBoundingClientRect(), m = $('#mark'); m.style.left = (e.clientX - vr.left) + 'px'; m.style.top = (e.clientY - vr.top) + 'px'; m.style.display = 'block';
   renderStrip(); refresh();
@@ -227,7 +227,7 @@ function opts(p) {
   const ev = +$('#xev').value || 0, wb = wbOf(p);
   const lk = $('#look').value, lkName = lk === '' ? 'calibrated' : lk === 'lin' ? 'calibrated-linear' : C.looks[+lk].label.toLowerCase().replace(/ /g, '-');
   return {mode, proj: proj(), wb, half: $('#half').checked, ev, lens: $('#lens').checked, rotate: p.rot, name: p.name, look: lk,
-    tokens: [mode, Array.isArray(wb) ? 'grey' : wb, lkName, $('#lens').checked ? 'lens' : '', dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : ''].filter(Boolean)};
+    tokens: [mode, Array.isArray(wb) ? (p.tt ? p.tt.T + 'K' + (p.tt.tint ? (p.tt.tint > 0 ? '+' : '') + p.tt.tint : '') : 'grey') : wb, lkName, $('#lens').checked ? 'lens' : '', dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : ''].filter(Boolean)};
 }
 const fileName = p => p.name.replace(/\.srf$/i, '') + '_' + opts(p).tokens.join('_') + '.dng';
 function namePreview() { $('#namePreview').textContent = cur >= 0 ? '→ ' + fileName(photos[cur]) : ''; }
@@ -236,6 +236,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); show(Math.min(photos.length - 1, cur + 1)); }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); show(Math.max(0, cur - 1)); }
   if (e.key === ' ' && cur >= 0) { e.preventDefault(); photos[cur].sel = !photos[cur].sel; renderStrip(); }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); wbCopy(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); wbPaste(); return; }
   if (e.key === 'w' || e.key === 'W') setPicking(!picking);
   if (e.key === 'Escape' && picking) setPicking(false);
   if (e.key === 'z' || e.key === 'Z') { if (Z.fit) zoomTo(1); else zoom(true); }
@@ -302,7 +304,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=32')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=35')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -362,7 +364,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=32')).json();
+  C = await (await fetch('calib.json?v=35')).json();
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   let lastLook = $('#look').value;
@@ -385,3 +387,51 @@ const fire = (s, t) => $(s).dispatchEvent(new Event(t));
 $('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = true; fire('#auto', 'change'); });
 $('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
 $('#xevreset').addEventListener('click', () => { $('#xev').value = 0; fire('#xev', 'input'); });
+
+// ---------- Temp / Tint (Lightroom-style), typed values, double-click resets, copy / paste white balance ----------
+const M0 = 500, M1 = 1e6 / 12000;                                  // the Temp slider is even in mired, like Lightroom's feel
+const tempToS = T => Math.round((M0 - 1e6 / T) / (M0 - M1) * 1000), sToTemp = s => Math.round(1e6 / (M0 - s / 1000 * (M0 - M1)) / 10) * 10;
+let ttKey = '';
+function syncTT(p, n) {                                            // sliders follow the white balance in use
+  const t = (wbMode === 'pick' && p.tt) || (() => { const k = n.join(); if (k !== ttKey) { ttKey = k; syncTT.v = K.ttOf(C, n); } return syncTT.v; })();
+  $('#wbnote').textContent = `${t.T} K · tint ${t.tint > 0 ? '+' : ''}${t.tint}`;
+  if (document.activeElement !== $('#temp')) $('#temp').value = tempToS(t.T);
+  if (document.activeElement !== $('#tint')) $('#tint').value = t.tint;
+  if (document.activeElement !== $('#tempnum')) $('#tempnum').value = t.T;
+  if (document.activeElement !== $('#tintnum')) $('#tintnum').value = t.tint;
+}
+let ttT;
+function setTT(T, tint) {
+  if (cur < 0) return; const p = photos[cur];
+  T = Math.min(12000, Math.max(2000, Math.round(T / 10) * 10)); tint = Math.min(150, Math.max(-150, Math.round(tint)));
+  p.tt = {T, tint}; p.pick = K.neutralTT(C, T, tint); wbMode = 'pick'; setSeg('#wbseg', 'pick'); $('#mark').style.display = 'none';
+  $('#tempnum').value = T; $('#tintnum').value = tint; renderStrip(); namePreview(); clearTimeout(ttT); ttT = setTimeout(refresh, 120);
+}
+$('#temp').addEventListener('input', () => setTT(sToTemp(+$('#temp').value), +$('#tint').value));
+$('#tint').addEventListener('input', () => setTT(sToTemp(+$('#temp').value), +$('#tint').value));
+$('#tempnum').addEventListener('change', () => { $('#temp').value = tempToS(+$('#tempnum').value); setTT(+$('#tempnum').value, +$('#tintnum').value); });
+$('#tintnum').addEventListener('change', () => { $('#tint').value = +$('#tintnum').value; setTT(+$('#tempnum').value, +$('#tintnum').value); });
+function wbReset() { if (cur < 0) return; const p = photos[cur]; p.pick = null; p.tt = null; wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); $('#mark').style.display = 'none'; renderStrip(); refresh(); }
+$('#wbreset').addEventListener('click', wbReset);
+let wbClip = null;
+function wbCopy() { if (cur < 0) return; const p = photos[cur]; wbClip = {mode: wbMode, pick: p.pick, tt: p.tt};
+  log(`White balance copied from ${p.name} (${wbMode === 'pick' ? (p.tt ? p.tt.T + ' K, tint ' + p.tt.tint : 'custom') : wbMode}).`, 'ok'); }
+function wbPaste() {
+  if (!wbClip) { log('Copy a white balance first (Copy, or ⌘/Ctrl + Shift + C).', 'bad'); return; }
+  const tgt = photos.filter(p => p.sel).length ? photos.filter(p => p.sel) : cur >= 0 ? [photos[cur]] : [];
+  for (const p of tgt) { if (wbClip.mode === 'pick') { p.pick = wbClip.pick && wbClip.pick.slice(); p.tt = wbClip.tt && {...wbClip.tt}; } else { p.pick = null; p.tt = null; } }
+  if (wbClip.mode !== 'pick') wbMode = wbClip.mode; if (cur >= 0) show(cur);
+  log(`White balance pasted onto ${tgt.length} photo${tgt.length === 1 ? '' : 's'}.`, 'ok');
+}
+$('#wbcopy').addEventListener('click', wbCopy); $('#wbpaste').addEventListener('click', wbPaste);
+// typed values (Enter or leaving the field applies; ↑ ↓ step)
+$('#evout').addEventListener('change', () => { const v = Math.min(6, Math.max(-4, +$('#evout').value || 0)); $('#ev').value = v; $('#auto').checked = false; refresh(); });
+$('#dnout').addEventListener('change', () => { const v = Math.min(100, Math.max(5, Math.round((+$('#dnout').value || 50) / 5) * 5)); $('#dnamt').value = v; fire('#dnamt', 'input'); });
+document.querySelectorAll('.slider .num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') { el.blur(); } }));
+// double-click a slider's name to reset it (Lightroom)
+document.querySelectorAll('.slider > span').forEach(sp => sp.addEventListener('dblclick', () => {
+  const id = sp.parentElement.querySelector('input[type=range]').id;
+  if (id === 'ev') $('#evreset').click(); else if (id === 'dnamt') { $('#dnamt').value = 50; fire('#dnamt', 'input'); } else wbReset();
+}));
+['#temp', '#tint'].forEach(s => $(s).addEventListener('dblclick', wbReset));
+$('#dnamt').addEventListener('dblclick', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); });

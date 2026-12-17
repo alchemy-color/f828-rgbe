@@ -63,7 +63,7 @@ if __name__ == '__main__':
            'projections': projections(),
            'neutral_T': {'T': Ts, 'n': r6([wbcal.neutral_T(T) for T in Ts])}, 'ref_T': wbcal.REF_T,
            'presets': {k: r6(wbcal.preset_neutral(k)) for k in wbcal.SONY_K},
-           'lens': lens, 'FM_adobe': r6(F.FM), 'edn': {'radius': E.RADIUS, 'eps': E.EPS}}
+           'lens': lens, 'FM_adobe': r6(F.FM), 'CM4': {'17': r6(F.CM_A), '21': r6(F.CM_D65)}, 'edn': {'radius': E.RADIUS, 'eps': E.EPS}}
     json.dump(res, open(OUT, 'w'), separators=(',', ':'))
     # the Tech view's data (gui/server.py tech_data), next to calib.json
     sys.path.insert(0, os.path.join(ROOT, 'gui')); import server

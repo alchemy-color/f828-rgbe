@@ -95,6 +95,13 @@
   #wbseg button:nth-child(n+4) { border-bottom:0; }
   .row { display:flex; gap:6px; align-items:center; } .row > .grow { flex:1; }
   .mini { background:#383838; color:var(--dim); border:1px solid #111; border-radius:3px; padding:2px 9px; font:inherit; font-size:11.5px; cursor:pointer; } .mini:hover { color:var(--hi); background:#444; }
+  .slider .num { width:100%; padding:2px 4px; text-align:right; font-variant-numeric:tabular-nums; -moz-appearance:textfield; }
+  .slider .num::-webkit-inner-spin-button { display:none; }
+  .slider > span { cursor:default; user-select:none; }
+  .slider.wbs { grid-template-columns: 60px 1fr 54px; }
+  input[type=range].temp::-webkit-slider-runnable-track { height:4px; background:linear-gradient(90deg, #4f7fd6, #d8d8d8 50%, #e0a23a); }
+  input[type=range].tint::-webkit-slider-runnable-track { height:4px; background:linear-gradient(90deg, #4fb04f, #d8d8d8 50%, #c050c0); }
+  input[type=range].temp::-webkit-slider-thumb, input[type=range].tint::-webkit-slider-thumb { margin-top:-6px; }
   .slider { display:grid; grid-template-columns: 60px 1fr 44px; align-items:center; gap:8px; color:var(--dim); margin:6px 0; }
   .slider output { text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
   input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:14px; background:none; }
@@ -177,7 +184,9 @@
     (no setting stored) it falls back to Daylight.</li>
     <li><b>Daylight, Cloudy, Shade, Tungsten</b>: matched to the F828's own presets. Daylight renders sunlit white
     walls white, like the camera's JPEG.</li>
-    <li><b>Picked</b>: turn on the <b>WB picker</b> (eyedropper button under the photo, or W), then click a grey or white area in the image; clicks on the photo do nothing otherwise (for a chart: the Passport neutral 8 patch). Picks are
+    <li><b>Temp</b> (orange ↔ blue) and <b>Tint</b> (magenta ↔ green), like Lightroom's: they set a <b>Custom</b> white balance for the photo. <b>Copy</b> / <b>Paste</b> (⌘ ⇧ C / V) carry it to the ticked photos.</li>
+    <li><b>Sliders</b>: type a value in the box beside a slider (↑ ↓ step it); double-click a slider or its name to reset it.</li>
+    <li><b>Custom</b> from a grey: turn on the <b>WB picker</b> (eyedropper button under the photo, or W), then click a grey or white area in the image; clicks on the photo do nothing otherwise (for a chart: the Passport neutral 8 patch). Picks are
     kept per photo (WB badge in the list).</li>
   </ul>
 
@@ -254,9 +263,12 @@
 
   <details class="panel" open><summary title="White balance and preview exposure">Basic</summary><div class="pbody">
     <label class="l" title="The white balance stored in the DNG as its As Shot value, and its colour temperature">WB <span class="dim" id="wbnote"></span></label>
-    <div class="seg" id="wbseg"><button data-v="asshot" title="The camera's own white balance setting, read from the photo (Auto → Daylight)" class="on">As Shot</button><button data-v="daylight" title="F828 Daylight preset: sunlit white walls render white">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset (warmer than Daylight)">Cloudy</button><button data-v="shade" title="F828 Shade preset (warmer still)">Shade</button><button data-v="tungsten" title="F828 Tungsten preset, for incandescent light">Tungsten</button><button data-v="pick" title="White balance from the grey or white spot you clicked in the photo">Picked</button></div>
-    <div class="note" title="The data stays un-balanced, so Resolve and Camera Raw presets and the Temp slider still work.">Sets the DNG's As Shot white. Picked: use the WB picker (W) under the photo.</div>
-    <div class="slider"><span>Exposure</span><input type="range" id="ev" title="Preview brightness only; does not change the DNG. Double-click = auto" min="-4" max="6" step="0.1" value="0"><output id="evout">auto</output></div>
+    <div class="seg" id="wbseg"><button data-v="asshot" title="The camera's own white balance setting, read from the photo (Auto → Daylight)" class="on">As Shot</button><button data-v="daylight" title="F828 Daylight preset: sunlit white walls render white">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset (warmer than Daylight)">Cloudy</button><button data-v="shade" title="F828 Shade preset (warmer still)">Shade</button><button data-v="tungsten" title="F828 Tungsten preset, for incandescent light">Tungsten</button><button data-v="pick" title="Your own: from a grey you pick with the WB picker (W) or the Temp / Tint sliders">Custom</button></div>
+    <div class="slider wbs"><span title="Colour temperature of the light, in kelvin. Left = bluer photo, right = warmer. Double-click to reset to As Shot">Temp</span><input type="range" id="temp" class="temp" min="0" max="1000" step="1" value="500" title="Colour temperature (orange ↔ blue). Moving it sets a Custom white balance for this photo"><input type="number" class="num" id="tempnum" step="50" min="2000" max="12000" title="Kelvin: type a value (Enter), or ↑ ↓ for ±50"></div>
+    <div class="slider wbs"><span title="Green ↔ magenta. Left = greener photo, right = more magenta. Double-click to reset to As Shot">Tint</span><input type="range" id="tint" class="tint" min="-150" max="150" step="1" value="0" title="Tint (magenta ↔ green). Moving it sets a Custom white balance for this photo"><input type="number" class="num" id="tintnum" step="1" min="-150" max="150" title="Type a value (Enter), or ↑ ↓ for ±1"></div>
+    <div class="row"><span class="grow"></span><button class="mini" id="wbcopy" title="Copy this photo's white balance (⌘ + Shift + C)">Copy</button><button class="mini" id="wbpaste" title="Paste the copied white balance onto the ticked photos, or this one if none is ticked (⌘ + Shift + V)">Paste</button><button class="mini" id="wbreset" title="Back to As Shot">Reset</button></div>
+    <div class="note" title="The data stays un-balanced, so Resolve and Camera Raw presets and the Temp slider still work.">Sets the DNG's As Shot white. Custom: the WB picker (W) under the photo, or Temp / Tint.</div>
+    <div class="slider"><span title="Double-click to reset">Exposure</span><input type="range" id="ev" title="Preview brightness only; does not change the DNG. Double-click = auto" min="-4" max="6" step="0.1" value="0"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" title="Type a value (Enter), or ↑ ↓ for ±0.1"></div>
     <label style="margin-top:0" title="Preview brightness only. For the DNG, use Export › EV."><input type="checkbox" id="auto" checked> Auto exposure (preview only)</label>
     <div class="row"><span class="grow"></span><button class="mini" id="evreset" title="Preview exposure back to auto">Reset</button></div>
 
@@ -278,7 +290,7 @@
 
   <details class="panel" open><summary title="Noise reduction">Detail</summary><div class="pbody">
     <label><input type="checkbox" id="dn" title="Clean noise with a neural network before the DNG is written (RawNIND model). Slower: about 10 s a photo"> Neural denoise</label>
-    <div class="slider"><span>Amount</span><input type="range" id="dnamt" title="How much of the denoised image to use: 100 = full, 50 = half-way between original and denoised" min="0" max="100" step="5" value="50"><output id="dnout">50</output></div>
+    <div class="slider"><span title="Double-click to reset">Amount</span><input type="range" id="dnamt" title="How much of the denoised image to use: 100 = full, 50 = half-way between original and denoised" min="0" max="100" step="5" value="50"><input type="number" class="num" id="dnout" step="5" min="0" max="100" value="50" title="Type a value (Enter), or ↑ ↓ for ±5"></div>
     <div class="note" id="dnnote" title="RawNIND model (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included.">Denoised pixels go into the DNG (~10 s a photo).</div>
     <div class="row"><span class="grow"></span><button class="mini" id="dnreset" title="Denoise off, amount 50">Reset</button></div>
   </div></details>
@@ -319,6 +331,9 @@
 const $ = s => document.querySelector(s);
 let files = [], cur = -1, cfg = {}, wbMode = 'asshot', mode = 'bayer', view = 'photo', tech = null;
 const picks = JSON.parse(localStorage.getItem('f828picks') || '{}');   // path -> neutral (4)
+const tts = JSON.parse(localStorage.getItem('f828tt') || '{}');        // path -> {T, tint} when set with the sliders
+function saveWB() { localStorage.setItem('f828picks', JSON.stringify(picks)); localStorage.setItem('f828tt', JSON.stringify(tts)); }
+const wbName = p => tts[p] ? tts[p].T + 'K' + (tts[p].tint ? (tts[p].tint > 0 ? '+' : '') + tts[p].tint : '') : 'grey';
 const rots = JSON.parse(localStorage.getItem('f828rots') || '{}');     // path -> clockwise degrees, written as DNG Orientation
 const rotOf = p => rots[p] || 0;
 function rotate(d) { if (cur < 0) return; const p = files[cur].path, r = (rotOf(p) + d + 360) % 360;
@@ -444,8 +459,8 @@ async function refresh(_) {
   if (!r.ok) { $('#prev').style.display = 'none'; $('#vmsg').textContent = (await r.json()).error; return; }
   const b = await r.blob(); const img = $('#prev'); fullW = +r.headers.get('X-Full-W') || 0; img.onload = () => { histogram(); applyZ(); }; img.src = URL.createObjectURL(b); img.style.display = 'block';
   if ($('#auto').checked) $('#ev').value = r.headers.get('X-EV');
-  $('#evout').textContent = ($('#auto').checked ? 'auto ' : '') + (+$('#ev').value > 0 ? '+' : '') + (+$('#ev').value).toFixed(1);
-  showStats(st); namePreview();
+  if (document.activeElement !== $('#evout')) $('#evout').value = (+$('#ev').value).toFixed(1);
+  syncTT(f.path, r.headers.get('X-Neutral')); showStats(st); namePreview();
 }
 // Lightroom-style histogram of the preview (sRGB), channels added with 'lighter' so overlaps turn grey / white
 function histogram() {
@@ -472,7 +487,7 @@ function showStats(s) { lastStats = s || {};
   if (!s || s.error) { $('#stats').innerHTML = `<div>error</div><div>${esc(s && s.error)}</div>`; return; }
   const warn = (v, lim) => v > lim ? ' style="color:var(--warn)"' : '';
   $('#stats').innerHTML = `
-    <div>White balance</div><div>${(document.querySelector('#wbnote').textContent = `${s.wb_K} K`, '')}${esc(wbMode === 'asshot' ? 'As shot: ' : '')}${esc(s.wb_setting)} ≈ ${s.wb_K} K <span class="dim">(camera: ${esc(s.camera_wb)})</span></div>
+    <div>White balance</div><div>${esc(wbMode === 'asshot' ? 'As shot: ' : '')}${esc(s.wb_setting)} ≈ ${s.wb_K} K <span class="dim">(camera: ${esc(s.camera_wb)})</span></div>
     <div>Neutral R G B E</div><div>${chips(s.neutral)}</div>
     <div>WB gains</div><div>${chips(s.wb_gains, 2)}</div>
     <div>Mean level %</div><div>${chips(s['mean_level_%'], 1)}</div>
@@ -555,7 +570,7 @@ $('#prev').addEventListener('click', async e => {
   const [x, y] = rt === 90 ? [yd, 1 - xd] : rt === 180 ? [1 - xd, 1 - yd] : rt === 270 ? [1 - yd, xd] : [xd, yd];
   const j = await post('/api/pick', {path: f.path, x, y});
   if (j.error) { log(f.name + ': ' + j.error, 'bad'); return; }
-  picks[f.path] = j.n; localStorage.setItem('f828picks', JSON.stringify(picks)); badges(cur);
+  picks[f.path] = j.n; delete tts[f.path]; saveWB(); badges(cur);
   const vr = $('#view').getBoundingClientRect(); const m = $('#mark');
   m.style.left = (e.clientX - vr.left) + 'px'; m.style.top = (e.clientY - vr.top) + 'px'; m.style.display = 'block';
   wbMode = 'pick'; setSeg('#wbseg', 'pick'); setPicking(false); log(f.name + ': white balance picked', 'ok');
@@ -568,7 +583,7 @@ seg('#viewseg', v => setView(v));
 function setView(v) { view = v; setSeg('#viewseg', v); $('#tech').style.display = v === 'tech' ? 'block' : 'none'; $('#help').style.display = v === 'help' ? 'block' : 'none';
   $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); if (v === 'tech') drawTech(); }
 $('#auto').addEventListener('change', refresh);
-let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#evout').textContent = (+$('#ev').value > 0 ? '+' : '') + (+$('#ev').value).toFixed(1);
+let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#evout').value = (+$('#ev').value).toFixed(1);
   clearTimeout(evT); evT = setTimeout(refresh, 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
 // reset buttons: preview exposure, denoise, DNG exposure (EV)
@@ -577,16 +592,67 @@ $('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').c
 $('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
 $('#xevreset').addEventListener('click', () => { $('#xev').value = 0; fire('#xev', 'input'); });
 
+// ---- Temp / Tint (Lightroom-style), typed values, double-click resets, copy / paste white balance ----
+const M0 = 500, M1 = 1e6 / 12000;                                  // the Temp slider is even in mired
+const tempToS = T => Math.round((M0 - 1e6 / T) / (M0 - M1) * 1000), sToTemp = s => Math.round(1e6 / (M0 - s / 1000 * (M0 - M1)) / 10) * 10;
+function showTT(t) {
+  $('#wbnote').textContent = `${t.T} K · tint ${t.tint > 0 ? '+' : ''}${t.tint}`;
+  if (document.activeElement !== $('#temp')) $('#temp').value = tempToS(t.T);
+  if (document.activeElement !== $('#tint')) $('#tint').value = t.tint;
+  if (document.activeElement !== $('#tempnum')) $('#tempnum').value = t.T;
+  if (document.activeElement !== $('#tintnum')) $('#tintnum').value = t.tint;
+}
+async function syncTT(path, nHdr) {
+  if (wbMode === 'pick' && tts[path]) { showTT(tts[path]); return; }
+  if (!nHdr) return; const t = await fetch('/api/tt?n=' + nHdr).then(r => r.json()); if (files[cur] && files[cur].path === path && !t.error) showTT(t);
+}
+let ttT, ttReq = 0;
+async function setTT(T, tint) {
+  if (cur < 0) return; const path = files[cur].path, id = ++ttReq;
+  T = Math.min(12000, Math.max(2000, Math.round(T / 10) * 10)); tint = Math.min(150, Math.max(-150, Math.round(tint)));
+  tts[path] = {T, tint}; showTT(tts[path]); wbMode = 'pick'; setSeg('#wbseg', 'pick'); $('#mark').style.display = 'none';
+  const j = await fetch(`/api/tt?T=${T}&tint=${tint}`).then(r => r.json()); if (id !== ttReq) return;
+  picks[path] = j.n; saveWB(); badges(cur); namePreview(); clearTimeout(ttT); ttT = setTimeout(refresh, 120);
+}
+$('#temp').addEventListener('input', () => setTT(sToTemp(+$('#temp').value), +$('#tint').value));
+$('#tint').addEventListener('input', () => setTT(sToTemp(+$('#temp').value), +$('#tint').value));
+$('#tempnum').addEventListener('change', () => { $('#temp').value = tempToS(+$('#tempnum').value); setTT(+$('#tempnum').value, +$('#tintnum').value); });
+$('#tintnum').addEventListener('change', () => { $('#tint').value = +$('#tintnum').value; setTT(+$('#tempnum').value, +$('#tintnum').value); });
+function wbReset() { if (cur < 0) return; const p = files[cur].path; delete picks[p]; delete tts[p]; saveWB(); badges(cur);
+  wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); $('#mark').style.display = 'none'; refresh(); }
+$('#wbreset').addEventListener('click', wbReset);
+let wbClip = null;
+function wbCopy() { if (cur < 0) return; const p = files[cur].path; wbClip = {mode: wbMode, n: picks[p], tt: tts[p]};
+  log(`White balance copied from ${files[cur].name} (${wbMode === 'pick' ? (tts[p] ? tts[p].T + ' K, tint ' + tts[p].tint : 'custom') : wbMode}).`, 'ok'); }
+function wbPaste() {
+  if (!wbClip) { log('Copy a white balance first (Copy, or ⌘ + Shift + C).', 'bad'); return; }
+  const tgt = selected.size ? [...selected] : cur >= 0 ? [files[cur].path] : [];
+  for (const p of tgt) { if (wbClip.mode === 'pick' && wbClip.n) { picks[p] = wbClip.n.slice(); if (wbClip.tt) tts[p] = {...wbClip.tt}; else delete tts[p]; } else { delete picks[p]; delete tts[p]; } }
+  saveWB(); files.forEach((f, i) => tgt.includes(f.path) && badges(i));
+  if (wbClip.mode !== 'pick') wbMode = wbClip.mode; if (cur >= 0) show(cur);
+  log(`White balance pasted onto ${tgt.length} photo${tgt.length === 1 ? '' : 's'}.`, 'ok');
+}
+$('#wbcopy').addEventListener('click', wbCopy); $('#wbpaste').addEventListener('click', wbPaste);
+$('#evout').addEventListener('change', () => { $('#ev').value = Math.min(6, Math.max(-4, +$('#evout').value || 0)); $('#auto').checked = false; refresh(); });
+$('#dnout').addEventListener('change', () => { $('#dnamt').value = Math.min(100, Math.max(0, Math.round((+$('#dnout').value || 50) / 5) * 5)); fire('#dnamt', 'input'); });
+document.querySelectorAll('.slider .num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); }));
+document.querySelectorAll('.slider > span').forEach(sp => sp.addEventListener('dblclick', () => {
+  const id = sp.parentElement.querySelector('input[type=range]').id;
+  if (id === 'ev') $('#evreset').click(); else if (id === 'dnamt') { $('#dnamt').value = 50; fire('#dnamt', 'input'); } else wbReset();
+}));
+['#temp', '#tint'].forEach(s => $(s).addEventListener('dblclick', wbReset));
+$('#dnamt').addEventListener('dblclick', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); });
+
 // Best options, applied on every launch (conversion settings are not remembered between launches).
 const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
 $('#dn').addEventListener('change', () => { refresh(); namePreview(); });
-let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').textContent = $('#dnamt').value; namePreview();
+let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').value = $('#dnamt').value; namePreview();
   if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 200); } });
 function setDefaults() {
   wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); mode = 'bayer'; setSeg('#modeseg', 'bayer');
   $('#emerald').checked = true; $('#method').value = 'adobe'; $('#light').value = 'daylight';
   $('#dcp').value = ''; $('#half').checked = false; $('#lens').checked = false; $('#xev').value = 0;
-  $('#dn').checked = false; $('#dnamt').value = 50; $('#dnout').textContent = 50; setProj();
+  $('#dn').checked = false; $('#dnamt').value = 50; $('#dnout').value = 50; setProj();
 }
 function setProj() {
   const em = $('#emerald').checked, m = $('#method').value, l = $('#light').value;
@@ -618,7 +684,7 @@ function comboNote() {
 function namePreview() {
   const f = cur >= 0 ? files[cur] : null, stem = f ? f.name.replace(/\.srf$/i, '') : 'DSC00123';
   const ev = +$('#xev').value || 0, dcpOpt = $('#dcp').selectedOptions[0];
-  const o = {mode, proj: $('#proj').value, wb: (wbMode === 'pick' && f && picks[f.path]) ? 'grey' : (wbMode === 'pick' || wbMode === 'asshot' ? (lastStats.wb_setting || 'daylight') : wbMode),
+  const o = {mode, proj: $('#proj').value, wb: (wbMode === 'pick' && f && picks[f.path]) ? wbName(f.path) : (wbMode === 'pick' || wbMode === 'asshot' ? (lastStats.wb_setting || 'daylight') : wbMode),
              profile: $('#dcp').value ? dcpOpt.textContent.split(' (')[0].toLowerCase().replace(/ /g, '-') : 'calibrated',
              size: $('#half').checked ? 'half' : '', lens: $('#lens').checked ? 'lens' : '', dn: dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev: ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : '',
              date: f ? new Date(f.mtime * 1000).toISOString().slice(0, 10).replace(/-/g, '') : 'YYYYMMDD', stem};
@@ -650,7 +716,7 @@ $('#revealProf').addEventListener('click', () => post('/api/reveal', {path: cfg.
 
 async function convert(paths) {
   if (!paths.length) return;
-  const items = paths.map(p => ({...(picks[p] && (wbMode === 'pick' || paths.length > 1) ? {path: p, n: picks[p]} : {path: p}), rot: rotOf(p)}));
+  const items = paths.map(p => ({...(picks[p] && (wbMode === 'pick' || paths.length > 1) ? {path: p, n: picks[p], wbname: wbName(p)} : {path: p}), rot: rotOf(p)}));
   const wb = wbMode === 'pick' ? 'asshot' : wbMode;
   $('#one').disabled = $('#sel').disabled = true;
   const proj = $('#proj').value, ev = +$('#xev').value || 0;
@@ -681,6 +747,8 @@ document.addEventListener('keydown', e => {
   if (e.key === '[') { e.preventDefault(); rotate(-90); }
   if (e.key === ']') { e.preventDefault(); rotate(90); }
   if (e.key === 'i' || e.key === 'I') { e.preventDefault(); infoMode = (infoMode + 1) % 3; localStorage.setItem('f828info', infoMode); showInfo(); }
+  if (e.metaKey && e.shiftKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); wbCopy(); return; }
+  if (e.metaKey && e.shiftKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); wbPaste(); return; }
   if (e.key === 'w' || e.key === 'W') setPicking(!picking);
   if (e.key === 'Escape' && picking) setPicking(false);
   if ((e.key === 'z' || e.key === 'Z') && $('#prev').naturalWidth) { e.preventDefault(); if (Z.fit) zoomTo(1); else { Z.fit = true; applyZ(); } }

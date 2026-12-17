@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=35">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -72,7 +72,10 @@
       <ul>
         <li><b>White balance</b>: the DNG is not white-balanced; it carries an As Shot white balance and a two-light calibration, so
         presets and the temperature slider work in Resolve, Camera Raw and Lightroom. <i>As Shot</i> = the camera's setting
-        (Auto → Daylight). Presets match the F828's. <i>Picked</i>: turn on the <b>white-balance picker</b> (eyedropper button or W) and click a grey or white area; clicks on the photo do nothing otherwise.</li>
+        (Auto → Daylight). Presets match the F828's. <b>Temp</b> (orange ↔ blue) and <b>Tint</b> (magenta ↔ green) work like
+        Lightroom's and set a <i>Custom</i> white balance for the photo; so does the <b>white-balance picker</b> (eyedropper button
+        or W, then click a grey or white area). <b>Copy</b> / <b>Paste</b> (⌘/Ctrl + Shift + C / V) carry it to the ticked photos.</li>
+        <li><b>Sliders</b>: type a value in the box beside a slider (↑ ↓ step it); double-click a slider or its name to reset it.</li>
         <li><b>Preview only</b>: the Exposure slider only brightens the photo on screen, like Camera Raw's; it is not written to
         the DNG. Everything else is: the white balance as the DNG's starting (As Shot) white, the profile, denoise,
         rotation, type and EV.</li>
@@ -96,7 +99,7 @@
       <h2>Desktop app only</h2>
       <ul><li>Installing the profiles into Camera Raw, output folders and file-name patterns
       (<code>python gui/server.py</code>, see the repository).</li></ul>
-      <p class="dim">Keys: ←/→ browse · space tick · W white-balance picker · Z fit/1:1 · + − zoom · I info · [ ] rotate. Pinch or ctrl+scroll zooms at the pointer; scroll or drag moves; double-click switches Fit / 1:1. Past 50 % the loupe shows full resolution.</p>
+      <p class="dim">Keys: ←/→ browse · space tick · W white-balance picker · ⌘/Ctrl ⇧ C / V copy / paste white balance · Z fit/1:1 · + − zoom · I info · [ ] rotate. Pinch or ctrl+scroll zooms at the pointer; scroll or drag moves; double-click switches Fit / 1:1. Past 50 % the loupe shows full resolution.</p>
     </div>
   </div>
   <div class="toolbar"><span class="zoomctl" id="zoomctl" title="Z = Fit / 1:1 · + / − zoom · pinch or ctrl+scroll zooms at the pointer · scroll or drag moves when zoomed · double-click = Fit / 1:1">
@@ -110,18 +113,21 @@
     <div class="pbody"><canvas id="histo" title="Histogram of the preview: red, green, blue; grey where they overlap. Clipping = share of pixels at 0 or 255"></canvas><div class="hinfo"><span id="hl"></span><span id="hr"></span></div></div></details>
   <details class="panel" open><summary title="Changes only what you see here">Preview only</summary><div class="pbody">
     <div class="note">How the photo is shown here. Not written to the DNG.</div>
-    <div class="slider"><span>Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Like Camera Raw's Exposure slider: brightens the preview only, the DNG is not changed. Double-click = 0"><output id="evout">0.0</output></div>
+    <div class="slider"><span title="Double-click to reset">Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Like Camera Raw's Exposure slider: brightens the preview only, the DNG is not changed. Double-click = 0"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" title="Type a value (Enter), or ↑ ↓ for ±0.1"></div>
     <label style="margin-top:0" title="Show the photo at the brightness Camera Raw opens the DNG with. Untick to use the Exposure slider (preview only)"><input type="checkbox" id="auto" checked> As the DNG opens (exposure 0)</label>
     <div class="row"><span class="grow"></span><button class="mini" id="evreset" title="Preview exposure back to 0">Reset</button></div>
   </div></details>
   <details class="panel" open><summary title="Stored in the DNG as its starting white balance">White balance</summary><div class="pbody">
     <label class="l" title="The white balance stored in the DNG as its As Shot value, and its colour temperature">WB <span class="dim" id="wbnote"></span></label>
-    <div class="seg" id="wbseg"><button data-v="asshot" class="on" title="The camera's setting (Auto → Daylight)">As Shot</button><button data-v="daylight" title="F828 Daylight preset">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset">Cloudy</button><button data-v="shade" title="F828 Shade preset">Shade</button><button data-v="tungsten" title="F828 Tungsten preset">Tungsten</button><button data-v="pick" title="From a grey you pick with the WB picker (W); starts the picker when there is none yet">Picked</button></div>
-    <div class="note" title="Presets and the Temp slider still work in your raw app.">Stored in the DNG as its As Shot white balance, a starting point: the pixels are not white-balanced, so you can change it freely in your raw app. Picked: use the WB picker (W) under the photo.</div>
+    <div class="seg" id="wbseg"><button data-v="asshot" class="on" title="The camera's setting (Auto → Daylight)">As Shot</button><button data-v="daylight" title="F828 Daylight preset">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset">Cloudy</button><button data-v="shade" title="F828 Shade preset">Shade</button><button data-v="tungsten" title="F828 Tungsten preset">Tungsten</button><button data-v="pick" title="Your own: from a grey you pick with the WB picker (W) or the Temp / Tint sliders; starts the picker when there is none yet">Custom</button></div>
+    <div class="slider wbs"><span title="Colour temperature of the light, in kelvin. Left = bluer photo, right = warmer. Double-click to reset to As Shot">Temp</span><input type="range" id="temp" class="temp" min="0" max="1000" step="1" value="500" title="Colour temperature (orange ↔ blue). Moving it sets a Custom white balance for this photo"><input type="number" class="num" id="tempnum" step="50" min="2000" max="12000" title="Kelvin: type a value (Enter), or ↑ ↓ for ±50"></div>
+    <div class="slider wbs"><span title="Green ↔ magenta. Left = greener photo, right = more magenta. Double-click to reset to As Shot">Tint</span><input type="range" id="tint" class="tint" min="-150" max="150" step="1" value="0" title="Tint (magenta ↔ green). Moving it sets a Custom white balance for this photo"><input type="number" class="num" id="tintnum" step="1" min="-150" max="150" title="Type a value (Enter), or ↑ ↓ for ±1"></div>
+    <div class="row"><span class="grow"></span><button class="mini" id="wbcopy" title="Copy this photo's white balance (⌘/Ctrl + Shift + C)">Copy</button><button class="mini" id="wbpaste" title="Paste the copied white balance onto the ticked photos, or this one if none is ticked (⌘/Ctrl + Shift + V)">Paste</button><button class="mini" id="wbreset" title="Back to As Shot">Reset</button></div>
+    <div class="note" title="Presets and the Temp slider still work in your raw app.">Stored in the DNG as its As Shot white balance, a starting point: the pixels are not white-balanced, so you can change it freely in your raw app. Custom: the WB picker (W) under the photo, or Temp / Tint.</div>
   </div></details>
   <details class="panel" open><summary title="Noise reduction written into the DNG">Detail</summary><div class="pbody">
     <label title="RawNIND neural denoiser (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included. The first use downloads the 30 MB model."><input type="checkbox" id="dn"> Neural denoise</label>
-    <div class="slider"><span>Amount</span><input type="range" id="dnamt" min="5" max="100" step="5" value="50" title="Blend of the denoised and original image, like Lightroom's Denoise amount"><output id="dnout">50</output></div>
+    <div class="slider"><span title="Double-click to reset">Amount</span><input type="range" id="dnamt" min="5" max="100" step="5" value="50" title="Blend of the denoised and original image, like Lightroom's Denoise amount"><input type="number" class="num" id="dnout" step="5" min="5" max="100" value="50" title="Type a value (Enter), or ↑ ↓ for ±5"></div>
     <div class="note" id="dnnote" title="Uses the graphics card (WebGPU) when the browser has it, else the processor, which is several times slower.">Denoised pixels go into the DNG. Or leave it off and use Lightroom / Photoshop's AI <i>Denoise</i> (Enhance) on Bayer DNGs.</div>
     <div class="row"><span class="grow"></span><button class="mini" id="dnreset" title="Denoise off, amount 50">Reset</button></div></div></details>
   <details class="panel" open><summary title="The profile embedded in the DNG">Profile</summary><div class="pbody">
@@ -145,6 +151,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=32"></script>
+<script type="module" src="app.js?v=35"></script>
 </body>
 </html>
