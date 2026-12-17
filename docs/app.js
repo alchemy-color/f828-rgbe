@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=22';
-import * as K from './convert.js?v=22';
-import * as DN from './denoise.js?v=22';
+import {decode, readMeta, thumbBlob} from './srf.js?v=23';
+import * as K from './convert.js?v=23';
+import * as DN from './denoise.js?v=23';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -300,7 +300,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=22')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=23')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -360,7 +360,20 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=22')).json();
-  (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i))); $('#look').addEventListener('change', () => { namePreview(); refresh(); });
+  C = await (await fetch('calib.json?v=23')).json();
+  (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
+  $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
+  let lastLook = $('#look').value;
+  $('#look').addEventListener('change', () => {
+    if ($('#look').value === 'load') { $('#look').value = lastLook; $('#dcpfile').value = ''; $('#dcpfile').click(); return; }
+    lastLook = $('#look').value; namePreview(); refresh(); });
+  $('#dcpfile').addEventListener('change', async () => {   // the user's own Camera Raw profile: read here, kept in memory only
+    const f = $('#dcpfile').files[0]; if (!f) return;
+    try {
+      const lk = K.parseDCP(await f.arrayBuffer()), i = C.looks.push(lk) - 1, o = new Option(lk.label, i);
+      $('#look').add(o, $('#look').querySelector('option[value="load"]')); $('#look').value = lastLook = String(i);
+      log(`Profile "${lk.label}" loaded from ${f.name} (kept in this page only).`, 'ok'); namePreview(); refresh();
+    } catch (e) { log(`${f.name}: ${e.message}`, 'bad'); }
+  });
   renderStrip();
 })();

@@ -16,14 +16,8 @@ with colour fitted to this camera, and documents how the fourth channel can and 
 raws are never uploaded, and nothing about you or your photos is captured, stored or logged. No accounts, cookies,
 analytics or trackers.
 
-ColorChecker SG under a D50 LED: the camera's own JPEG, and the DNG with each embedded profile, as Camera Raw opens it
-(rendered with the converter's preview, within about 1 ΔE00 of Camera Raw).
-
-| Camera JPEG (Real) | DNG · Real SOOC | DNG · Calibrated |
-|---|---|---|
-| ![](docs/img/DSC00328_camera.jpg) | ![](docs/img/DSC00328_dng_real.jpg) | ![](docs/img/DSC00328_dng_calibrated.jpg) |
-
-The sample raw DSC01867 (sunlit white walls) with each profile:
+The sample raw DSC01867 (sunlit white walls) with each embedded profile, as Camera Raw opens the DNG (rendered with
+the converter's preview, within about 1 ΔE00 of Camera Raw):
 
 | Real SOOC | Standard SOOC | Calibrated | Calibrated linear |
 |---|---|---|---|
@@ -42,7 +36,8 @@ The sample raw DSC01867 (sunlit white walls) with each profile:
 - **Lens corrections.** Distortion and lateral chromatic aberration for every focal length, written as a DNG opcode
   (applied by Camera Raw, Lightroom and Apple Photos).
 - **Neural denoise (optional).** darktable's RawNIND model cleans the image before it is written, so the DNG
-  is clean in every app.
+  is clean in every app. Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
+  AI **Denoise** (Enhance) on them (not on Linear 3ch DNGs, which are already demosaiced).
 - **A Lightroom-style app.** Folders, filmstrip, loupe with zoom, info overlay and white-balance picker, histogram,
   rotation, batch conversion, file names that record every option, and a Tech view of the sensor's spectral curves.
 - **Camera Raw profiles** for the converted DNGs, to install as well as embed.
@@ -51,7 +46,10 @@ The sample raw DSC01867 (sunlit white walls) with each profile:
 **Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. Same colour,
 white balance, lens corrections and DNGs as the desktop app (verified identical tags, pixel values within 1/65535);
 neural denoise runs in the page too (WebGPU; about 4 s a photo on a recent Mac, same result as the desktop app).
-The desktop app adds a 3-channel copy of Adobe Standard, made from your own Camera Raw install. Other colour mixes
+**Adobe Standard** can't be shipped with the page (it is Adobe's): load your own copy from Camera Raw's
+`CameraProfiles/Adobe Standard` folder and the page embeds it; the file is read in the page and never uploaded. The
+desktop app finds it by itself. The Exposure slider only changes the preview; white balance is stored as the DNG's
+As Shot (starting) white, and the pixels are not white-balanced. Other colour mixes
 (R,G,B only, per-light optima, emerald denoise) remain available from the command line (`--proj`).
 
 **Desktop app** (Python):
@@ -89,7 +87,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `scripts/emerald_dn.py` | experimental emerald-denoise projection |
 | `scripts/trace_lelong.py` | traces the only published F828 sensitivity curves (Lelong et al. 2008) |
 | `scripts/make_profiles.py` | Camera Raw profiles for the converted DNGs → `profiles/` |
-| `samples/` | DSC01867 (sunlit white walls, camera JPEG alongside) and three chart shots |
+| `samples/` | DSC01867 (sunlit white walls, camera JPEG alongside), two ColorChecker Passport shots, and `chart_raw_patches.json`: the raw patch values of a ColorChecker SG shot (the photo itself is not published) |
 | `reference/` | i1Pro 3 spectral measurements of the X-Rite ColorChecker Passport and ColorChecker SG used in the shots |
 | `results/` | sensitivities, chart scores, lens data, figures |
 | `docs/` | [TECHNICAL.md](docs/TECHNICAL.md) (method and results), [SOURCES.md](docs/SOURCES.md) |

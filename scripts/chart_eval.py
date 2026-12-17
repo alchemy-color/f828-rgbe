@@ -109,11 +109,32 @@ def fit(C, X, prior, lam=0.02, white=None, wts=None):
 def de(Xa, Xb): return colour.delta_E(colour.XYZ_to_Lab(Xa, D50xy), colour.XYZ_to_Lab(Xb, D50xy), method='CIE 2000')
 
 
-def evaluate(shot, cfg):
-    img = np.load(cache) if os.path.exists(cache := f'/tmp/f828_{shot}.npy') else F.load4(os.path.join(ROOT, cfg.get('src', f'samples/{shot}.SRF')), half=True)[0]
+RAW_PATCHES = os.path.join(ROOT, 'samples', 'chart_raw_patches.json')   # patch values of shots whose raw is not published
+
+
+def raw_patches(shot, cfg):
+    """(image or None, patch RGBE, names, page, points): from the raw when it is here, else from RAW_PATCHES."""
+    src = os.path.join(ROOT, cfg.get('src', f'samples/{shot}.SRF'))
+    if not os.path.exists(src) and os.path.exists(RAW_PATCHES):
+        d = json.load(open(RAW_PATCHES))[shot]
+        return None, np.array(d['C']), d['names'], np.array(d['page']), [tuple(p) for p in d['pts']]
+    img = np.load(cache) if os.path.exists(cache := f'/tmp/f828_{shot}.npy') else F.load4(src, half=True)[0]
     np.save(cache, img)
+    return (img, *extract(img, cfg['grids']))
+
+
+def dump_patches(shots, cfgs, out=RAW_PATCHES):
+    """Write the raw patch values of these shots (for publishing the numbers without the photos)."""
+    d = {}
+    for s in shots:
+        _, C, names, page, pts = raw_patches(s, cfgs[s])
+        d[s] = {'C': np.round(C, 6).tolist(), 'names': list(names), 'page': [str(p) for p in page], 'pts': [[round(float(a), 2) for a in p[:2]] for p in pts]}
+    json.dump(d, open(out, 'w'))
+
+
+def evaluate(shot, cfg):
+    img, C, names, page, pts = raw_patches(shot, cfg)
     ref = cgats_lab(REF[cfg['chart']])
-    C, names, page, pts = extract(img, cfg['grids'])
     Xr = colour.Lab_to_XYZ(np.array([ref[n] for n in names]), D50xy)
     light = LIGHT or (os.path.join(ROOT, cfg['light']) if cfg.get('light') else None)
     if light:                                                                  # chart spectra x measured light, adapted to D50
@@ -167,6 +188,7 @@ def evaluate(shot, cfg):
         res[name] = {'mean': round(float(d.mean()), 2), 'median': round(float(np.median(d)), 2), 'p90': round(float(np.percentile(d, 90)), 2),
                      'max': round(float(d.max()), 2), 'worst': Nu[int(d.argmax())]}
     M34 = fit(Cu, Xu, F.FM, white=np.ones(4)); res['fitted_FM_3x4'] = M34.round(4).tolist()
+    if img is None: return res                                                # published as patch values only
     # overlay to check placement
     s = img.shape[1] / 1000; x = np.einsum('ij,hwj->hwi', F.FM, img / n4); x = np.clip(x * 0.5 / np.percentile(x[..., 1], 99), 0, 1) ** (1 / 2.2)
     im = Image.fromarray((x * 255).astype(np.uint8)).resize((1000, round(img.shape[0] / s))); d = ImageDraw.Draw(im)

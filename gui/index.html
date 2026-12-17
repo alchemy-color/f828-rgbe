@@ -194,6 +194,8 @@
     <li><b>Neural denoise</b> (Detail, off by default): a neural network trained on real raw noise (RawNIND, the model darktable uses)
     cleans the image before it is written, at the chosen amount. The DNG then holds denoised pixels, so it opens clean in every app,
     Resolve included; the alternative is Lightroom's own Denoise on a normal DNG. Adds <code>nr50</code> etc. to the file name.</li>
+    <li><b>Adobe AI Denoise</b>: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop (Camera Raw) can run their AI
+    <i>Denoise</i> (Enhance) on them. Linear 3ch DNGs are already demosaiced and are not eligible.</li>
     <li><b>EV</b>: extra exposure written into the DNG (no clipping).</li>
   </ul>
 

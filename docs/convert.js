@@ -95,6 +95,24 @@ export function project3(C, L, proj) {
   for (let i = 0; i < N; i++) { const o = i * 4; for (let k = 0; k < 3; k++) out[i * 3 + k] = PP[k][0] * L.img[o] + PP[k][1] * L.img[o + 1] + PP[k][2] * L.img[o + 2] + PP[k][3] * L.img[o + 3]; }
   return out;
 }
+// ---------- your own DCP (e.g. Camera Raw's Adobe Standard for the F828): read in the page, never uploaded ----------
+export function parseDCP(buf) {
+  const v = new DataView(buf), le = v.getUint8(0) === 0x49, u16 = o => v.getUint16(o, le), u32 = o => v.getUint32(o, le);
+  const SZ = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8, 11: 4, 12: 8}, off = u32(4), n = u16(off), t = {};
+  for (let i = 0; i < n; i++) {
+    const e = off + 2 + 12 * i, tag = u16(e), typ = u16(e + 2), cnt = u32(e + 4), tot = (SZ[typ] || 1) * cnt, d = tot <= 4 ? e + 8 : u32(e + 8);
+    const at = k => typ === 3 ? u16(d + 2 * k) : typ === 4 ? u32(d + 4 * k) : typ === 9 ? v.getInt32(d + 4 * k, le) : typ === 11 ? v.getFloat32(d + 4 * k, le)
+      : typ === 12 ? v.getFloat64(d + 8 * k, le) : typ === 5 ? u32(d + 8 * k) / u32(d + 8 * k + 4) : typ === 10 ? v.getInt32(d + 8 * k, le) / v.getInt32(d + 8 * k + 4, le) : v.getUint8(d + k);
+    t[tag] = typ === 2 ? new TextDecoder('latin1').decode(new Uint8Array(buf, d, cnt)).split('\0')[0] : Array.from({length: cnt}, (_, k) => at(k));
+  }
+  if (!/DSC-F828/.test(t[50708] || '')) throw new Error(`this profile is for "${t[50708] || 'unknown'}", not the Sony DSC-F828`);
+  if (t[50941] && t[50941][0] === 3) throw new Error('this profile does not allow embedding (EmbedPolicy)');
+  const nm = t[50936] || 'Profile', look = {label: nm, name: 'F828 3ch ' + nm, curve: t[50940] || null, ev_offset: t[51109] ? t[51109][0] : 0, user: true};
+  if (t[50938]) look.hsm = {dims: t[50937], t1: t[50938], t2: t[50939] || t[50938]};
+  if (t[50982]) look.lut = {dims: t[50981], t: t[50982], enc: t[51108] ? t[51108][0] : null};
+  return look;
+}
+
 // ---------- profile preview: the DNG as Camera Raw renders it (dng_reference: ProPhoto linear -> HueSatMap -> RGB tone) ----------
 const PP_TO_XYZ = [[0.7976749, 0.1351917, 0.0313534], [0.2880402, 0.7118741, 0.0000857], [0, 0, 0.8252100]];
 const XYZ_D50_TO_PP = inv3(PP_TO_XYZ), PP_TO_SRGB = mm(XYZ_D50_TO_SRGB, PP_TO_XYZ);
@@ -109,8 +127,9 @@ export function profileOf(C, proj, n, prof) {
   const lin = prof.look === 'lin', look = prof.look !== '' && !lin ? C.looks[+prof.look] : null, p0 = C.projections[proj];
   const p = look ? {...p0, slots: p0.look_slots} : p0;
   const be = (C.native_ev ?? p0.native_ev ?? -1.28) - Math.log2(Math.max(...mv(p0.P, n.map((v, i) => v / p0.n_ref[i]))));   // the DNG's BaselineExposure
-  const out = {p, gain: 2 ** (be + (look ? look.ev_offset : 0) + (prof.ev || 0)),
-    curve: lin ? null : curveLUT(look ? look.curve : C.acr_curve), hsm: null};
+  const out = {p, gain: 2 ** (be + (look ? look.ev_offset || 0 : 0) + (prof.ev || 0)),
+    curve: lin ? null : curveLUT(look && look.curve ? look.curve : C.acr_curve), hsm: null, lut: null};
+  if (look && look.lut) out.lut = {HD: look.lut.dims[0], SD: look.lut.dims[1], VD: look.lut.dims[2] || 1, t: Float32Array.from(look.lut.t), srgb: look.lut.enc === 1};
   // highlight roll-off for added exposure (like Camera Raw's Exposure slider): above a knee the brightest channel is
   // compressed towards the curve's white point instead of clipping; none at exposure 0, full from +1 EV
   const e = prof.ev || 0;
@@ -118,17 +137,21 @@ export function profileOf(C, proj, n, prof) {
     out.shoulder = {W, t: W * (1 - 0.45 * Math.min(1, e))}; }
   if (look && look.hsm) {
     const T = cctOf(C, n), s1 = p.slots['17'], s2 = p.slots['21'], w = Math.min(1, Math.max(0, (1 / T - 1 / s2.T) / (1 / s1.T - 1 / s2.T)));
-    out.hsm = {HD: look.hsm.dims[0], SD: look.hsm.dims[1], t: Float32Array.from(look.hsm.t1, (v, i) => w * v + (1 - w) * look.hsm.t2[i])};
+    out.hsm = {HD: look.hsm.dims[0], SD: look.hsm.dims[1], VD: 1, t: Float32Array.from(look.hsm.t1, (v, i) => w * v + (1 - w) * look.hsm.t2[i])};
   }
   return out;
 }
-function hsmApply(o, i, H) {   // in place on o[i..i+2]: Adobe HSV, bilinear in hue x sat
+const srgbE = x => x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+function hsmApply(o, i, H) {   // in place on o[i..i+2]: Adobe HSV, interpolated in hue x sat (x value for 3-D look tables)
   const r = o[i], g = o[i + 1], b = o[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
   if (mx <= 0) return;
   let h = d > 0 ? (mx === r ? (g - b) / d : mx === g ? 2 + (b - r) / d : 4 + (r - g) / d) : 0; if (h < 0) h += 6;
   let s = d / mx; const hs = h * H.HD / 6, h0 = Math.floor(hs) % H.HD, hf = hs - Math.floor(hs), h1 = (h0 + 1) % H.HD;
-  const ss = s * (H.SD - 1), s0 = Math.min(Math.floor(ss), H.SD - 2), sf = ss - s0, t = H.t;
-  const e = k => (1 - hf) * (1 - sf) * t[(h0 * H.SD + s0) * 3 + k] + (1 - hf) * sf * t[(h0 * H.SD + s0 + 1) * 3 + k] + hf * (1 - sf) * t[(h1 * H.SD + s0) * 3 + k] + hf * sf * t[(h1 * H.SD + s0 + 1) * 3 + k];
+  const ss = s * (H.SD - 1), s0 = Math.min(Math.floor(ss), H.SD - 2), sf = ss - s0, t = H.t, HS = H.HD * H.SD;
+  let v0 = 0, vf = 0; if (H.VD > 1) { const vv = Math.min(1, H.srgb ? srgbE(Math.min(1, mx)) : mx) * (H.VD - 1); v0 = Math.min(Math.floor(vv), H.VD - 2); vf = vv - v0; }
+  const at = (hh, sv, vi, k) => t[(vi * HS + hh * H.SD + sv) * 3 + k];   // DNG order: value, hue, saturation
+  const e2 = (vi, k) => (1 - hf) * (1 - sf) * at(h0, s0, vi, k) + (1 - hf) * sf * at(h0, s0 + 1, vi, k) + hf * (1 - sf) * at(h1, s0, vi, k) + hf * sf * at(h1, s0 + 1, vi, k);
+  const e = k => H.VD > 1 ? (1 - vf) * e2(v0, k) + vf * e2(v0 + 1, k) : e2(0, k);
   h = ((h + e(0) * 6 / 360) % 6 + 6) % 6; s = Math.min(1, s * e(1)); const v = mx * e(2);
   const k = Math.floor(h), f = h - k, P = v * (1 - s), Q = v * (1 - s * f), Tt = v * (1 - s * (1 - f));
   const c = [[v, Tt, P], [Q, v, P], [P, v, Tt], [P, Q, v], [Tt, P, v], [v, P, Q]][k % 6]; o[i] = c[0]; o[i + 1] = c[1]; o[i + 2] = c[2];
@@ -150,6 +173,7 @@ export function render(C, L, proj, n, ev = null, rot = 0, cam = null, prof = nul
       if (pf.shoulder) { const {W, t} = pf.shoulder, j = i * 3, m = Math.max(rgb[j], rgb[j + 1], rgb[j + 2]);
         if (m > t) { const f = (t + (W - t) * Math.tanh((m - t) / (W - t))) / m; rgb[j] *= f; rgb[j + 1] *= f; rgb[j + 2] *= f; } }
       if (pf.hsm) hsmApply(rgb, i * 3, pf.hsm);
+      if (pf.lut) hsmApply(rgb, i * 3, pf.lut);
       if (pf.curve) toneApply(rgb, i * 3, pf.curve); else for (let k = 0; k < 3; k++) rgb[i * 3 + k] = Math.min(1, rgb[i * 3 + k]);
       const r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
       for (let k = 0; k < 3; k++) rgb[i * 3 + k] = PP_TO_SRGB[k][0] * r + PP_TO_SRGB[k][1] * g + PP_TO_SRGB[k][2] * b;
@@ -281,7 +305,10 @@ export function convert(C, dec, opt, progress) {
   if (!look) extra.push([50936, 2, lin ? 'F828 Calibrated linear\0' : 'F828 Calibrated\0'], [50941, 4, [0]]);
   if (lin) extra.push([50940, 11, [0, 0, 1, 1]]);   // ProfileToneCurve: identity (scene-linear)
   if (look) {
-    extra.push([50936, 2, look.name + '\0'], [50941, 4, [0]], [50932, 2, 'com.adobe\0'], [50940, 11, look.curve], [51109, 10, srat([look.ev_offset], 1000)]);
+    extra.push([50936, 2, look.name + '\0'], [50941, 4, [0]], [50932, 2, 'com.adobe\0']);
+    if (look.curve) extra.push([50940, 11, look.curve]);            // none (Adobe Standard): Camera Raw uses its own curve
+    if (look.ev_offset) extra.push([51109, 10, srat([look.ev_offset], 1000)]);
+    if (look.lut && look.lut.enc != null) extra.push([51108, 4, [look.lut.enc]]);
     if (look.hsm) extra.push([50937, 4, look.hsm.dims], [50938, 11, look.hsm.t1], [50939, 11, look.hsm.t2]);   // per illuminant (A / D65)
     if (look.lut) extra.push([50981, 4, look.lut.dims], [50982, 11, look.lut.t]);
   }
