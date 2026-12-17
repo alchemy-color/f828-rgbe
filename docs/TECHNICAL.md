@@ -121,25 +121,35 @@ fringes at sharp edges: experimental.
 - Works with Bayer and Linear output; Linear keeps every denoised value.
 
 ## 9. Embedded looks (`scripts/jpeg_look.py`, `data/looks/`)
-The Profile option embeds a look (DCP LookTable + tone curve) in the DNG for Camera Raw and Lightroom; Resolve reads the
-matrices only. With a look, the DNG's matrices are refitted to Adobe's 4-colour ForwardMatrix on every projection, the
-colour the look tables were built for.
-- **Calibrated**: no table, the DNG's own matrices. Both slots get one white-preserving 3×3 correction fitted to the
-  real chart shots (3 Passports + 1 ColorChecker SG under measured daylight and a 4800 K light;
-  `scripts/chart_patches.py` → `results/chart_patches.json`, `wbcal.chart_correction`). Without it, the Adobe projection's
-  matrices are Adobe's bare matrix, which turns every hue by about +5° when Adobe's tables are left out. Leave-one-shot-out
-  ΔE00: 2.5–3.2 → 1.7–2.5 (Adobe projection); 1.7–2.6 → 1.6–2.5 (R,G,B). Dual-illuminant measurements under D50 and
-  Std. A are coming.
+The Profile option embeds a look in the DNG for Camera Raw and Lightroom; Resolve reads the matrices only. With a look,
+the DNG's matrices are refitted to Adobe's 4-colour ForwardMatrix on every projection, the colour the look tables were
+built for. Every look is dual-illuminant: Std. A (slot 1) and D65 (slot 2), blended by the DNG SDK in 1/CCT.
+Calibration shots (2026-12-17): a Passport under a high-CRI 4776 K light and under a 2536 K tungsten bulb (GE, Std. A
+type), each light measured with an i1Pro 3, plus earlier Passports and a ColorChecker SG in daylight (6471 K).
+- **Calibrated**: no table, the DNG's own matrices. Each slot gets a white-preserving 3×3 correction, fitted jointly to
+  all the chart shots through the slot blend (`scripts/chart_patches.py` → `results/chart_patches.json`,
+  `wbcal.chart_correction`): the tungsten shot sets slot 1, the daylight shots slot 2, the 4776 K shot a blend of both.
+  Without it, the Adobe projection's matrices are Adobe's bare matrix, which turns every hue by about +5° (daylight) when
+  Adobe's tables are left out. ΔE00 to the charts (Adobe projection): daylight 2.5–3.2 → 1.6–2.4 (leave-one-shot-out
+  1.7–2.5), tungsten 4.7 → 2.6.
 - **Calibrated linear**: the same matrices with an identity ProfileToneCurve (scene-linear) instead of Camera Raw's default curve.
-- **Real SOOC / Standard SOOC**: the F828's own JPEG in that colour mode. Fitted from raw + JPEG pairs of a Passport
-  under one high-CRI 4800 K light: the JPEG is a plain crop of the raw, matched block by block (12×12 px, flat blocks only).
-  A monotone tone curve on the greys of an 11-frame bracket (1/15–0.6 s), +1.5 EV profile exposure offset, then a smooth
-  36 × 8 hue/saturation table (DNG order: table, then Adobe's hue-preserving RGB tone). Blocks darker than 15 % are left
-  out: there the camera's noise reduction removes chroma the raw still has.
-  Error to the camera JPEG (ΔE00 mean / 95th pct): Real 1.62 / 3.50 (tone curve alone 2.09 / 7.02), 3.06 on saturated
-  colours; Standard 1.36 / 3.57 from one frame at 1/4 s, with its own curve: more contrast than Real (deeper shadows,
-  earlier highlight roll-off). Real is slightly *less* saturated than Adobe's matrix. In the shadows (L* < 50) the looks
-  match the JPEG within ΔE00 1.3.
+- **Real SOOC / Standard SOOC**: the F828's own JPEG in that colour mode. Fitted from raw + JPEG pairs: the JPEG is a plain
+  crop of the raw, matched block by block (12×12 px, flat blocks only). A monotone tone curve on the greys of an
+  11-frame bracket (1/15–0.6 s, 4776 K), +1.5 EV profile exposure offset, then two smooth 36 × 8 hue/saturation tables
+  (HueSatMap 1 / 2) fitted jointly through the DNG's slot blend, each light weighted equally. Blocks darker than 15 % are
+  left out: there the camera's noise reduction removes chroma the raw still has.
+  Error to the camera JPEG (ΔE00 mean / 95th pct):
+
+  | Look | 4776 K | 2536 K tungsten |
+  |---|---|---|
+  | Real (tone curve alone) | 2.09 / 7.02 | 3.17 / 9.39 |
+  | Real | 1.70 / 3.96 | 1.41 / 2.37 |
+  | Standard (tone curve alone) | 1.80 / 6.68 | 3.62 / 11.47 |
+  | Standard | 1.49 / 4.47 | 1.84 / 3.85 |
+
+  Standard has its own curve (one frame per light): more contrast than Real (deeper shadows, earlier highlight
+  roll-off). Real is slightly *less* saturated than Adobe's matrix. The camera's greys follow the same curve under both
+  lights (within 0.08 EV). The tungsten frames were about ⅔ stop under (white at 50 % of clip): blue is the noisy channel.
 
 **Black level.** LibRaw's per-channel black for the F828 is the *mean* of the masked columns right of the image, and a
 few of them catch light in bright frames: its R/G black grows with exposure (G 552 at 1/15 s, 954 at 0.6 s against a

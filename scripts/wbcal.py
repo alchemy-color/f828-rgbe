@@ -130,9 +130,9 @@ def calibration(proj, look=False):
         FM = CE.fit(wb3, X, M, lam=0, white=np.ones(3))
         slots[code] = [FM, n3, Bm, Xw, _cct(L)]
     cal = {'P': P, 'n_ref': n_ref, 'suffix': suffix, 'slots': {c: (None, v[0], None, v[4]) for c, v in slots.items()}}
-    Mc = np.eye(3) if look else chart_correction(cal)
+    Mc = {17: np.eye(3), 21: np.eye(3)} if look else chart_correction(cal)
     for code, (FM, n3, Bm, Xw, T) in slots.items():
-        FM = Mc @ FM; CM = np.diag(n3) @ np.linalg.inv(FM) @ Bm; CM = CM / (CM @ Xw).max()
+        FM = Mc[code] @ FM; CM = np.diag(n3) @ np.linalg.inv(FM) @ Bm; CM = CM / (CM @ Xw).max()
         slots[code] = (CM, FM, n3 / n3.max(), T)
     cal['slots'] = slots; _cache[ck] = cal
     return cal
@@ -141,29 +141,44 @@ def calibration(proj, look=False):
 CHART_PATCHES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'results', 'chart_patches.json')
 
 
+def slot_weight(cal, cct):
+    """Weight of slot 17 (Std. A) for a light of this CCT: DNG SDK interpolation in 1/CCT, clipped."""
+    T17, T21 = cal['slots'][17][3], cal['slots'][21][3]
+    return float(np.clip((1 / cct - 1 / T21) / (1 / T17 - 1 / T21), 0, 1))
+
+
 def chart_correction(cal, shots=None, lam=0.02, wY=0.05):
-    """White-preserving 3x3 (XYZ D50) fitted to the real chart shots (results/chart_patches.json, from
-    scripts/chart_patches.py), applied to both slots' ForwardMatrix of the Calibrated profile. The matrices above come
-    from the estimated sensitivities (~9 % rms error) or, for the Adobe projection, Adobe's bare matrix, which twists
-    hues by ~6 deg without Adobe's tables. Ridge towards identity (lam) keeps it smooth; patches weighted per shot and
-    by 1/(Y + wY), so dark colours count about as much as light ones. Leave-one-shot-out dE00 (Adobe projection):
-    2.5-3.2 -> 1.7-2.5."""
+    """{17: M_A, 21: M_D65}: white-preserving 3x3s (XYZ D50) fitted jointly to the real chart shots
+    (results/chart_patches.json, from scripts/chart_patches.py) through the DNG's slot interpolation, applied to each
+    slot's ForwardMatrix of the Calibrated profile: the Std. A shot sets slot 17, the daylight shots slot 21, the 4800 K
+    shot a blend. The matrices above come from the estimated sensitivities (~9 % rms error) or, for the Adobe projection,
+    Adobe's bare matrix, which twists hues by ~6 deg without Adobe's tables. Ridge towards identity (lam) keeps it smooth;
+    patches weighted per shot and by 1/(Y + wY), so dark colours count about as much as light ones."""
     import chart_eval as CE
-    if not os.path.exists(CHART_PATCHES): return np.eye(3)
-    D = json.load(open(CHART_PATCHES)); A, B, W = [], [], []
+    I = {17: np.eye(3), 21: np.eye(3)}
+    if not os.path.exists(CHART_PATCHES): return I
+    D = json.load(open(CHART_PATCHES)); rows, B, W = [], [], []
     for s in (shots or D):
-        d = D[s]; X = np.array(d['XYZ']); A.append(chart_predict(cal, d)); B.append(X)
-        W.append(np.ones(len(X)) / len(X) / (X[:, 1] + wY))
-    A, B, W = np.vstack(A), np.vstack(B), np.concatenate(W)
-    return CE.fit(A, B, np.eye(3), lam=lam, white=CE.D50, wts=W / W.mean())
+        d = D[s]; X = np.array(d['XYZ']); w = slot_weight(cal, d['cct'])
+        U17, U21 = chart_predict(cal, d, parts=True)
+        rows.append(np.c_[w * U17, (1 - w) * U21]); B.append(X); W.append(np.ones(len(X)) / len(X) / (X[:, 1] + wY))
+    A, B, W = np.vstack(rows), np.vstack(B), np.concatenate(W); W = W / W.mean()
+    AtA = (A * W[:, None]).T @ A + lam * np.eye(6)
+    Cn = np.zeros((2, 6)); Cn[0, :3] = CE.D50; Cn[1, 3:] = CE.D50                 # each M keeps D50 white
+    K = np.block([[AtA, Cn.T], [Cn, np.zeros((2, 2))]]); M17, M21 = np.zeros((3, 3)), np.zeros((3, 3))
+    for r in range(3):
+        prior = np.r_[np.eye(3)[r], np.eye(3)[r]]
+        sol = np.linalg.solve(K, np.r_[(A * W[:, None]).T @ B[:, r] + lam * prior, CE.D50[r], CE.D50[r]])
+        M17[r], M21[r] = sol[:3], sol[3:6]
+    return {17: M17, 21: M21}
 
 
-def chart_predict(cal, d):
+def chart_predict(cal, d, parts=False):
     """XYZ D50 that a DNG with these slots renders for a shot's patches (slot FMs interpolated by 1/CCT, as the DNG SDK)."""
     P, nr = cal['P'], cal['n_ref']; cam, n4 = np.array(d['cam']), np.array(d['n4'])
     wb3 = ((cam * n4 / nr) @ P.T) / (P @ (n4 / nr))
-    T17, T21 = cal['slots'][17][3], cal['slots'][21][3]
-    w = float(np.clip((1 / d['cct'] - 1 / T21) / (1 / T17 - 1 / T21), 0, 1))
+    if parts: return wb3 @ cal['slots'][17][1].T, wb3 @ cal['slots'][21][1].T
+    w = slot_weight(cal, d['cct'])
     return wb3 @ (w * cal['slots'][17][1] + (1 - w) * cal['slots'][21][1]).T
 
 

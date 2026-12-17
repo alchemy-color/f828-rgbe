@@ -409,8 +409,8 @@
  },
  "DSC00305": {
   "chart": "passport",
-  "src": "calibration/DSC00305.SRF",
-  "light": "calibration/shot_20261217_113922.cgats",
+  "src": "calibration/2026-12-17 Passport 4776K/DSC00305 Real 1-4s.SRF",
+  "light": "calibration/2026-12-17 Passport 4776K/Light 4776K.cgats",
   "neutrals": [
    "D2",
    "D3",
@@ -509,6 +509,125 @@
      [
       679.0,
       277.5
+     ],
+     null,
+     null
+    ],
+    "names": [
+     "NEU1",
+     "NEU2",
+     "NEU3",
+     "NEU4",
+     "NEU5",
+     "NEU6",
+     "NEU7",
+     "NEU8"
+    ]
+   }
+  ]
+ },
+ "DSC00312": {
+  "chart": "passport",
+  "src": "calibration/2026-12-17 Passport StdA 2536K/DSC00312 Real 0.5s.SRF",
+  "light": "calibration/2026-12-17 Passport StdA 2536K/Light StdA 2536K.cgats",
+  "neutrals": [
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "NEU5",
+   "NEU6",
+   "NEU7"
+  ],
+  "grids": [
+   {
+    "page": "cc",
+    "nx": 6,
+    "ny": 4,
+    "corners": [
+     [
+      373.1,
+      447.4
+     ],
+     [
+      623.3,
+      447.4
+     ],
+     [
+      373.1,
+      597.7
+     ],
+     [
+      623.3,
+      597.7
+     ]
+    ],
+    "names": [
+     "A1",
+     "A2",
+     "A3",
+     "A4",
+     "A5",
+     "A6",
+     "B1",
+     "B2",
+     "B3",
+     "B4",
+     "B5",
+     "B6",
+     "C1",
+     "C2",
+     "C3",
+     "C4",
+     "C5",
+     "C6",
+     "D1",
+     "D2",
+     "D3",
+     "D4",
+     "D5",
+     "D6"
+    ]
+   },
+   {
+    "page": "low",
+    "nx": 8,
+    "ny": 1,
+    "corners": [
+     [
+      347.5,
+      160.1
+     ],
+     [
+      650.0,
+      160.1
+     ],
+     null,
+     null
+    ],
+    "names": [
+     "SAT1",
+     "SAT2",
+     "SAT3",
+     "SAT4",
+     "SAT5",
+     "SAT6",
+     "SAT7",
+     "SAT8"
+    ]
+   },
+   {
+    "page": "low",
+    "nx": 8,
+    "ny": 1,
+    "corners": [
+     [
+      348.8,
+      310.4
+     ],
+     [
+      650.0,
+      310.4
      ],
      null,
      null

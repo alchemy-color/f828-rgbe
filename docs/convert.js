@@ -223,8 +223,11 @@ export function convert(C, dec, opt, progress) {
     [50728, 5, srat(asn)], [50730, 10, srat([(C.native_ev ?? p.native_ev ?? -1.28) - Math.log2(Math.max(...mv(P, n.map((v, i) => v / nr[i])))) + (opt.ev || 0)], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
   if (!look) extra.push([50936, 2, lin ? 'F828 Calibrated linear\0' : 'F828 Calibrated\0'], [50941, 4, [0]]);
   if (lin) extra.push([50940, 11, [0, 0, 1, 1]]);   // ProfileToneCurve: identity (scene-linear)
-  if (look) extra.push([50936, 2, look.name + '\0'], [50941, 4, [0]], [50932, 2, 'com.adobe\0'], [50981, 4, look.dims], [50982, 11, look.table],
-    [50940, 11, look.curve], [51109, 10, srat([look.ev_offset], 1000)]);
+  if (look) {
+    extra.push([50936, 2, look.name + '\0'], [50941, 4, [0]], [50932, 2, 'com.adobe\0'], [50940, 11, look.curve], [51109, 10, srat([look.ev_offset], 1000)]);
+    if (look.hsm) extra.push([50937, 4, look.hsm.dims], [50938, 11, look.hsm.t1], [50939, 11, look.hsm.t2]);   // per illuminant (A / D65)
+    if (look.lut) extra.push([50981, 4, look.lut.dims], [50982, 11, look.lut.t]);
+  }
   const info = {f828_rgbe: 2, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: look ? look.label : null,
     half: !!opt.half, ev: opt.ev || 0, denoise: +(opt.denoise || 0).toFixed(2), rotate: opt.rotate || 0, source: opt.name || '', converter: 'web', ...(opt.meta || {})};
   if (opt.lens !== false && dec.focal) { const lc = opcodeList3(C, dec.focal); extra.push([51022, 7, lc.bytes]); info.lens = {focal_mm: lc.f, zoom: +lc.zoom.toFixed(4)}; }

@@ -44,9 +44,11 @@ def looks():
         if not (os.path.isfile(p) and os.path.abspath(p).startswith(os.path.join(ROOT, 'data', 'looks'))): continue
         d = dcp_read.read(p); name = d['ProfileName']
         if not isinstance(name, str): name = bytes(np.asarray(name, 'uint8')).split(b'\0')[0].decode()
-        out.append({'label': label, 'name': name, 'dims': [int(v) for v in d['LookTableDims']],
-                    'table': [round(float(v), 6) for v in d['LookTable']], 'curve': [round(float(v), 6) for v in d['ToneCurve']],
-                    'ev_offset': float(d.get('BaselineExposureOffset', [0])[0])})
+        r6 = lambda k: [round(float(v), 6) for v in d[k]]
+        lk = {'label': label, 'name': name, 'curve': r6('ToneCurve'), 'ev_offset': float(d.get('BaselineExposureOffset', [0])[0])}
+        if 'HueSatMap1' in d: lk['hsm'] = {'dims': [int(v) for v in d['HueSatMapDims']], 't1': r6('HueSatMap1'), 't2': r6('HueSatMap2')}
+        if 'LookTable' in d: lk['lut'] = {'dims': [int(v) for v in d['LookTableDims']], 't': r6('LookTable')}
+        out.append(lk)
     return out
 
 

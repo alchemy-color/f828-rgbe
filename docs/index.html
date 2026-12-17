@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -86,7 +86,7 @@
         roughly 5–30 s on WebGPU, minutes without it. <b>Amount</b> blends denoised and original.</li>
       </ul>
       <h2>Coming</h2>
-      <p>Coming: the calibration will be updated with dedicated measurements under more lights: D50 (Yuji LED), Standard Illuminant A (tungsten) and common household LEDs. Today the colour is fitted from two daylight chart shots, and the other lights are simulated with
+      <p>The Calibrated profile and the Real / Standard looks are now corrected on measured chart shots under daylight, a 4800 K light and tungsten (Std. A type). Coming: D50 (Yuji LED) and common household LEDs. The sensor curves are fitted from two daylight chart shots, and the other lights are simulated with
       CIE illuminants.</p>
       <h2>Not in the browser version</h2>
       <ul><li>Embedding calibrated profiles: use the desktop app
@@ -142,6 +142,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=15"></script>
+<script type="module" src="app.js?v=16"></script>
 </body>
 </html>

@@ -1,29 +1,45 @@
 {
  "mode": "Standard",
- "pairs": [
-  [
-   "DSC00310.SRF",
-   "DSC00310_Standard.JPG"
+ "frames": {
+  "D": [
+   "DSC00310"
+  ],
+  "A": [
+   "DSC00311"
   ]
- ],
- "samples": 3354,
+ },
  "ev_offset": 1.5,
- "neutral_RGBE": [
-  0.4940600097179413,
-  1.0,
-  0.5422499775886536,
-  0.7585700154304504
- ],
- "dE00_tone_only": [
-  1.8,
-  6.68
- ],
- "dE00_profile": [
-  1.36,
-  3.57
- ],
- "dE00_profile_saturated": 2.94,
- "neutral_curve_err_EV": 0.039,
+ "tables": "HueSatMap1 = Std. A, HueSatMap2 = D65 (blended by the DNG SDK)",
+ "D": {
+  "cct": 4776,
+  "weight_A": 0.283,
+  "samples": 3354,
+  "dE00_tone_only": [
+   1.8,
+   6.68
+  ],
+  "dE00_profile": [
+   1.49,
+   4.47
+  ],
+  "dE00_profile_saturated": 3.73,
+  "neutral_curve_err_EV": 0.039
+ },
+ "A": {
+  "cct": 2536,
+  "weight_A": 1.0,
+  "samples": 3600,
+  "dE00_tone_only": [
+   3.62,
+   11.47
+  ],
+  "dE00_profile": [
+   1.84,
+   3.85
+  ],
+  "dE00_profile_saturated": 3.68,
+  "neutral_curve_err_EV": 0.076
+ },
  "curve": [
   [
    0.0,

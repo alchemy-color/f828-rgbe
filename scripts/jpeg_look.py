@@ -134,77 +134,103 @@ def fit_curve(X, Y, ev):
     return xs, ys, cur, inv
 
 
-def fit_lut(xin, ytar, HD=36, SD=8, lam=3.0, wt=None):
-    """Hue shift (deg), sat scale, value scale per entry: weighted least squares + Laplacian smoothness."""
+def fit_lut(xin, ytar, HD=36, SD=8, lam=3.0, wt=None, split=None):
+    """Hue shift (deg), sat scale, value scale per entry: weighted least squares + Laplacian smoothness.
+    split: per-sample weight of table 1 -> (T1, T2) fitted jointly, the sample seeing split*T1 + (1-split)*T2, as the DNG
+    SDK blends HueSatMap1 / 2 between the two calibration illuminants."""
     from scipy.sparse import lil_matrix, vstack, csr_matrix
     from scipy.sparse.linalg import lsqr
     h0, s0, v0 = rgb_to_hsv(xin); h1, s1, v1 = rgb_to_hsv(ytar)
     idx, w = lut_weights(h0, s0, HD, SD); N, E = len(h0), HD * SD
     sw = np.ones(N) if wt is None else np.asarray(wt, float) / np.mean(wt)       # per-sample weights
+    K = 1 if split is None else 2
     def A_of(scale):
-        from scipy.sparse import coo_matrix
-        return coo_matrix(((w * (scale * sw)[:, None]).ravel(), (np.repeat(np.arange(N), 4), idx.ravel())), shape=(N, E)).tocsr()
+        from scipy.sparse import coo_matrix, hstack
+        a = lambda f: coo_matrix(((w * (scale * sw * f)[:, None]).ravel(), (np.repeat(np.arange(N), 4), idx.ravel())), shape=(N, E)).tocsr()
+        return a(np.ones(N)) if K == 1 else hstack([a(np.asarray(split, float)), a(1 - np.asarray(split, float))]).tocsr()
     L = lil_matrix((2 * E, E))                                                  # hue and sat neighbours
     for hi in range(HD):
         for si in range(SD):
             e = hi * SD + si; L[e, e] = 1; L[e, ((hi + 1) % HD) * SD + si] = -1
             if si < SD - 1: L[E + e, e] = 1; L[E + e, e + 1] = -1
-    L = L.tocsr() * lam * np.sqrt(N / E)
-    R0 = csr_matrix(np.eye(E)) * 0.05 * np.sqrt(N / E)                         # weak pull to identity
+    from scipy.sparse import block_diag
+    L = block_diag([L.tocsr()] * K).tocsr() * lam * np.sqrt(N / E)
+    R0 = csr_matrix(np.eye(K * E)) * 0.05 * np.sqrt(N / E)                     # weak pull to identity
     dh = np.mod(h1 - h0 + 3, 6) - 3                                             # wrapped, in hue units
     out = []
     for A, b, ident in ((A_of(s0), dh * 360 / 6 * s0 * sw, 0.0),               # hue: weighted by chroma
                         (A_of(s0), s1 * sw, 1.0), (A_of(v0), v1 * sw, 1.0)):
-        M = vstack([A, L, R0]).toarray(); rhs = np.r_[b, np.zeros(2 * E), np.full(E, ident) * 0.05 * np.sqrt(N / E)]
+        M = vstack([A, L, R0]).toarray(); rhs = np.r_[b, np.zeros(2 * K * E), np.full(K * E, ident) * 0.05 * np.sqrt(N / E)]
         out.append(np.linalg.solve(M.T @ M, M.T @ rhs))
-    T = np.stack(out, 1).reshape(HD, SD, 3)
-    T[:, 0] = [0, 1, 1]                                                          # neutrals untouched
-    return T
+    Ts = np.stack(out, 1).reshape(K, HD, SD, 3)
+    Ts[:, :, 0] = [0, 1, 1]                                                      # neutrals untouched
+    return Ts[0] if K == 1 else (Ts[0], Ts[1])
 
 
 # ---------------------------------------------------------------- build
 CAL = os.path.join(ROOT, 'calibration')
-MODES = {   # mode -> (raw+JPEG pairs, tone curve source). The F828 does not record its colour mode: listed by hand.
-    'Real': ([(f'DSC00{i}.SRF', f'DSC00{i}.JPG') for i in range(299, 310)], None),      # 1/15-0.6 s bracket, 2026-12-17
-    'Standard': ([('DSC00310.SRF', 'DSC00310_Standard.JPG')], None),                     # one frame at 1/4 s, own contrast curve
+# Sessions: one light each, Passport + spectro reading of the light. WB patch = Passport neutral 8 (2nd-brightest white),
+# half-size raw px, in the frame named. cct: of the measured light (calibration/<session>/Light *.cgats).
+SESSIONS = {
+    'D': dict(dir='2026-12-17 Passport 4776K', cct=4776, wb=('DSC00304', (1035, 455))),
+    'A': dict(dir='2026-12-17 Passport StdA 2536K', cct=2536, wb=('DSC00312', (997, 510))),
 }
-WB_PATCH = (1035, 455)          # Passport neutral 8 (2nd-brightest white) in the 1/5 s frame, half-size raw px
+# mode -> {session: frames}. The F828 does not record its colour mode: the JPEGs are named by hand (<stem> <mode> <shutter>).
+MODES = {
+    'Real': {'D': [f'DSC00{i}' for i in range(299, 310)], 'A': ['DSC00312']},      # tone curve from the D bracket (1/15-0.6 s)
+    'Standard': {'D': ['DSC00310'], 'A': ['DSC00311']},                         # one frame per light, own contrast curve
+}
 EV, VMIN, LAM = 1.5, 0.15, 1.0  # profile exposure offset; darker samples (noise, JPEG NR) left out; table smoothness
+T_A, T_D65 = 2856, 6504          # calibration illuminants of the profile (17, 21)
 
 
-def neutral_from(srf):
-    img, _ = F.load4(srf, half=True); x, y = WB_PATCH
+def cal_file(stem, ext):
+    import glob
+    f = glob.glob(os.path.join(CAL, '*', f'{stem}*.{ext}')); assert len(f) == 1, (stem, ext, f); return f[0]
+
+
+def split_A(cct):
+    """Weight of HueSatMap1 (Std. A) at this light: DNG SDK interpolation in 1/CCT."""
+    return float(np.clip((1 / cct - 1 / T_D65) / (1 / T_A - 1 / T_D65), 0, 1))
+
+
+def neutral_from(stem, xy):
+    img, _ = F.load4(cal_file(stem, 'SRF'), half=True); x, y = xy
     n = np.median(img[y - 10:y + 10, x - 10:x + 10].reshape(-1, 4), 0); return n / n.max()
 
 
 def build(mode, cache={}):
-    pairs, curve_src = MODES[mode]
-    n = neutral_from(os.path.join(CAL, 'DSC00304.SRF'))
-    X, Y, NX, NY = [], [], [], []
-    for srf, jpg in pairs:
-        r, j, info = samples(os.path.join(CAL, srf), os.path.join(CAL, jpg)); print(mode, srf, info)
-        x, y = to_pp(r, n), jpeg_pp(j)
-        neu = ((x.max(1) - x.min(1)) < 0.08 * x.max(1) + 0.0015) & ((y.max(1) - y.min(1)) < 0.08 * y.max(1) + 0.004)
-        NX.append(x[neu].mean(1)); NY.append(y[neu].mean(1)); X.append(x * 2 ** EV); Y.append(y)
-    NX, NY, X, Y = map(np.concatenate, (NX, NY, X, Y))
-    if curve_src: xs, ys = cache[curve_src]['xs'], cache[curve_src]['ys']
-    else: xs, ys, _, _ = fit_curve(NX, NY, EV)
+    import colour
+    X, Y, S, G, NX, NY, NS = [], [], [], [], [], [], []
+    for ses, frames in MODES[mode].items():
+        c = SESSIONS[ses]; n = neutral_from(*c['wb'])
+        for stem in frames:
+            r, j, info = samples(cal_file(stem, 'SRF'), cal_file(stem, 'JPG')); print(mode, ses, stem, info)
+            x, y = to_pp(r, n), jpeg_pp(j)
+            neu = ((x.max(1) - x.min(1)) < 0.08 * x.max(1) + 0.0015) & ((y.max(1) - y.min(1)) < 0.08 * y.max(1) + 0.004)
+            NX.append(x[neu].mean(1)); NY.append(y[neu].mean(1)); NS += [ses] * int(neu.sum())
+            X.append(x * 2 ** EV); Y.append(y); S += [ses] * len(x)
+    NX, NY, X, Y = map(np.concatenate, (NX, NY, X, Y)); S, NS = np.array(S), np.array(NS)
+    xs, ys, _, _ = fit_curve(NX[NS == 'D'], NY[NS == 'D'], EV)                 # tone from the daylight frames
     cur = lambda v: np.interp(np.clip(v, 0, 1), xs, ys); inv = lambda v: np.interp(np.clip(v, 0, 1), ys, xs)
     m = (X.max(1) > VMIN) & (X.min(1) > 0.002) & (X.max(1) < 0.97) & (Y.max(1) < 0.97) & (Y.min(1) > 0.002)
-    T = fit_lut(X[m], rgb_tone_inv(Y[m], inv), lam=LAM)
-    import colour
+    split = np.array([split_A(SESSIONS[s]['cct']) for s in S])
+    wt = np.array([1 / (S[m] == s).sum() for s in S[m]])                        # each light counts the same
+    TA, TD = fit_lut(X[m], rgb_tone_inv(Y[m], inv), lam=LAM, wt=wt, split=split[m])
     lab = lambda pp: colour.XYZ_to_Lab(np.clip(pp, 0, None) @ np.linalg.inv(XYZ_TO_PP).T, colour.CCS_ILLUMINANTS['CIE 1931 2 Degree Standard Observer']['D50'])
-    L0 = lab(Y[m]); sat = np.hypot(L0[:, 1], L0[:, 2]) > 20
-    e0 = colour.delta_E(L0, lab(rgb_tone(X[m], cur)), method='CIE 2000')
-    e1 = colour.delta_E(L0, lab(rgb_tone(np.clip(apply_lut(X[m], T, 36, 8), 0, 1), cur)), method='CIE 2000')
-    rep = {'mode': mode, 'pairs': pairs, 'samples': int(m.sum()), 'ev_offset': EV, 'neutral_RGBE': n.round(5).tolist(),
-           'dE00_tone_only': [round(float(e0.mean()), 2), round(float(np.percentile(e0, 95)), 2)],
-           'dE00_profile': [round(float(e1.mean()), 2), round(float(np.percentile(e1, 95)), 2)],
-           'dE00_profile_saturated': round(float(e1[sat].mean()), 2)}
-    # neutral check vs the curve (Standard: does Real's curve fit its greys?)
-    k = (NX * 2 ** EV > 0.01) & (NX * 2 ** EV < 0.95)
-    rep['neutral_curve_err_EV'] = round(float(np.median(np.log2(np.clip(cur(NX[k] * 2 ** EV), 1e-6, None) / NY[k]))), 3)
-    cache[mode] = dict(xs=xs, ys=ys, T=T, rep=rep); return cache[mode]
+    rep = {'mode': mode, 'frames': MODES[mode], 'ev_offset': EV, 'tables': 'HueSatMap1 = Std. A, HueSatMap2 = D65 (blended by the DNG SDK)'}
+    for ses in SESSIONS:
+        k = m & (S == ses); w = split_A(SESSIONS[ses]['cct']); T = w * TA + (1 - w) * TD
+        L0 = lab(Y[k]); sat = np.hypot(L0[:, 1], L0[:, 2]) > 20
+        e0 = colour.delta_E(L0, lab(rgb_tone(X[k], cur)), method='CIE 2000')
+        e1 = colour.delta_E(L0, lab(rgb_tone(np.clip(apply_lut(X[k], T, 36, 8), 0, 1), cur)), method='CIE 2000')
+        q = (NS == ses) & (NX * 2 ** EV > 0.01) & (NX * 2 ** EV < 0.95)
+        rep[ses] = {'cct': SESSIONS[ses]['cct'], 'weight_A': round(w, 3), 'samples': int(k.sum()),
+                    'dE00_tone_only': [round(float(e0.mean()), 2), round(float(np.percentile(e0, 95)), 2)],
+                    'dE00_profile': [round(float(e1.mean()), 2), round(float(np.percentile(e1, 95)), 2)],
+                    'dE00_profile_saturated': round(float(e1[sat].mean()), 2),
+                    'neutral_curve_err_EV': round(float(np.median(np.log2(np.clip(cur(NX[q] * 2 ** EV), 1e-6, None) / NY[q]))), 3)}
+    cache[mode] = dict(xs=xs, ys=ys, TA=TA, TD=TD, rep=rep); return cache[mode]
 
 
 def write(mode, r, out_dir):
@@ -215,7 +241,8 @@ def write(mode, r, out_dir):
     tags = [(50708, 2, b'Sony DSC-F828\0'), (50721, 10, F.srat(F.CM_A)), (50722, 10, F.srat(F.CM_D65)),
             (50778, 3, [17]), (50779, 3, [21]), (50964, 10, F.srat(F.FM)), (50965, 10, F.srat(F.FM)),
             (50936, 2, (name + '\0').encode()), (50941, 4, [0]), (50942, 2, b'F828 RGBE project (fitted to the in-camera JPEG)\0'),
-            (50932, 2, b'com.adobe\0'), (50981, 4, [36, 8, 1]), (50982, 11, [float(v) for v in r['T'].ravel()]),
+            (50932, 2, b'com.adobe\0'), (50937, 4, [36, 8, 1]), (50938, 11, [float(v) for v in r['TA'].ravel()]),
+            (50939, 11, [float(v) for v in r['TD'].ravel()]),
             (50940, 11, [float(v) for v in curve]), (51109, 10, F.srat([EV], 1000))]
     os.makedirs(out_dir, exist_ok=True); p = os.path.join(out_dir, f'Sony DSC-F828 - {mode} SOOC.dcp'); write_dcp(p, tags)
     return p
