@@ -113,7 +113,7 @@ fringes at sharp edges: experimental.
 - Works with Bayer and Linear output; Linear keeps every denoised value.
 
 ## 8. Embedded looks (`scripts/jpeg_look.py`, `data/looks/`)
-The Profile option embeds a look for Camera Raw and Lightroom; Resolve reads the matrices only. With a look, the DNG's
+The Profile option embeds a look for Camera Raw and Lightroom; Resolve and darktable read the matrices only. With a look, the DNG's
 matrices are refitted to Adobe's 4-colour ForwardMatrix, the colour the look tables were built for. Every profile is
 dual-illuminant: Std. A (slot 1) and D65 (slot 2), blended by the DNG SDK in 1/CCT.
 

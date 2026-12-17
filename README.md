@@ -24,10 +24,10 @@ the converter's preview, within about 1 ΔE00 of Camera Raw):
 | ![](docs/img/DSC01867_dng_real.jpg) | ![](docs/img/DSC01867_dng_standard.jpg) | ![](docs/img/DSC01867_dng_calibrated.jpg) | ![](docs/img/DSC01867_dng_linear.jpg) |
 
 ## Features
-- **Any raw app.** Bayer (RGGB) DNGs for Resolve and nearly everything else, or linear 3-channel DNGs for
-  Camera Raw, Lightroom and LibRaw.
+- **Any raw app.** Bayer (RGGB) DNGs for Resolve, darktable and nearly everything else, or linear 3-channel DNGs for
+  Camera Raw, Lightroom and LibRaw. Apps other than Camera Raw and Lightroom read the colour matrices, not the looks.
 - **Looks like the SRF.** The four channels are mixed into Camera Raw's own colour space, so the DNG renders like the
-  SRF does in Camera Raw, in every app.
+  SRF does in Camera Raw.
 - **Dual-illuminant profiles, embedded.** Every profile carries a tungsten (Std. A) and a daylight (D65) calibration,
   blended by the photo's colour temperature, so colour holds from tungsten to daylight. *Calibrated* (corrected on
   ColorChecker shots under daylight, a D50 LED and tungsten: ΔE00 1.5–2.7), *Calibrated linear* (scene-linear, for
@@ -85,7 +85,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `scripts/emerald_dn.py` | experimental emerald-denoise projection |
 | `scripts/trace_lelong.py` | traces the only published F828 sensitivity curves (Lelong et al. 2008) |
 | `scripts/make_profiles.py` | Camera Raw profiles for the converted DNGs → `profiles/` |
-| `samples/` | DSC01867 (sunlit white walls, camera JPEG alongside), two ColorChecker Passport shots, and `chart_raw_patches.json`: the raw patch values of a ColorChecker SG shot (the photo itself is not published) |
+| `samples/` | DSC01867 (sunlit white walls, with a Lightroom-edited JPEG), two daylight ColorChecker Passport shots and the light's measurement (`chart_shoot_daylight.csv`), chart positions (`charts.json`), and `chart_raw_patches.json`: the raw patch values of a ColorChecker SG shot (the photo itself is not published) |
 | `reference/` | i1Pro 3 spectral measurements of the X-Rite ColorChecker Passport and ColorChecker SG used in the shots |
 | `results/` | sensitivities, chart scores, figures |
 | `docs/` | [TECHNICAL.md](docs/TECHNICAL.md) (method and results), [SOURCES.md](docs/SOURCES.md) |
@@ -109,5 +109,5 @@ Code, documents, chart measurements and sample raws: [MIT](LICENSE).
 The neural denoise model is darktable's `rawdenoise-nind` (GPL-3.0, B. Brummer, UCLouvain): the browser converter
 loads an unmodified copy of its linear variant from `docs/models/` (see [its notice](docs/models/README.md)); the desktop
 app downloads the original with `get_model.py`. The traced Lelong et al. 2008 curves are derived from a CC BY article (see
-[SOURCES](docs/SOURCES.md)). Sony, DSC-F828, Adobe, Camera Raw, Lightroom and DaVinci Resolve are trademarks of
+[SOURCES](docs/SOURCES.md)). Sony, DSC-F828, Adobe, Camera Raw, Lightroom, Photoshop and DaVinci Resolve are trademarks of
 their owners; this project is not affiliated with them.

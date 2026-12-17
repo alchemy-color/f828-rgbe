@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -81,10 +81,10 @@
         colour table per light; Adobe Standard has one table). <i>Calibrated</i>: the colour matrices only, corrected on real chart shots; <i>Calibrated linear</i>: the same with a straight tone curve (scene-linear).
         <i>Real SOOC</i> / <i>Standard SOOC</i>: fitted to the F828's own JPEG in that colour mode (ΔE00 about 1.5–2 to the
         camera JPEG), brighter like the camera's JPEG. <i>Adobe Standard</i>: Adobe's profile, as on the SRF; load your own copy from Camera Raw (it cannot be shipped
-        here). Resolve ignores the look and reads the matrices.</li>
+        here). Resolve and darktable ignore the look and read the matrices.</li>
         <li><b>Colour</b>: the four channels are mixed into Camera Raw's own colour space, so the DNG renders like the SRF in
         Camera Raw, and in other apps looks as Camera Raw shows the SRF.</li>
-        <li><b>Bayer</b> DNGs open in Resolve and nearly everything; <b>Linear</b> ones in Camera Raw, Lightroom, LibRaw.
+        <li><b>Bayer</b> DNGs open in Resolve, darktable and nearly everything; <b>Linear</b> ones in Camera Raw, Lightroom, LibRaw.
         <b>EV</b>: exposure stored in the DNG.</li>
         <li><b>Rotate</b> (⟲ ⟳ or [ ]): written as the DNG's orientation.</li>
         <li><b>Adobe AI Denoise</b>: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop (Camera Raw) can run their
@@ -130,7 +130,7 @@
     <div class="note" title="Adobe's own profile cannot be shipped with this page. Mac: /Library/Application Support/Adobe/CameraRaw/CameraProfiles/Adobe Standard/Sony DSC-F828 Adobe Standard.dcp. Windows: C:\ProgramData\Adobe\CameraRaw\CameraProfiles\Adobe Standard\. The file is read in this page, never uploaded, and forgotten when you close it.">Adobe Standard: pick <i>load yours</i> and choose <code>Sony DSC-F828 Adobe Standard.dcp</code> from Camera Raw's <i>CameraProfiles/Adobe Standard</i> folder (hover for the full path). It stays in this page.</div>
   </div></details>
   <details class="panel" open><summary title="DNG type, size and name">Export</summary><div class="pbody">
-    <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Re-mosaicked RGGB: Resolve and nearly all apps">Bayer (RGGB)</button><button data-v="linear" title="3 samples per pixel: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
+    <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Re-mosaicked RGGB: Resolve, darktable and nearly all apps">Bayer (RGGB)</button><button data-v="linear" title="3 samples per pixel: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
     <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><input type="file" id="dcpfile" accept=".dcp" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label><button class="mini" id="xevreset" title="EV stored in the DNG back to 0">Reset</button></div>
     <div class="note" id="combonote" style="color:var(--warn)"></div>
     <div class="note">Everything except the preview panel goes into the DNG: white balance, denoise, profile, rotation, type and EV.</div>
@@ -145,6 +145,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=30"></script>
+<script type="module" src="app.js?v=31"></script>
 </body>
 </html>
