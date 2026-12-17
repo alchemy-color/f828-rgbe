@@ -17,7 +17,7 @@ raws are never uploaded, and nothing about you or your photos is captured, store
 analytics or trackers.
 
 The sample raw DSC01867 (sunlit white walls, shot at −1 EV) with each embedded profile, rendered with the converter's
-preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +1.4 EV for the SOOC looks, +2.9 for Calibrated:
+preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for Real, +1.7 for Calibrated:
 
 | Real SOOC | Standard SOOC | Calibrated | Calibrated linear |
 |---|---|---|---|

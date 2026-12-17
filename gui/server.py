@@ -95,6 +95,32 @@ def half(path):
 _dncache = {}
 
 
+def _fit(a, width, rot):
+    """Float image resized to `width` (Lanczos, per channel) and rotated, as the preview JPEG is."""
+    h, w = a.shape[:2]
+    if w > width:
+        H = round(h * width / w)
+        a = np.stack([np.asarray(Image.fromarray(np.ascontiguousarray(a[..., c]), 'F').resize((width, H), Image.LANCZOS)) for c in range(3)], -1)
+    return np.rot90(a, -(rot % 360) // 90) if rot % 360 else a
+
+
+def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0):
+    """The preview before exposure, for the GPU view: linear sRGB, plus the fully denoised version when asked for
+    (the app blends them by the Amount), and the luminance median / 99.5th percentile that Auto exposure uses."""
+    Mr, _ = wbcal.render_matrix(wbcal.calibration(proj), n)
+    xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj)); y = xyz[..., 1]
+    stats = (float(np.percentile(y, 50)), float(np.percentile(y, 99.5)))
+    to = lambda x: _fit(np.einsum('ij,hwj->hwi', XYZ_D50_TO_SRGB, x).astype(np.float32), width, rot)
+    den = None
+    if want_dn:
+        import neural_dn
+        k = (key, tuple(np.round(n, 5)), proj)
+        if k not in _dncache:
+            _dncache.clear(); _dncache[k] = neural_dn.denoise(xyz, np.eye(3), 1.0)
+        den = to(_dncache[k])
+    return to(xyz), den, stats
+
+
 def render(img, n, proj='adobe', ev=None, width=1400, dn=0.0, key=None, rot=0):
     Mr, _ = wbcal.render_matrix(wbcal.calibration(proj), n)          # as Camera Raw renders the DNG at As Shot
     xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj))
@@ -253,6 +279,14 @@ class H(BaseHTTPRequestHandler):
                 jpg, ev = render(img, n, q.get('proj', 'adobe'), float(q['ev']) if q.get('ev') not in (None, '', 'auto') else None,
                                  dn=min(1.0, max(0.0, float(q.get('dn') or 0))), key=q['path'], width=int(q.get('w') or 1400), rot=int(q.get('rot') or 0))
                 return self.send(jpg, 'image/jpeg', extra={'X-EV': f'{ev:.2f}', 'X-Full-W': str((img.shape[0] if int(q.get('rot') or 0) % 180 else img.shape[1]) * 2), 'X-Neutral': ','.join(f'{v:.4f}' for v in n)})
+            if u.path == '/api/linear':                  # GPU preview: float16 RGB (base, then denoised), drawn by the app
+                if not allowed(q.get('path', '')): return self.err('not allowed', 403)
+                img, _ = half(q['path']); n = neutral_for(img, wb_of(q)); rot = int(q.get('rot') or 0)
+                base, den, (med, hi) = linear(img, n, q.get('proj', 'adobe'), int(q.get('w') or 1400), q.get('dn') == '1', q['path'], rot)
+                body = base.astype('<f2').tobytes() + (den.astype('<f2').tobytes() if den is not None else b'')
+                return self.send(body, 'application/octet-stream', extra={'X-W': str(base.shape[1]), 'X-H': str(base.shape[0]), 'X-DN': '1' if den is not None else '0',
+                                 'X-Med': f'{med:.6g}', 'X-Hi': f'{hi:.6g}', 'X-Full-W': str((img.shape[0] if rot % 180 else img.shape[1]) * 2),
+                                 'X-Neutral': ','.join(f'{v:.4f}' for v in n)})
             if u.path == '/api/info':                    # EXIF for the loupe overlay (exiftool, cached)
                 p = q.get('path', '')
                 if not allowed(p): return self.err('not allowed', 403)

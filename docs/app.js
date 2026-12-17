@@ -1,8 +1,8 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=41';
-import * as K from './convert.js?v=41';
-import * as G from './gpu.js?v=41';
-import * as DN from './denoise.js?v=41';
+import {decode, readMeta, thumbBlob} from './srf.js?v=42';
+import * as K from './convert.js?v=42';
+import * as G from './gpu.js?v=42';
+import * as DN from './denoise.js?v=42';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -316,7 +316,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=41')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=42')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -376,7 +376,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=41')).json();
+  C = await (await fetch('calib.json?v=42')).json();
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC

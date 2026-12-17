@@ -212,13 +212,17 @@ function shoulderLUT(pf, A, nc, src, cam, n, N) {
 }
 // The per-photo setup of a profile render (shared by the CPU loop below and the WebGL renderer in gpu.js):
 // matrix to ProPhoto, auto exposure, highlight shoulder table.
+export let AUTO_HI = 0.92; export const setAutoHi = v => { AUTO_HI = v; };
 export function renderPlan(C, L, proj, n, cam, prof) {
   let pf = profileOf(C, proj, n, prof); const N = L.w * L.h;
   const pre = pf.p, {M} = cam ? {M: sceneFM(C, pre, n).FM} : renderMatrix(C, pre, n), A = mm(XYZ_D50_TO_PP, M), nc = cam ? 3 : 4, src = cam || L.img;
   if (prof.auto) {   // auto exposure (preview): scene luminance before the tone curve; median -> 18 %, the shoulder keeps highlights
-    const ys = [], yr = PP_TO_XYZ[1];
-    for (let i = 0; i < N; i += 11) { let y = 0; for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); y += yr[k] * Math.max(0, s); } ys.push(y * pf.gain); }
-    const m = percentile(ys, 50), h = percentile(ys, 99.5), e = Math.max(-3, Math.min(4, Math.min(Math.log2(0.18 / Math.max(m, 1e-5)), Math.log2(1.6 / Math.max(h, 1e-5)))));
+    // mid-tones to 18 %, but the brightest 0.5 % (brightest channel) may only reach AUTO_HI of the tone curve's output,
+    // so sunlit whites keep their texture instead of piling up in the shoulder
+    const ys = [], ms = [], yr = PP_TO_XYZ[1];
+    for (let i = 0; i < N; i += 11) { let y = 0, mx = 0; for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); s = Math.max(0, s); y += yr[k] * s; mx = Math.max(mx, s); } ys.push(y * pf.gain); ms.push(mx * pf.gain); }
+    const cv = pf.curve, hiIn = cv ? Math.max(1, cv.findIndex(v => v >= AUTO_HI)) / 4096 : AUTO_HI;
+    const m = percentile(ys, 50), h = percentile(ms, 99.5), e = Math.max(-3, Math.min(4, Math.min(Math.log2(0.18 / Math.max(m, 1e-5)), Math.log2(hiIn / Math.max(h, 1e-5)))));
     prof = {...prof, ev: (prof.ev || 0) + Math.round(e * 10) / 10}; pf = profileOf(C, proj, n, prof);
   }
   return {pf, prof, A, nc, src, sh: pf.shoulder ? shoulderLUT(pf, A, nc, src, cam, n, N) : null};
