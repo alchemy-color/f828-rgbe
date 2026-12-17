@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=11';
-import * as K from './convert.js?v=11';
-import * as DN from './denoise.js?v=11';
+import {decode, readMeta, thumbBlob} from './srf.js?v=12';
+import * as K from './convert.js?v=12';
+import * as DN from './denoise.js?v=12';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -226,8 +226,9 @@ methodNote();
 function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
 function opts(p) {
   const ev = +$('#xev').value || 0, wb = wbOf(p);
-  return {mode, proj: proj(), wb, half: $('#half').checked, ev, lens: $('#lens').checked, rotate: p.rot, name: p.name,
-    tokens: [mode, proj(), Array.isArray(wb) ? 'grey' : wb, 'matrix', $('#half').checked ? 'half' : 'full', $('#lens').checked ? 'lens' : '', dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : ''].filter(Boolean)};
+  const lk = $('#look').value, lkName = lk === '' ? 'calibrated' : C.looks[+lk].label.toLowerCase().replace(/ /g, '-');
+  return {mode, proj: proj(), wb, half: $('#half').checked, ev, lens: $('#lens').checked, rotate: p.rot, name: p.name, look: lk,
+    tokens: [mode, proj(), Array.isArray(wb) ? 'grey' : wb, lkName, $('#half').checked ? 'half' : 'full', $('#lens').checked ? 'lens' : '', dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : ''].filter(Boolean)};
 }
 const fileName = p => p.name.replace(/\.srf$/i, '') + '_' + opts(p).tokens.join('_') + '.dng';
 function namePreview() { $('#namePreview').textContent = cur >= 0 ? '→ ' + fileName(photos[cur]) : ''; }
@@ -302,7 +303,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=11')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=12')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -362,7 +363,9 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=11')).json();
+  C = await (await fetch('calib.json?v=12')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
-  $('#light').value = Object.keys(C.lights)[0]; renderStrip();
+  $('#light').value = Object.keys(C.lights)[0];
+  (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i))); $('#look').addEventListener('change', namePreview);
+  renderStrip();
 })();

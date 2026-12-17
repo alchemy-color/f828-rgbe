@@ -135,6 +135,7 @@ function enc(typ, val) {
     if (typ === 3) b.setUint16(2 * i, v, true); else if (typ === 4) b.setUint32(4 * i, v, true);
     else if (typ === 5) { b.setUint32(8 * i, v[0], true); b.setUint32(8 * i + 4, v[1], true); }
     else if (typ === 10) { b.setInt32(8 * i, v[0], true); b.setInt32(8 * i + 4, v[1], true); }
+    else if (typ === 11) b.setFloat32(4 * i, v, true);
   });
   return new Uint8Array(b.buffer);
 }
@@ -184,7 +185,8 @@ function opcodeList3(C, focal) {
 // ---------- the conversion ----------
 // opt: {mode: 'bayer'|'linear', proj, wb: preset | [4 numbers], half, ev, lens, rotate, name, meta}
 export function convert(C, dec, opt, progress) {
-  const p = C.projections[opt.proj], O3 = opt.out3 || null;   // out3: precomputed (denoised) project3
+  const look = opt.look != null && opt.look !== '' ? C.looks[+opt.look] : null;   // embedded look (Real / Standard SOOC)
+  const p0 = C.projections[opt.proj], p = look ? {...p0, slots: p0.look_slots} : p0, O3 = opt.out3 || null;   // out3: precomputed (denoised) project3
   const wbName = Array.isArray(opt.wb) ? 'grey' : opt.wb, n = neutral(C, opt.wb);
   const L = opt.L || emeraldDN(C, load4(dec, opt.half), opt.proj, n, opt.half);   // opt.L: already loaded (and edn-filtered)
   const asn = asShot(p, n), {FM: M, T} = sceneFM(C, p, n), P = p.P, nr = p.n_ref, peak = p.peak;
@@ -219,7 +221,9 @@ export function convert(C, dec, opt, progress) {
   const s1 = p.slots['17'], s2 = p.slots['21'];
   const extra = [[50721, 10, srat(s1.CM)], [50722, 10, srat(s2.CM)], [50778, 3, [17]], [50779, 3, [21]], [50964, 10, srat(s1.FM)], [50965, 10, srat(s2.FM)],
     [50728, 5, srat(asn)], [50730, 10, srat([(C.native_ev ?? p.native_ev ?? -1.28) - Math.log2(Math.max(...mv(P, n.map((v, i) => v / nr[i])))) + (opt.ev || 0)], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
-  const info = {f828_rgbe: 2, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: null,
+  if (look) extra.push([50936, 2, look.name + '\0'], [50941, 4, [0]], [50932, 2, 'com.adobe\0'], [50981, 4, look.dims], [50982, 11, look.table],
+    [50940, 11, look.curve], [51109, 10, srat([look.ev_offset], 1000)]);
+  const info = {f828_rgbe: 2, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: look ? look.label : null,
     half: !!opt.half, ev: opt.ev || 0, denoise: +(opt.denoise || 0).toFixed(2), rotate: opt.rotate || 0, source: opt.name || '', converter: 'web', ...(opt.meta || {})};
   if (opt.lens !== false && dec.focal) { const lc = opcodeList3(C, dec.focal); extra.push([51022, 7, lc.bytes]); info.lens = {focal_mm: lc.f, zoom: +lc.zoom.toFixed(4)}; }
   extra.push([270, 2, 'F828 RGBE ' + JSON.stringify(info) + '\0']);

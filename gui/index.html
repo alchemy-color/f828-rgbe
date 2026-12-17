@@ -205,11 +205,22 @@
   <h2>Output</h2>
   <ul>
     <li>Output folder (<b>Choose…</b>, <b>Show</b>) or <b>Save next to each raw</b>.</li>
-    <li>File names carry every option, e.g. <code>DSC01867_bayer_rgb-daylight_daylight_matrix_full.dng</code>:
+    <li>File names carry every option, e.g. <code>DSC01867_bayer_adobe_daylight_real-sooc_full.dng</code>:
     output type, colour method, white balance, profile, size, extra EV. Each DNG also stores these options inside it,
     and a small preview so file browsers show a thumbnail.</li>
     <li><b>If the file exists</b>: add a number, overwrite, or skip.</li>
   </ul>
+
+  <h2>Profile (embedded look)</h2>
+  <ul>
+    <li><b>Calibrated</b>: the measured colour matrices, no look table (dual illuminant; D50 and Std. A measurements coming).</li>
+    <li><b>Real SOOC</b> / <b>Standard SOOC</b>: the F828's own JPEG in that colour mode, fitted from raw + JPEG pairs of a
+    Passport chart (tone curve over a 5-stop bracket plus a smooth colour table; ΔE00 about 1.5–2 to the camera JPEG).
+    Brighter than Calibrated, like the camera's JPEG.</li>
+    <li><b>Adobe Standard</b>: Adobe's F828 profile, as on the SRF.</li>
+  </ul>
+  <p>The look is embedded in the DNG for Camera Raw and Lightroom; Resolve reads only the matrices. It works with every
+  colour method: the DNG then gets matrices fitted to Adobe's 4-colour one, which the look tables expect.</p>
 
   <h2>Camera Raw profiles</h2>
   <p>Each colour method writes its own camera name into the DNG (e.g. <i>Sony DSC-F828 3ch rgb daylight</i>), and has
@@ -265,7 +276,7 @@
       <option value="edn">Emerald denoise (experimental)</option></select></label>
     <label class="l" id="lightrow">Tuned for <select id="light" title="The light the colour matrix is optimised for. Daylight suits most photos"></select></label>
     <div class="note" id="projnote"></div>
-    <label class="l">Profile <select id="dcp" title="Copy the tables of a calibrated F828 Camera Raw profile (set in config) into the DNG (Adobe matrix space only)"><option value="">Matrix only</option></select></label>
+    <label class="l">Profile <select id="dcp" title="The look embedded in the DNG, used by Camera Raw / Lightroom (Resolve reads the matrices only). Calibrated: the measured colour matrices, no look table. Real / Standard SOOC: fitted to the F828's own JPEG in that colour mode. Adobe Standard: Adobe's look, as on the SRF"><option value="">Calibrated</option></select></label>
   </div></details>
 
   <details class="panel" open><summary title="Noise reduction">Detail</summary><div class="pbody">
@@ -587,7 +598,6 @@ function setProj() {
 ['#emerald', '#method', '#light'].forEach(x => $(x).addEventListener('change', () => { setProj(); refresh(); if (view === 'tech') drawTech(); }));
 function projState() {
   const p = $('#proj').value, adobe = p === 'adobe';
-  $('#dcp').disabled = !adobe; if (!adobe) $('#dcp').value = '';
   const pn = $('#projnote'); pn.textContent = adobe ? 'Renders like the SRF; your F828 profiles apply.' : p.startsWith('rgb-') ? 'Least noise; colours differ a little from the SRF.' : p.startsWith('edn-') ? 'Experimental: full 4-channel colour, fringes at edges.' : 'Noise-limited 4-channel mix for this light.';
   pn.title = adobe ? 'Default. Camera Raw\'s 4-colour matrix space: the DNG renders like the SRF (ΔE00 0.15 on the charts before profile tables), and the 3-channel copies of your F828 profiles apply unchanged. About 10% less colour noise than R,G,B only.'
     : p.startsWith('rgb-') ? 'Best tested option. Emerald dropped; R,G,B matrix fitted from the estimated curves. Beat Adobe\'s 4-channel matrix on all 3 charts (ΔE 2.1–2.4 vs 2.6–2.7), ~10% more noise. Exact white balance at any temperature.'
@@ -610,7 +620,7 @@ function namePreview() {
   const f = cur >= 0 ? files[cur] : null, stem = f ? f.name.replace(/\.srf$/i, '') : 'DSC00123';
   const ev = +$('#xev').value || 0, dcpOpt = $('#dcp').selectedOptions[0];
   const o = {mode, proj: $('#proj').value, wb: (wbMode === 'pick' && f && picks[f.path]) ? 'grey' : (wbMode === 'pick' || wbMode === 'asshot' ? (lastStats.wb_setting || 'daylight') : wbMode),
-             profile: $('#dcp').value ? dcpOpt.textContent.split(' (')[0].toLowerCase().replace(/ /g, '-') : 'matrix',
+             profile: $('#dcp').value ? dcpOpt.textContent.split(' (')[0].toLowerCase().replace(/ /g, '-') : 'calibrated',
              size: $('#half').checked ? 'half' : 'full', lens: $('#lens').checked ? 'lens' : '', dn: dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev: ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : '',
              date: f ? new Date(f.mtime * 1000).toISOString().slice(0, 10).replace(/-/g, '') : 'YYYYMMDD', stem};
   o.opts = [o.mode, o.proj, o.wb, o.profile, o.size, o.lens, o.dn, o.ev].filter(Boolean).join('_');

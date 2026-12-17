@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 # your own raws / outputs
 *.dng
-data/
+/data/*
+!/data/looks/
 /models/
 out/

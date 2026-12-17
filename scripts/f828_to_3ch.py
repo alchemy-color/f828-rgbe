@@ -189,18 +189,18 @@ def profile_tags(dcp_path, name):
         t += [(50981, 4, [int(v) for v in d['LookTableDims']]), (50982, 11, [float(v) for v in d['LookTable']])]
         if 'LookTableEncoding' in d: t += [(51108, 4, [int(d['LookTableEncoding'][0])])]
     if 'ToneCurve' in d: t += [(50940, 11, [float(v) for v in d['ToneCurve']])]
+    if 'BaselineExposureOffset' in d: t += [(51109, 10, srat(d['BaselineExposureOffset'], 1000))]
     return t
 
 
 def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='adobe', ev=0.0, meta=None,
             lens=True, denoise=0.0, progress=None, rotate=0):
-    if dcp and proj not in (None, '', 'adobe'):
-        raise ValueError('profile tables are built on Adobe\'s matrix: use projection "adobe" to embed them')
     import wbcal
     img, clip = load4(src, half)
     if isinstance(wb, str) and wb == 'asshot': wb = wbcal.exif_wb(src) or 'daylight'   # camera setting (Auto -> Daylight)
     n = wbcal.neutral(img, wb)                         # scene neutral -> AsShotNeutral only (WB is not baked in)
-    cal = wbcal.calibration(proj); P = cal['P']; model = model + cal['suffix']; n_ref = cal['n_ref']
+    cal = wbcal.calibration(proj, look=bool(dcp))       # a look's tables expect Adobe's colour: matrices fitted to it
+    P = cal['P']; model = model + cal['suffix']; n_ref = cal['n_ref']
     M, T = wbcal.scene_fm(cal, n)
     wbi = img / n
     if (proj or '').startswith('edn-'):

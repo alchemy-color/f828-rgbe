@@ -16,7 +16,7 @@ import f828_to_3ch as F, dcp_read, chart_eval as CE
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UCM = 'Sony DSC-F828 3ch'                       # must equal the DNG's UniqueCameraModel (f828_to_3ch.write_dng)
 import config
-SOURCES = [(lbl.split(' (')[0], p) for lbl, p in config.get('dcps')]   # (profile name, source DCP); missing ones are skipped
+SOURCES = list({lbl.split(' (')[0]: p for lbl, p in [*config.get('dcps'), *config.looks()]}.items())   # (name, source DCP); looks win; missing skipped
 LIGHT = os.path.join(ROOT, 'samples', 'chart_shoot_daylight.csv')
 LINEAR = [0.0, 0.0, 1.0, 1.0]
 

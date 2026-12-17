@@ -120,7 +120,21 @@ fringes at sharp edges: experimental.
 - On an ISO 64 photo the high-frequency noise halves (high-pass σ 0.0051 → 0.0025) with the mean unchanged.
 - Works with Bayer and Linear output; Linear keeps every denoised value.
 
-## 9. Known limits
+## 9. Embedded looks (`scripts/jpeg_look.py`, `data/looks/`)
+The Profile option embeds a look (DCP LookTable + tone curve) in the DNG for Camera Raw and Lightroom; Resolve reads the
+matrices only. With a look, the DNG's matrices are refitted to Adobe's 4-colour ForwardMatrix on every projection, the
+colour the look tables were built for.
+- **Calibrated**: no table, the DNG's own matrices (dual-illuminant measurements under D50 and Std. A are coming).
+- **Real SOOC / Standard SOOC**: the F828's own JPEG in that colour mode. Fitted from raw + JPEG pairs of a Passport
+  under one high-CRI 4800 K light: the JPEG is a plain crop of the raw, matched block by block (12×12 px, flat blocks only).
+  A monotone tone curve on the greys of an 11-frame bracket (1/15–0.6 s), +1.5 EV profile exposure offset, then a smooth
+  36 × 8 hue/saturation table (DNG order: table, then Adobe's hue-preserving RGB tone). Blocks darker than 15 % are left
+  out: there the camera's noise reduction removes chroma the raw still has.
+  Error to the camera JPEG (ΔE00 mean / 95th pct): Real 1.94 / 5.07 (tone curve alone 2.56 / 8.44), 3.45 on saturated
+  colours; Standard 1.45 / 3.18 from one frame, which fits Real's tone curve within 0.04 EV. Real is slightly *less*
+  saturated than Adobe's matrix (table saturation 0.72–1.0, hue shifts within ±5°).
+
+## 10. Known limits
 - Bilinear demosaicing inside the converter (Bayer mode re-mosaics an already interpolated image). Half size is exact.
 - About 1 % of pixels in saturated or deep-shadow colours fall outside the 3-channel space and are clipped at 0
   (shown as "Negative in 3ch" in the app).

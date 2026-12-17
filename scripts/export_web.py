@@ -30,7 +30,23 @@ def projections():
         out[k] = {'label': label, 'P': r6(P), 'n_ref': r6(cal['n_ref']), 'model': 'DSC-F828 3ch' + cal['suffix'],
                   'peak': 1.0, 'native_ev': F.NATIVE_EV,
                   'slots': {str(c): {'CM': r6(s[c][0]), 'FM': r6(s[c][1]), 'T': float(s[c][3])} for c in (17, 21)}}
+        ls = wbcal.calibration(k, look=True)['slots']                          # with an embedded look (Adobe-fitted)
+        out[k]['look_slots'] = {str(c): {'CM': r6(ls[c][0]), 'FM': r6(ls[c][1]), 'T': float(ls[c][3])} for c in (17, 21)}
         if k.startswith('edn-'): out[k]['fm_full'] = r6(E.fm_full(k[4:]))
+    return out
+
+
+def looks():
+    """Embeddable looks fitted in this project (data/looks: Real / Standard SOOC); third-party DCPs are not published."""
+    import config, dcp_read
+    out = []
+    for label, p in config.looks():
+        if not (os.path.isfile(p) and os.path.abspath(p).startswith(os.path.join(ROOT, 'data', 'looks'))): continue
+        d = dcp_read.read(p); name = d['ProfileName']
+        if not isinstance(name, str): name = bytes(np.asarray(name, 'uint8')).split(b'\0')[0].decode()
+        out.append({'label': label, 'name': name, 'dims': [int(v) for v in d['LookTableDims']],
+                    'table': [round(float(v), 6) for v in d['LookTable']], 'curve': [round(float(v), 6) for v in d['ToneCurve']],
+                    'ev_offset': float(d.get('BaselineExposureOffset', [0])[0])})
     return out
 
 
@@ -39,7 +55,7 @@ if __name__ == '__main__':
     lens = {}
     for f10 in range(71, 511):
         ks, zoom = L.warp_coeffs(f10 / 10); lens[f'{f10 / 10:.1f}'] = {'k': r6(ks), 'zoom': round(float(zoom), 6)}
-    res = {'version': 1, 'lights': F.OPT_LIGHTS, 'default_proj': 'rgb-daylight',
+    res = {'version': 1, 'lights': F.OPT_LIGHTS, 'default_proj': 'adobe', 'looks': looks(),
            'projections': projections(),
            'neutral_T': {'T': Ts, 'n': r6([wbcal.neutral_T(T) for T in Ts])}, 'ref_T': wbcal.REF_T,
            'presets': {k: r6(wbcal.preset_neutral(k)) for k in wbcal.SONY_K},

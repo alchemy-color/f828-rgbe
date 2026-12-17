@@ -24,7 +24,7 @@ DEFAULT = {
     'naming': '{stem}_{opts}',      # {stem} {opts} {mode} {proj} {wb} {profile} {size} {ev} {date}
     'exists': 'number',             # number | overwrite | skip
 }
-DCPS = [tuple(x) for x in config.get('dcps')]   # (label, path): your own F828 profiles; tables are copied into the DNG
+DCPS = config.looks()   # (label, path): looks embedded in the DNG (Profile menu); 'Calibrated' = none
 PROJ_LABELS = {'adobe': "Adobe matrix space (exact with Camera Raw + all profiles)",
                **{'rgb-' + k: f'R,G,B only, fitted for {v}' for k, v in F.OPT_LIGHTS.items()},
                **{k: f'Optimised for {v}' for k, v in F.OPT_LIGHTS.items()},
@@ -156,7 +156,7 @@ def photo_stats(path, wb, proj):
 
 
 def dcp_slug(path):
-    if not path: return 'matrix'
+    if not path: return 'calibrated'
     lab = next((l for l, p in DCPS if p == path), os.path.basename(path))
     return lab.split(' (')[0].lower().replace(' ', '-')
 
