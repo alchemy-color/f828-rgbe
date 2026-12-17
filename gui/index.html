@@ -253,7 +253,7 @@
   </details>
 
   <details class="panel" open><summary title="White balance and preview exposure">Basic</summary><div class="pbody">
-    <label class="l">WB <span class="dim" id="wbnote"></span></label>
+    <label class="l" title="The white balance stored in the DNG as its As Shot value, and its colour temperature">WB <span class="dim" id="wbnote"></span></label>
     <div class="seg" id="wbseg"><button data-v="asshot" title="The camera's own white balance setting, read from the photo (Auto → Daylight)" class="on">As Shot</button><button data-v="daylight" title="F828 Daylight preset: sunlit white walls render white">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset (warmer than Daylight)">Cloudy</button><button data-v="shade" title="F828 Shade preset (warmer still)">Shade</button><button data-v="tungsten" title="F828 Tungsten preset, for incandescent light">Tungsten</button><button data-v="pick" title="White balance from the grey or white spot you clicked in the photo">Picked</button></div>
     <div class="note" title="The data stays un-balanced, so Resolve and Camera Raw presets and the Temp slider still work.">Sets the DNG's As Shot white. Picked: use the WB picker (W) under the photo.</div>
     <div class="slider"><span>Exposure</span><input type="range" id="ev" title="Preview brightness only; does not change the DNG. Double-click = auto" min="-4" max="6" step="0.1" value="0"><output id="evout">auto</output></div>

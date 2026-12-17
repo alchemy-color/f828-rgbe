@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -42,7 +42,7 @@
 <main>
   <div id="stage">
     <div id="drop"><b>Open Sony DSC-F828 raws</b><span>Drop .SRF files here, or</span>
-      <div class="row"><button class="lrbtn prim" id="openbtn" style="flex:none">Choose files…</button><button class="lrbtn" id="samplebtn" style="flex:none" title="Download the 17 MB sample raw DSC01867 from the GitHub repository">Try the sample photo</button></div>
+      <div class="row"><button class="lrbtn prim" id="openbtn" style="flex:none" title="Pick .SRF raws from your computer. They are read in this page, never uploaded">Choose files…</button><button class="lrbtn" id="samplebtn" style="flex:none" title="Download the 17 MB sample raw DSC01867 from the GitHub repository">Try the sample photo</button></div>
       <span class="privacy">Everything runs in this page: the raw is decoded, colour-converted and written as a DNG on your computer.
       Works in current Chrome, Edge, Safari and Firefox.</span></div>
     <div id="view">
@@ -111,11 +111,11 @@
   <details class="panel" open><summary title="Changes only what you see here">Preview only</summary><div class="pbody">
     <div class="note">How the photo is shown here. Not written to the DNG.</div>
     <div class="slider"><span>Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Like Camera Raw's Exposure slider: brightens the preview only, the DNG is not changed. Double-click = 0"><output id="evout">0.0</output></div>
-    <label style="margin-top:0"><input type="checkbox" id="auto" checked> As the DNG opens (exposure 0)</label>
+    <label style="margin-top:0" title="Show the photo at the brightness Camera Raw opens the DNG with. Untick to use the Exposure slider (preview only)"><input type="checkbox" id="auto" checked> As the DNG opens (exposure 0)</label>
     <div class="row"><span class="grow"></span><button class="mini" id="evreset" title="Preview exposure back to 0">Reset</button></div>
   </div></details>
   <details class="panel" open><summary title="Stored in the DNG as its starting white balance">White balance</summary><div class="pbody">
-    <label class="l">WB <span class="dim" id="wbnote"></span></label>
+    <label class="l" title="The white balance stored in the DNG as its As Shot value, and its colour temperature">WB <span class="dim" id="wbnote"></span></label>
     <div class="seg" id="wbseg"><button data-v="asshot" class="on" title="The camera's setting (Auto → Daylight)">As Shot</button><button data-v="daylight" title="F828 Daylight preset">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset">Cloudy</button><button data-v="shade" title="F828 Shade preset">Shade</button><button data-v="tungsten" title="F828 Tungsten preset">Tungsten</button><button data-v="pick" title="From a grey you pick with the WB picker (W); starts the picker when there is none yet">Picked</button></div>
     <div class="note" title="Presets and the Temp slider still work in your raw app.">Stored in the DNG as its As Shot white balance, a starting point: the pixels are not white-balanced, so you can change it freely in your raw app. Picked: use the WB picker (W) under the photo.</div>
   </div></details>
@@ -131,7 +131,7 @@
   </div></details>
   <details class="panel" open><summary title="DNG type, size and name">Export</summary><div class="pbody">
     <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Re-mosaicked RGGB: Resolve, darktable and nearly all apps">Bayer (RGGB)</button><button data-v="linear" title="3 samples per pixel: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
-    <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><input type="file" id="dcpfile" accept=".dcp" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label><button class="mini" id="xevreset" title="EV stored in the DNG back to 0">Reset</button></div>
+    <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><input type="file" id="dcpfile" accept=".dcp" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0" title="Exposure written into the DNG (BaselineExposure), in EV: how bright it opens in every raw app"></label><button class="mini" id="xevreset" title="EV stored in the DNG back to 0">Reset</button></div>
     <div class="note" id="combonote" style="color:var(--warn)"></div>
     <div class="note">Everything except the preview panel goes into the DNG: white balance, denoise, profile, rotation, type and EV.</div>
     <div class="note mono" id="namePreview" style="word-break:break-all;font-family:ui-monospace,Menlo,monospace"></div>
@@ -145,6 +145,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=31"></script>
+<script type="module" src="app.js?v=32"></script>
 </body>
 </html>

@@ -21,7 +21,7 @@ the converter's preview, within about 1 ΔE00 of Camera Raw):
 
 | Real SOOC | Standard SOOC | Calibrated | Calibrated linear |
 |---|---|---|---|
-| ![](docs/img/DSC01867_dng_real.jpg) | ![](docs/img/DSC01867_dng_standard.jpg) | ![](docs/img/DSC01867_dng_calibrated.jpg) | ![](docs/img/DSC01867_dng_linear.jpg) |
+| ![Real SOOC](docs/img/DSC01867_dng_real.jpg "Real SOOC: the F828's own JPEG in Real colour mode") | ![Standard SOOC](docs/img/DSC01867_dng_standard.jpg "Standard SOOC: the F828's own JPEG in Standard mode, more contrast") | ![Calibrated](docs/img/DSC01867_dng_calibrated.jpg "Calibrated: measured colour, Camera Raw's default tone curve") | ![Calibrated linear](docs/img/DSC01867_dng_linear.jpg "Calibrated linear: measured colour, no tone curve (scene-linear, for grading)") |
 
 ## Features
 - **Any raw app.** Bayer (RGGB) DNGs for Resolve, darktable and nearly everything else, or linear 3-channel DNGs for
@@ -41,6 +41,25 @@ the converter's preview, within about 1 ΔE00 of Camera Raw):
 - **A Lightroom-style app.** Folders, filmstrip, loupe with zoom, info overlay and white-balance picker, histogram,
   rotation, batch conversion, file names that record every option, a Tech view of the sensor's spectral curves, and
   Camera Raw profiles to install as well as embed.
+
+## How the emerald channel is used
+Emerald is a fourth colour between blue and green (peak ≈ 510 nm, next to green's 520 nm):
+
+![The four estimated sensor sensitivities](results/emerald_sensor.png "Estimated from 166 chart patches under measured daylight. Emerald (teal) peaks at about 510 nm, just before green")
+
+It is not dropped. By default each DNG channel is a fixed mix of all four sensor channels: the mix Camera Raw itself
+uses for SRFs (Adobe's 4-colour ForwardMatrix, turned towards R,G,B). Emerald adds to DNG green and blue, and is
+subtracted from red, which cancels red's small blue-green response:
+
+![Share of each sensor channel in each DNG channel](results/emerald_share.png "Share of each DNG channel's response that comes from each sensor channel; minus = subtracted")
+
+![Each DNG channel split into what red, green, blue and emerald add](results/emerald_mix.png "Black: the DNG channel's spectral response. Coloured: what each sensor channel adds; below zero = subtracted. Emerald in solid teal")
+
+Shares are of each channel's response (area under the curves), so they ignore which way a term pushes; a minus marks
+the term that is subtracted. What emerald is worth: on paper it makes the camera a third more colorimetric; on real
+charts R,G,B alone is just as accurate and less noisy ([TECHNICAL §5](docs/TECHNICAL.md#5-what-the-emerald-channel-is-worth)).
+The default keeps Camera Raw's mix so the DNGs look like the SRFs; `--proj rgb-…` drops emerald.
+Figures: `scripts/emerald_figs.py`.
 
 ## Quick start
 **Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. The DNGs are
@@ -83,6 +102,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `scripts/chart_eval.py` | colour error on the charts (ΔE00) |
 | `scripts/neural_dn.py`, `get_model.py` | optional neural denoise |
 | `scripts/emerald_dn.py` | experimental emerald-denoise projection |
+| `scripts/emerald_figs.py` | the emerald figures above |
 | `scripts/trace_lelong.py` | traces the only published F828 sensitivity curves (Lelong et al. 2008) |
 | `scripts/make_profiles.py` | Camera Raw profiles for the converted DNGs → `profiles/` |
 | `samples/` | DSC01867 (sunlit white walls, with a Lightroom-edited JPEG), two daylight ColorChecker Passport shots and the light's measurement (`chart_shoot_daylight.csv`), chart positions (`charts.json`), and `chart_raw_patches.json`: the raw patch values of a ColorChecker SG shot (the photo itself is not published) |

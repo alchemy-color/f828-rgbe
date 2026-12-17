@@ -59,6 +59,17 @@ camera's white balance, and a refit combining both (`ssf_combine.py`) did not im
 used. The Tech view shows both.
 
 ## 5. What the emerald channel is worth
+**How the default uses it.** The Adobe projection P (section 3) maps R,G,B,E to the DNG's three channels. Measured
+on the estimated curves at the 5500 K reference neutral (share of each output's response, `scripts/emerald_figs.py`):
+
+| DNG channel | red | green | blue | emerald |
+|---|---|---|---|---|
+| red | 74 % | 8 % | 3 % | −15 % |
+| green | 8 % | 58 % | −6 % | 28 % |
+| blue | 3 % | −5 % | 81 % | 10 % |
+
+![Each DNG channel split into what each sensor channel adds](../results/emerald_mix.png "Black: the DNG channel's response. Coloured: what each sensor channel adds; below zero = subtracted")
+
 - **Luther condition** (misfit to the CIE colour-matching functions): 4 channels ≈ 22 %, R,G,B only ≈ 32 %. On
   paper, emerald makes the camera a third more colorimetric.
 - **Simulation** (noise-free, the 190 measured chart reflectances, best white-preserving matrix per illuminant),
