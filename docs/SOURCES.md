@@ -4,8 +4,8 @@
 - **Lelong et al. (2008).** Sensors 8(5):3557. doi:10.3390/s8053557. Fig. 3b: measured relative
   sensitivities of the DSC-F828 (R, G, B, "cyan" = emerald), ONERA Toulouse. Open access, CC BY. Traced in
   `results/ssf_f828_lelong2008.json` / `results/lelong2008_trace.png`.
-- **lensfun** database (DSC-F828 entry): distortion coefficients, refitted
-  smoothly over focal length. https://lensfun.github.io
+- **lensfun** database (DSC-F828 entry): distortion coefficients, refitted smoothly over focal length, for the
+  unfinished lens corrections (`scripts/lens.py`, not used by the apps). https://lensfun.github.io
 - **dcraw / LibRaw** colour data for the F828 (ColorMatrix, black/white levels): dechifro.org/dcraw/dcraw.c,
   github.com/LibRaw/LibRaw `colordata.cpp`.
 - **colour-science** (CIE standard illuminants, colour-matching functions, ΔE00). https://www.colour-science.org
@@ -17,6 +17,8 @@
   ColorChecker Passport and ColorChecker SG used in the chart shots, measured with an i1Pro 3 (M0).
 - `samples/chart_shoot_daylight.csv`: the daylight at the chart shoot (6471 K), i1Pro 3.
 - `samples/DSC00294/296/297.SRF`: the chart shots; `samples/charts.json`: patch positions.
+- `samples/chart_raw_patches.json`, `results/chart_patches.json`: patch values of the calibration shots (Passport and SG
+  under a D50 LED and Std. A tungsten); `results/dr_bracket.json`: patch luminance and noise through two exposure brackets.
 
 ## Further reading
 - Sony's patents on four-colour CFAs place the emerald peak between 480 and 570 nm.
