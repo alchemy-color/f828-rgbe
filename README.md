@@ -66,6 +66,8 @@ covered (optical black) columns:
 | … to SNR 4 (usable shadows) | 6.9 EV · 7.5 EV |
 | … to SNR 10 (clean) | 5.3 EV · 5.9 EV |
 
+<img src="docs/img/dr.png" width="820" alt="Left: luminance signal-to-noise ratio against brightness relative to raw clip, chart patches and a noise model. Right: dynamic range at SNR 1, 4 and 10 for the SRF and the DNG" title="Left: each grey dot is a chart patch from one of the 10 exposures; the line is the shot + read noise model; black dots mark SNR 1, 4 and 10. The DNG clips 0.6 EV later than the SRF. Right: the dynamic range each gives">
+
 Luminance SNR is per value of the half-size image (one per 2×2 colour block, 2 MP), from the noise between neighbours,
 so chart texture and lens shading don't count as noise.
 
