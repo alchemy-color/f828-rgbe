@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -76,7 +76,9 @@
         <li><b>Preview only</b>: the Exposure slider only brightens the photo on screen, like Camera Raw's; it is not written to
         the DNG. Everything else is: the white balance as the DNG's starting (As Shot) white, the profile, denoise, lens
         corrections, rotation, type and EV.</li>
-        <li><b>Profile</b>: the look embedded in the DNG for Camera Raw / Lightroom. <i>Calibrated</i>: the colour matrices only, corrected on real chart shots; <i>Calibrated linear</i>: the same with a straight tone curve (scene-linear).
+        <li><b>Profile</b>: the look embedded in the DNG for Camera Raw / Lightroom. All are <b>dual illuminant</b>: a tungsten
+        (Std. A) and a daylight (D65) calibration, blended by the photo's colour temperature (Real / Standard also have a
+        colour table per light; Adobe Standard has one table). <i>Calibrated</i>: the colour matrices only, corrected on real chart shots; <i>Calibrated linear</i>: the same with a straight tone curve (scene-linear).
         <i>Real SOOC</i> / <i>Standard SOOC</i>: fitted to the F828's own JPEG in that colour mode (ΔE00 about 1.5–2 to the
         camera JPEG), brighter like the camera's JPEG. <i>Adobe Standard</i>: Adobe's profile, as on the SRF; load your own copy from Camera Raw (it cannot be shipped
         here). Resolve ignores the look and reads the matrices.</li>
@@ -145,6 +147,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=25"></script>
+<script type="module" src="app.js?v=26"></script>
 </body>
 </html>

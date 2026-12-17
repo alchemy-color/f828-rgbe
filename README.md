@@ -28,10 +28,12 @@ the converter's preview, within about 1 ΔE00 of Camera Raw):
   Camera Raw, Lightroom and LibRaw.
 - **Looks like the SRF.** The four channels are mixed into Camera Raw's own colour space, so the DNG renders like the
   SRF does in Camera Raw, in every app.
-- **Calibrated profiles, embedded.** *Calibrated* (corrected on ColorChecker shots under daylight, a D50 LED and
-  tungsten: ΔE00 1.5–2.7), *Calibrated linear* (scene-linear, for grading), and *Real* / *Standard SOOC*, fitted to the
-  F828's own JPEG in those colour modes. The online preview shows the DNG through the chosen profile.
-- **Real white balance.** The data is not white-balanced. Each DNG carries As Shot white balance and a two-illuminant
+- **Dual-illuminant profiles, embedded.** Every profile carries a tungsten (Std. A) and a daylight (D65) calibration,
+  blended by the photo's colour temperature, so colour holds from tungsten to daylight. *Calibrated* (corrected on
+  ColorChecker shots under daylight, a D50 LED and tungsten: ΔE00 1.5–2.7), *Calibrated linear* (scene-linear, for
+  grading), and *Real* / *Standard SOOC*, fitted to the F828's own JPEG in those colour modes, with a colour table per
+  light. The online preview shows the DNG through the chosen profile.
+- **Real white balance.** The data is not white-balanced. Each DNG carries As Shot white balance and the dual-illuminant
   calibration, so presets and the temperature slider work in every app. The F828's own presets are matched.
 - **Lens corrections.** Distortion and lateral chromatic aberration for every focal length, written as a DNG opcode
   (applied by Camera Raw, Lightroom and Apple Photos).
