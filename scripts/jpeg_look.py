@@ -236,7 +236,7 @@ def build(mode, cache={}):
 ACR_FB = os.path.join(OUT, 'acr_feedback.json')
 
 
-def acr_compensate(r):
+def acr_compensate(r, mode=None):
     """Pre-compensate for where Camera Raw departs from this model (scripts/acr_feedback.py, measured on Camera Raw
     renders of the previous looks): it renders greys darker at both ends (x0.80 in deep shadows, x0.93 in the whites,
     ~x0.97 in the mids) and, at tungsten, 4 % less saturated. -> (curve x, y, TA, TD) to write."""
@@ -250,12 +250,16 @@ def acr_compensate(r):
     ys2 = np.maximum.accumulate(ys + (ys2 - ys) * fade)                         # the correction fades out above 0.7
     wD = split_A(SESSIONS['D']['cct']); fA = 1 / fb['sat']['A']; fD = (1 / fb['sat']['D'] - wD * fA) / (1 - wD)
     TA[:, 1:, 1] *= fA; TD[:, 1:, 1] *= fD
+    tc = fb.get('tables', {}).get(mode, {}).get('A')                            # per-hue tungsten correction from a render
+    if tc:                                                                      # (acr_feedback.table_feedback): composed
+        C = np.array(tc['C']).reshape(TA.shape); C[:, 0] = [0, 1, 1]
+        TA[..., 0] += C[..., 0]; TA[..., 1] *= C[..., 1]; TA[..., 2] *= C[..., 2]
     return xs, ys2, TA, TD
 
 
 def write(mode, r, out_dir):
     from make_profiles import write_dcp
-    xs, ys, TA, TD = acr_compensate(r)
+    xs, ys, TA, TD = acr_compensate(r, mode)
     kk = np.unique(np.r_[np.linspace(0, 1, 40) ** 2, 1.0])                      # 41 knots, dense in the shadows
     curve = np.c_[kk, np.interp(kk, xs, ys)].ravel()
     name = f'F828 {mode} SOOC'

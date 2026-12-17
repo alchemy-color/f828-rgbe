@@ -146,6 +146,9 @@ is left alone, subtracting it made the fit worse), plus earlier Passports and an
   the looks showed it departs from this model in a consistent way: greys darker at both ends (×0.80 in deep shadows,
   ×0.97 in the mids, ×0.93 in the whites) and, under tungsten, 4 % less saturation. The written tone curve and the
   tungsten table pre-compensate it; the highlight part fades out above 70 % so the top end keeps its roll-off.
+  Standard under tungsten got one more pass (`acr_feedback.table_feedback`): a smooth per-hue correction of its tungsten
+  table from a Camera Raw render of the SG against the camera JPEG; blues/cyans/purples rendered darker, more saturated
+  and up to 11° off. Predicted ΔE00 to the JPEG 3.55 → 2.7 (fitted on half the patches: the other half 3.5 → 2.85).
   Error to the camera JPEG (ΔE00 mean / 95th pct):
 
   | Look | Yuji D50 (4776 K) | 2536 K tungsten |

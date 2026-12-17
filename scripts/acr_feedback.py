@@ -46,3 +46,33 @@ def measure(tifs, dcps):
 if __name__ == '__main__':
     r = measure(*sys.argv[1:3]); json.dump(r, open(OUT, 'w'), indent=1)
     print('ratio', dict(zip(r['lum'][::4], r['ratio'][::4])), 'sat', r['sat'])
+
+
+def table_feedback(mode, shot, jpg_stem, tif, wb_xy, lam=2.0, lmin=25, keep=None):
+    """Per-hue correction of a look's tungsten table from one Camera Raw render of a chart: hue shift, saturation and
+    value ratios render -> camera JPEG at each patch, mapped back to the table's input HSV and smoothed into a 36 x 8
+    correction (identity where there are no patches). Patches darker than L* lmin left out (JPEG noise reduction)."""
+    from PIL import Image
+    sR = colour.RGB_COLOURSPACES['sRGB']
+    c = json.load(open(os.path.join(JL.ROOT, 'samples', 'charts.json')))[shot]; g = c['grids'][0]
+    P = CE.lattice(g['corners'], g['nx'], g['ny']) * 1.643 * 2
+    box = lambda im, dy=0, dx=0: np.array([np.median(im[int(y - dy) - 12:int(y - dy) + 12, int(x - dx) - 12:int(x - dx) + 12].reshape(-1, im.shape[2]), 0) for x, y in P])
+    a = PP.cctf_decoding(box(tifffile.imread(tif).astype(float) / 65535))
+    _, _, info = JL.samples(JL.cal_file(jpg_stem, 'SRF'), JL.cal_file(jpg_stem, 'JPG'))
+    jv = sR.cctf_decoding(box(np.asarray(Image.open(JL.cal_file(jpg_stem, 'JPG'))).astype(float) / 255, 2 * info['dy'], 2 * info['dx']))
+    j = colour.XYZ_to_RGB(colour.RGB_to_XYZ(jv, sR.whitepoint, CE.D50xy, sR.matrix_RGB_to_XYZ, 'Bradford'), PP.whitepoint, PP.whitepoint, PP.matrix_XYZ_to_RGB)
+    img = F.load4(JL.cal_file(shot, 'SRF'), half=True)[0]; x0, y0 = wb_xy
+    n = np.median(img[y0 - 10:y0 + 10, x0 - 10:x0 + 10].reshape(-1, 4), 0); n = n / n.max()
+    raw = np.array([np.median(img[int(y / 2) - 6:int(y / 2) + 6, int(x / 2) - 6:int(x / 2) + 6].reshape(-1, 4), 0) for x, y in P])
+    x = np.clip(JL.to_pp(raw, n) * 2 ** JL.EV, 1e-6, None)
+    d = dcp_read.read(os.path.join(JL.ROOT, 'data', 'looks', f'Sony DSC-F828 - {mode} SOOC.dcp'))
+    k = np.array(d['ToneCurve']).reshape(-1, 2); inv = lambda v: np.interp(np.clip(v, 0, 1), k[:, 1], k[:, 0])
+    ha, sa, va = JL.rgb_to_hsv(np.clip(a, 1e-6, None)); hj, sj, vj = JL.rgb_to_hsv(np.clip(j, 1e-6, None))
+    hx, sx, vx = JL.rgb_to_hsv(x)
+    Lj = colour.XYZ_to_Lab(colour.RGB_to_XYZ(j, PP.whitepoint, PP.whitepoint, PP.matrix_RGB_to_XYZ), CE.D50xy)[:, 0]
+    ok = (Lj > lmin) & (sx > 0.05) & (a.max(1) < 0.97) & (j.max(1) < 0.97)
+    if keep is not None: ok &= keep
+    dh = np.mod(hj - ha + 3, 6) - 3; rs = sj / sa; rv = inv(vj) / np.clip(inv(va), 1e-6, None)
+    ytar = JL.hsv_to_rgb(hx + dh, np.clip(sx * rs, 0, 1), vx * rv)
+    C = JL.fit_lut(x[ok], ytar[ok], lam=lam)
+    return C, int(ok.sum())
