@@ -194,14 +194,14 @@
     <li><b>Neural denoise</b> (Detail, off by default): a neural network trained on real raw noise (RawNIND, the model darktable uses)
     cleans the image before it is written, at the chosen amount. The DNG then holds denoised pixels, so it opens clean in every app,
     Resolve included; the alternative is Lightroom's own Denoise on a normal DNG. Adds <code>nr50</code> etc. to the file name.</li>
-    <li><b>Half size</b>: exact colour without demosaicing, a quarter of the pixels. <b>EV</b>: extra exposure written into the DNG (no clipping).</li>
+    <li><b>EV</b>: extra exposure written into the DNG (no clipping).</li>
   </ul>
 
   <h2>Output</h2>
   <ul>
     <li>Output folder (<b>Choose…</b>, <b>Show</b>) or <b>Save next to each raw</b>.</li>
-    <li>File names carry every option, e.g. <code>DSC01867_bayer_adobe_daylight_real-sooc_full.dng</code>:
-    output type, white balance, profile, size, extra EV. Each DNG also stores these options inside it,
+    <li>File names carry every option, e.g. <code>DSC01867_bayer_adobe_daylight_real-sooc.dng</code>:
+    output type, white balance, profile, extra EV. Each DNG also stores these options inside it,
     and a small preview so file browsers show a thumbnail.</li>
     <li><b>If the file exists</b>: add a number, overwrite, or skip.</li>
   </ul>
@@ -291,7 +291,7 @@
   <details class="panel" open><summary title="DNG type, size, folder and file name">Export</summary><div class="pbody">
     <div class="seg" id="modeseg"><button data-v="bayer" title="Re-mosaicked RGGB raw: opens in Resolve and nearly every raw app" class="on">Bayer (RGGB)</button><button data-v="linear" title="Already demosaiced 3-channel raw: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
     <div class="note">Bayer: Resolve + most apps. Linear: Camera Raw, Lightroom.</div>
-    <div class="row"><label class="grow"><input type="checkbox" id="half" title="Half the width and height: exact colour per 2×2 sensor cell, no demosaicing"> Half size</label><label class="l" style="grid-template-columns:24px 64px">EV <input type="number" id="xev" title="Extra exposure stored in the DNG (BaselineExposure), in stops. No clipping" step="0.1" value="0"></label></div>
+    <div class="row"><input type="checkbox" id="half" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px">EV <input type="number" id="xev" title="Extra exposure stored in the DNG (BaselineExposure), in stops. No clipping" step="0.1" value="0"></label></div>
     <div class="note" id="combonote" style="color:var(--warn)"></div>
     <label><input type="checkbox" id="beside" title="Write each DNG in the folder of its raw instead of the output folder"> Save next to each raw</label>
     <div class="row" id="outrow"><input class="grow" type="text" id="out" title="Folder the DNGs are written to (created on the first conversion)"><button class="sm" id="choose" title="Choose the output folder">Choose…</button><button class="sm" id="revealOut" title="Open the output folder in Finder">Show</button></div>
@@ -617,7 +617,7 @@ function namePreview() {
   const ev = +$('#xev').value || 0, dcpOpt = $('#dcp').selectedOptions[0];
   const o = {mode, proj: $('#proj').value, wb: (wbMode === 'pick' && f && picks[f.path]) ? 'grey' : (wbMode === 'pick' || wbMode === 'asshot' ? (lastStats.wb_setting || 'daylight') : wbMode),
              profile: $('#dcp').value ? dcpOpt.textContent.split(' (')[0].toLowerCase().replace(/ /g, '-') : 'calibrated',
-             size: $('#half').checked ? 'half' : 'full', lens: $('#lens').checked ? 'lens' : '', dn: dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev: ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : '',
+             size: $('#half').checked ? 'half' : '', lens: $('#lens').checked ? 'lens' : '', dn: dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev: ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : '',
              date: f ? new Date(f.mtime * 1000).toISOString().slice(0, 10).replace(/-/g, '') : 'YYYYMMDD', stem};
   o.opts = [o.mode, o.proj, o.wb, o.profile, o.size, o.lens, o.dn, o.ev].filter(Boolean).join('_');
   const pat = $('#naming').value === 'custom' ? ($('#namingCustom').value || '{stem}_{opts}') : $('#naming').value;

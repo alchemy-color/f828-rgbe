@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=21">
+<link rel="stylesheet" href="style.css?v=22">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -81,7 +81,7 @@
         <li><b>Lens corrections</b>: distortion and colour fringes for the photo's focal length, applied by Camera Raw, Lightroom and Apple
         apps (Resolve ignores them).</li>
         <li><b>Bayer</b> DNGs open in Resolve and nearly everything; <b>Linear</b> ones in Camera Raw, Lightroom, LibRaw.
-        <b>Half size</b>: exact colour, a quarter of the pixels (use with Linear). <b>EV</b>: exposure stored in the DNG.</li>
+        <b>EV</b>: exposure stored in the DNG.</li>
         <li><b>Rotate</b> (⟲ ⟳ or [ ]): written as the DNG's orientation.</li>
         <li><b>Neural denoise</b>: darktable's RawNIND model runs in the page (WebGPU on the graphics card where the browser has it,
         else the processor) and the denoised pixels go into the DNG. The first use downloads the 30 MB model; a full photo takes
@@ -124,7 +124,7 @@
     <label title="Distortion + lateral chromatic aberration for the photo's focal length"><input type="checkbox" id="lens" checked> Remove distortion and colour fringes</label></div></details>
   <details class="panel" open><summary title="DNG type, size and name">Export</summary><div class="pbody">
     <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Re-mosaicked RGGB: Resolve and nearly all apps">Bayer (RGGB)</button><button data-v="linear" title="3 samples per pixel: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
-    <div class="row"><label class="grow" title="Exact colour per 2×2 cell, a quarter of the pixels"><input type="checkbox" id="half"> Half size</label><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label></div>
+    <div class="row"><input type="checkbox" id="half" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0"></label></div>
     <div class="note" id="combonote" style="color:var(--warn)"></div>
     <div class="note mono" id="namePreview" style="word-break:break-all;font-family:ui-monospace,Menlo,monospace"></div>
   </div></details>
@@ -137,6 +137,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=21"></script>
+<script type="module" src="app.js?v=22"></script>
 </body>
 </html>
