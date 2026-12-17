@@ -110,12 +110,12 @@ def de(Xa, Xb): return colour.delta_E(colour.XYZ_to_Lab(Xa, D50xy), colour.XYZ_t
 
 
 def evaluate(shot, cfg):
-    img = np.load(cache) if os.path.exists(cache := f'/tmp/f828_{shot}.npy') else F.load4(os.path.join(ROOT, 'samples', shot + '.SRF'), half=True)[0]
+    img = np.load(cache) if os.path.exists(cache := f'/tmp/f828_{shot}.npy') else F.load4(os.path.join(ROOT, cfg.get('src', f'samples/{shot}.SRF')), half=True)[0]
     np.save(cache, img)
     ref = cgats_lab(REF[cfg['chart']])
     C, names, page, pts = extract(img, cfg['grids'])
     Xr = colour.Lab_to_XYZ(np.array([ref[n] for n in names]), D50xy)
-    light = cfg.get('light') or LIGHT
+    light = LIGHT or (os.path.join(ROOT, cfg['light']) if cfg.get('light') else None)
     if light:                                                                  # chart spectra x measured light, adapted to D50
         Xr, Xw = ref_under_light(cfg['chart'], names, light)
     clip = C.max(1) > 0.97

@@ -128,10 +128,43 @@ def calibration(proj, look=False):
                                                  if not proj.startswith('edn-') else __import__('emerald_dn').fm_full(key))
             X = (raw / n4) @ fm4.T
         FM = CE.fit(wb3, X, M, lam=0, white=np.ones(3))
-        CM = np.diag(n3) @ np.linalg.inv(FM) @ Bm; CM = CM / (CM @ Xw).max()
-        slots[code] = (CM, FM, n3 / n3.max(), _cct(L))
-    _cache[ck] = cal = {'P': P, 'n_ref': n_ref, 'slots': slots, 'suffix': suffix}
+        slots[code] = [FM, n3, Bm, Xw, _cct(L)]
+    cal = {'P': P, 'n_ref': n_ref, 'suffix': suffix, 'slots': {c: (None, v[0], None, v[4]) for c, v in slots.items()}}
+    Mc = np.eye(3) if look else chart_correction(cal)
+    for code, (FM, n3, Bm, Xw, T) in slots.items():
+        FM = Mc @ FM; CM = np.diag(n3) @ np.linalg.inv(FM) @ Bm; CM = CM / (CM @ Xw).max()
+        slots[code] = (CM, FM, n3 / n3.max(), T)
+    cal['slots'] = slots; _cache[ck] = cal
     return cal
+
+
+CHART_PATCHES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'results', 'chart_patches.json')
+
+
+def chart_correction(cal, shots=None, lam=0.02, wY=0.05):
+    """White-preserving 3x3 (XYZ D50) fitted to the real chart shots (results/chart_patches.json, from
+    scripts/chart_patches.py), applied to both slots' ForwardMatrix of the Calibrated profile. The matrices above come
+    from the estimated sensitivities (~9 % rms error) or, for the Adobe projection, Adobe's bare matrix, which twists
+    hues by ~6 deg without Adobe's tables. Ridge towards identity (lam) keeps it smooth; patches weighted per shot and
+    by 1/(Y + wY), so dark colours count about as much as light ones. Leave-one-shot-out dE00 (Adobe projection):
+    2.5-3.2 -> 1.7-2.5."""
+    import chart_eval as CE
+    if not os.path.exists(CHART_PATCHES): return np.eye(3)
+    D = json.load(open(CHART_PATCHES)); A, B, W = [], [], []
+    for s in (shots or D):
+        d = D[s]; X = np.array(d['XYZ']); A.append(chart_predict(cal, d)); B.append(X)
+        W.append(np.ones(len(X)) / len(X) / (X[:, 1] + wY))
+    A, B, W = np.vstack(A), np.vstack(B), np.concatenate(W)
+    return CE.fit(A, B, np.eye(3), lam=lam, white=CE.D50, wts=W / W.mean())
+
+
+def chart_predict(cal, d):
+    """XYZ D50 that a DNG with these slots renders for a shot's patches (slot FMs interpolated by 1/CCT, as the DNG SDK)."""
+    P, nr = cal['P'], cal['n_ref']; cam, n4 = np.array(d['cam']), np.array(d['n4'])
+    wb3 = ((cam * n4 / nr) @ P.T) / (P @ (n4 / nr))
+    T17, T21 = cal['slots'][17][3], cal['slots'][21][3]
+    w = float(np.clip((1 / d['cct'] - 1 / T21) / (1 / T17 - 1 / T21), 0, 1))
+    return wb3 @ (w * cal['slots'][17][1] + (1 - w) * cal['slots'][21][1]).T
 
 
 def as_shot(cal, n_scene):

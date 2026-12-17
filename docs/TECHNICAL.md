@@ -124,7 +124,12 @@ fringes at sharp edges: experimental.
 The Profile option embeds a look (DCP LookTable + tone curve) in the DNG for Camera Raw and Lightroom; Resolve reads the
 matrices only. With a look, the DNG's matrices are refitted to Adobe's 4-colour ForwardMatrix on every projection, the
 colour the look tables were built for.
-- **Calibrated**: no table, the DNG's own matrices (dual-illuminant measurements under D50 and Std. A are coming).
+- **Calibrated**: no table, the DNG's own matrices. Both slots get one white-preserving 3×3 correction fitted to the
+  real chart shots (3 Passports + 1 ColorChecker SG under measured daylight and a 4800 K light;
+  `scripts/chart_patches.py` → `results/chart_patches.json`, `wbcal.chart_correction`). Without it, the Adobe projection's
+  matrices are Adobe's bare matrix, which turns every hue by about +5° when Adobe's tables are left out. Leave-one-shot-out
+  ΔE00: 2.5–3.2 → 1.7–2.5 (Adobe projection); 1.7–2.6 → 1.6–2.5 (R,G,B). Dual-illuminant measurements under D50 and
+  Std. A are coming.
 - **Real SOOC / Standard SOOC**: the F828's own JPEG in that colour mode. Fitted from raw + JPEG pairs of a Passport
   under one high-CRI 4800 K light: the JPEG is a plain crop of the raw, matched block by block (12×12 px, flat blocks only).
   A monotone tone curve on the greys of an 11-frame bracket (1/15–0.6 s), +1.5 EV profile exposure offset, then a smooth
