@@ -151,3 +151,9 @@ true 496), over-subtracting R and G so shadows turn blue. The converter takes th
   (shown as "Negative in 3ch" in the app).
 - Column noise in deep shadows (in the raw).
 - The Daylight preset comes from one photo; a grey-card shot would confirm it.
+- **Camera Raw's "As Shot" on the original SRF is off.** With the camera's custom white balance set on a white card,
+  Camera Raw reads As Shot as 5450 K / +30 and renders a yellow image; a grey picked in the same frame gives
+  4850 K / +42. The SRF stores the camera's multipliers (`WBRedAsShot` / `WBBlueAsShot`, e.g. 405 / 744 on 256), but they
+  do not match the raw's grey (they apply to the camera's own processing, not to the raw channels), and they stay the
+  same for every frame of a custom-WB session. So the converter does not use them: set white balance from a preset or a
+  grey you pick (W). Comparing SRF and DNG? Pick white balance on the same grey patch in both.
