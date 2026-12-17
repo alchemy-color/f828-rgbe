@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=35';
-import * as K from './convert.js?v=35';
-import * as DN from './denoise.js?v=35';
+import {decode, readMeta, thumbBlob} from './srf.js?v=37';
+import * as K from './convert.js?v=37';
+import * as DN from './denoise.js?v=37';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -72,14 +72,14 @@ async function refresh() {
   const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : (+$('#ev').value);
   let cam = null; const Lr = ednL(p, n, pr, Lb, full);
   if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr, Lr, full); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
-  const prof = {look: $('#look').value, ev: (+$('#xev').value || 0) + ($('#auto').checked ? 0 : +$('#ev').value)};   // as Camera Raw opens the DNG
+  const aev = $('#autoev').checked, prof = {look: $('#look').value, ev: (+$('#xev').value || 0) + ($('#auto').checked || aev ? 0 : +$('#ev').value), auto: aev};   // as Camera Raw opens the DNG
   const {image, ev: e2} = K.render(C, Lr, pr, n, full && $('#auto').checked ? lastEV : ev, p.rot, cam, prof);
   if (!full) lastEV = e2;
   const cv = document.createElement('canvas'); cv.width = image.width; cv.height = image.height; cv.getContext('2d').putImageData(image, 0, 0);
   const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
   const img = $('#prev'), old = img.src; img.onload = () => { histogram(image); applyZ(); if (old.startsWith('blob:')) URL.revokeObjectURL(old); };
   img.src = URL.createObjectURL(blob); img.style.display = 'block'; shownFull = full;
-  const pe = $('#auto').checked ? 0 : +$('#ev').value; if ($('#auto').checked) $('#ev').value = 0;
+  const pe = $('#auto').checked ? 0 : aev ? Math.round((e2 - (+$('#xev').value || 0)) * 10) / 10 : +$('#ev').value; $('#ev').value = pe;
   if (document.activeElement !== $('#evout')) $('#evout').value = pe.toFixed(1);
   stats(p, n, pr); namePreview(); $('#spin').textContent = '';
 }
@@ -217,8 +217,9 @@ seg('#wbseg', v => { if (v === 'pick' && !(photos[cur] && photos[cur].pick)) { s
 seg('#modeseg', v => { mode = v; comboNote(); namePreview(); });
 seg('#viewseg', v => setView(v));
 function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display = v === 'help' ? 'block' : 'none'; $('#tech').style.display = v === 'tech' ? 'block' : 'none'; if (v === 'tech') drawTech(); $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); }
-$('#auto').addEventListener('change', refresh);
-let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; clearTimeout(evT); evT = setTimeout(refresh, 120); });
+$('#auto').addEventListener('change', () => { if ($('#auto').checked) $('#autoev').checked = false; refresh(); });
+$('#autoev').addEventListener('change', () => { if ($('#autoev').checked) $('#auto').checked = false; refresh(); });
+let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#autoev').checked = false; clearTimeout(evT); evT = setTimeout(refresh, 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
 ['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
 let xevT; $('#xev').addEventListener('input', () => { clearTimeout(xevT); xevT = setTimeout(refresh, 200); });
@@ -304,7 +305,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=35')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=37')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -364,7 +365,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=35')).json();
+  C = await (await fetch('calib.json?v=37')).json();
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   let lastLook = $('#look').value;
@@ -384,7 +385,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // reset buttons: preview exposure, denoise, DNG exposure (EV)
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
-$('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = true; fire('#auto', 'change'); });
+$('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#autoev').checked = false; $('#auto').checked = true; fire('#auto', 'change'); });
 $('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
 $('#xevreset').addEventListener('click', () => { $('#xev').value = 0; fire('#xev', 'input'); });
 
@@ -425,7 +426,7 @@ function wbPaste() {
 }
 $('#wbcopy').addEventListener('click', wbCopy); $('#wbpaste').addEventListener('click', wbPaste);
 // typed values (Enter or leaving the field applies; ↑ ↓ step)
-$('#evout').addEventListener('change', () => { const v = Math.min(6, Math.max(-4, +$('#evout').value || 0)); $('#ev').value = v; $('#auto').checked = false; refresh(); });
+$('#evout').addEventListener('change', () => { const v = Math.min(6, Math.max(-4, +$('#evout').value || 0)); $('#ev').value = v; $('#auto').checked = false; $('#autoev').checked = false; refresh(); });
 $('#dnout').addEventListener('change', () => { const v = Math.min(100, Math.max(5, Math.round((+$('#dnout').value || 50) / 5) * 5)); $('#dnamt').value = v; fire('#dnamt', 'input'); });
 document.querySelectorAll('.slider .num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') { el.blur(); } }));
 // double-click a slider's name to reset it (Lightroom)

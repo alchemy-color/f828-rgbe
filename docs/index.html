@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=35">
+<link rel="stylesheet" href="style.css?v=37">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -76,6 +76,8 @@
         Lightroom's and set a <i>Custom</i> white balance for the photo; so does the <b>white-balance picker</b> (eyedropper button
         or W, then click a grey or white area). <b>Copy</b> / <b>Paste</b> (⌘/Ctrl + Shift + C / V) carry it to the ticked photos.</li>
         <li><b>Sliders</b>: type a value in the box beside a slider (↑ ↓ step it); double-click a slider or its name to reset it.</li>
+        <li><b>Auto exposure</b> (Preview only): brightens or darkens each photo on screen so its mid-tones sit at middle grey,
+        highlights rolled off. Like the slider, it is not written to the DNG.</li>
         <li><b>Preview only</b>: the Exposure slider only brightens the photo on screen, like Camera Raw's; it is not written to
         the DNG. Everything else is: the white balance as the DNG's starting (As Shot) white, the profile, denoise,
         rotation, type and EV.</li>
@@ -115,6 +117,7 @@
     <div class="note">How the photo is shown here. Not written to the DNG.</div>
     <div class="slider"><span title="Double-click to reset">Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Like Camera Raw's Exposure slider: brightens the preview only, the DNG is not changed. Double-click = 0"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" title="Type a value (Enter), or ↑ ↓ for ±0.1"></div>
     <label style="margin-top:0" title="Show the photo at the brightness Camera Raw opens the DNG with. Untick to use the Exposure slider (preview only)"><input type="checkbox" id="auto" checked> As the DNG opens (exposure 0)</label>
+    <label style="margin-top:0" title="Brighten or darken each photo on screen so its mid-tones sit at middle grey, highlights rolled off (preview only; the DNG is unchanged)"><input type="checkbox" id="autoev"> Auto exposure</label>
     <div class="row"><span class="grow"></span><button class="mini" id="evreset" title="Preview exposure back to 0">Reset</button></div>
   </div></details>
   <details class="panel" open><summary title="Stored in the DNG as its starting white balance">White balance</summary><div class="pbody">
@@ -151,6 +154,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=35"></script>
+<script type="module" src="app.js?v=37"></script>
 </body>
 </html>

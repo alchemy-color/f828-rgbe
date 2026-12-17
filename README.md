@@ -16,8 +16,8 @@ with colour fitted to this camera, and documents how the fourth channel can and 
 raws are never uploaded, and nothing about you or your photos is captured, stored or logged. No accounts, cookies,
 analytics or trackers.
 
-The sample raw DSC01867 (sunlit white walls) with each embedded profile, as Camera Raw opens the DNG (rendered with
-the converter's preview, within about 1 ΔE00 of Camera Raw):
+The sample raw DSC01867 (sunlit white walls, shot at −1 EV) with each embedded profile, rendered with the converter's
+preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +1.4 EV for the SOOC looks, +2.9 for Calibrated:
 
 | Real SOOC | Standard SOOC | Calibrated | Calibrated linear |
 |---|---|---|---|

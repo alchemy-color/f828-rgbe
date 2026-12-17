@@ -198,10 +198,16 @@ function toneApply(o, i, T) {   // Adobe RGB tone: curve on max and min, the mid
 // cam: optional white-balanced 3ch image (project3 / AsShotNeutral, e.g. denoised) to render instead of the 4ch one
 // prof: render through the DNG's profile (profileOf) instead of a plain linear sRGB view with auto exposure
 export function render(C, L, proj, n, ev = null, rot = 0, cam = null, prof = null) {
-  const pf = prof ? profileOf(C, proj, n, prof) : null;
+  let pf = prof ? profileOf(C, proj, n, prof) : null;
   const p = pf ? pf.p : C.projections[proj], N = L.w * L.h, rgb = new Float32Array(N * 3), Y = new Float32Array(N);
   if (pf) {
     const pre = pf.p, {M} = cam ? {M: sceneFM(C, pre, n).FM} : renderMatrix(C, pre, n), A = mm(XYZ_D50_TO_PP, M), nc = cam ? 3 : 4, src = cam || L.img;
+    if (prof.auto) {   // auto exposure (preview): scene luminance before the tone curve; median -> 18 %, the shoulder keeps highlights
+      const ys = [], yr = PP_TO_XYZ[1];
+      for (let i = 0; i < N; i += 11) { let y = 0; for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); y += yr[k] * Math.max(0, s); } ys.push(y * pf.gain); }
+      const m = percentile(ys, 50), h = percentile(ys, 99.5), e = Math.max(-3, Math.min(4, Math.min(Math.log2(0.18 / Math.max(m, 1e-5)), Math.log2(1.6 / Math.max(h, 1e-5)))));
+      prof = {...prof, ev: (prof.ev || 0) + Math.round(e * 10) / 10}; pf = profileOf(C, proj, n, prof);
+    }
     for (let i = 0; i < N; i++) {
       for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); rgb[i * 3 + k] = Math.max(0, s * pf.gain); }
       if (pf.shoulder) { const {W, t} = pf.shoulder, j = i * 3, m = Math.max(rgb[j], rgb[j + 1], rgb[j + 2]);
