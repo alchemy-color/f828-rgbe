@@ -39,18 +39,17 @@ the converter's preview, within about 1 ΔE00 of Camera Raw):
   is clean in every app. Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
   AI **Denoise** (Enhance) on them (not on Linear 3ch DNGs, which are already demosaiced).
 - **A Lightroom-style app.** Folders, filmstrip, loupe with zoom, info overlay and white-balance picker, histogram,
-  rotation, batch conversion, file names that record every option, and a Tech view of the sensor's spectral curves.
-- **Camera Raw profiles** for the converted DNGs, to install as well as embed.
+  rotation, batch conversion, file names that record every option, a Tech view of the sensor's spectral curves, and
+  Camera Raw profiles to install as well as embed.
 
 ## Quick start
-**Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. Same colour,
-white balance, lens corrections and DNGs as the desktop app (verified identical tags, pixel values within 1/65535);
-neural denoise runs in the page too (WebGPU; about 4 s a photo on a recent Mac, same result as the desktop app).
-**Adobe Standard** can't be shipped with the page (it is Adobe's): load your own copy from Camera Raw's
-`CameraProfiles/Adobe Standard` folder and the page embeds it; the file is read in the page and never uploaded. The
-desktop app finds it by itself. The Exposure slider only changes the preview; white balance is stored as the DNG's
-As Shot (starting) white, and the pixels are not white-balanced. Other colour mixes
-(R,G,B only, per-light optima, emerald denoise) remain available from the command line (`--proj`).
+**Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. The DNGs are
+the desktop app's (identical tags, pixels within 1/65535), neural denoise included (WebGPU, about 4 s a photo).
+- The preview shows the DNG through the chosen profile, as Camera Raw opens it. Its Exposure slider is preview only;
+  white balance goes into the DNG as its As Shot (starting) value.
+- **Adobe Standard** is Adobe's and can't be shipped: choose *load yours* and pick `Sony DSC-F828 Adobe Standard.dcp`
+  from Camera Raw's `CameraProfiles/Adobe Standard` folder. It is read in the page, never uploaded. The desktop app
+  finds it by itself.
 
 **Desktop app** (Python):
 ```bash
@@ -93,9 +92,9 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `docs/` | [TECHNICAL.md](docs/TECHNICAL.md) (method and results), [SOURCES.md](docs/SOURCES.md) |
 
 ## Status and limits
-- **Coming:** the calibration will be updated with dedicated chart and spectrometer measurements under more lights:
-  **D50** (Yuji LED), **Standard Illuminant A** (tungsten) and **common household LEDs**. Today the colour is fitted
-  from two daylight chart shots, and the other lights are simulated with CIE illuminants.
+- **Coming:** calibration under common household LEDs. Daylight, a D50 LED and tungsten are measured.
+- Other colour mixes (R,G,B only, per-light optima, emerald denoise) are command-line only (`--proj`); see
+  [TECHNICAL](docs/TECHNICAL.md).
 - The spectral sensitivities are **estimated** from two chart shots (no monochromator measurement exists for this
   sensor). Their shapes agree with the curves Lelong et al. measured in 2008.
 - The F828's deep shadows show the sensor's own column noise (faint vertical lines); it is in the raw.
