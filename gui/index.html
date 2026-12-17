@@ -651,7 +651,8 @@ let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').value = $('#d
 function setDefaults() {
   wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); mode = 'bayer'; setSeg('#modeseg', 'bayer');
   $('#emerald').checked = true; $('#method').value = 'adobe'; $('#light').value = 'daylight';
-  $('#dcp').value = ''; $('#half').checked = false; $('#lens').checked = false; $('#xev').value = 0;
+  { const real = [...$('#dcp').options].find(o => /^Real/.test(o.textContent) && !o.disabled); $('#dcp').value = real ? real.value : ''; }   // default look: Real SOOC
+  $('#half').checked = false; $('#lens').checked = false; $('#xev').value = 0;
   $('#dn').checked = false; $('#dnamt').value = 50; $('#dnout').value = 50; setProj();
 }
 function setProj() {

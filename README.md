@@ -65,6 +65,7 @@ Figures: `scripts/emerald_figs.py`.
 ## Quick start
 **Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. The DNGs are
 the desktop app's (identical tags, pixels within 1/65535), neural denoise included (WebGPU, about 4 s a photo).
+- Defaults: **Real SOOC** profile (the camera's own JPEG look) and Auto exposure in the preview.
 - The preview shows the DNG through the chosen profile, as Camera Raw opens it. Its Exposure slider is preview only;
   white balance goes into the DNG as its As Shot (starting) value.
 - **Adobe Standard** is Adobe's and can't be shipped: choose *load yours* and pick `Sony DSC-F828 Adobe Standard.dcp`

@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=37';
-import * as K from './convert.js?v=37';
-import * as DN from './denoise.js?v=37';
+import {decode, readMeta, thumbBlob} from './srf.js?v=39';
+import * as K from './convert.js?v=39';
+import * as DN from './denoise.js?v=39';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -220,7 +220,7 @@ function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display 
 $('#auto').addEventListener('change', () => { if ($('#auto').checked) $('#autoev').checked = false; refresh(); });
 $('#autoev').addEventListener('change', () => { if ($('#autoev').checked) $('#auto').checked = false; refresh(); });
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#autoev').checked = false; clearTimeout(evT); evT = setTimeout(refresh, 120); });
-$('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
+$('#ev').addEventListener('dblclick', () => $('#evreset').click());
 ['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
 let xevT; $('#xev').addEventListener('input', () => { clearTimeout(xevT); xevT = setTimeout(refresh, 200); });
 function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
@@ -305,7 +305,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=37')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=39')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -365,9 +365,10 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=37')).json();
+  C = await (await fetch('calib.json?v=39')).json();
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
+  { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC
   let lastLook = $('#look').value;
   $('#look').addEventListener('change', () => {
     if ($('#look').value === 'load') { $('#look').value = lastLook; $('#dcpfile').value = ''; $('#dcpfile').click(); return; }
@@ -385,7 +386,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // reset buttons: preview exposure, denoise, DNG exposure (EV)
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
-$('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#autoev').checked = false; $('#auto').checked = true; fire('#auto', 'change'); });
+$('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = false; $('#autoev').checked = true; fire('#autoev', 'change'); });   // back to the default: Auto
 $('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
 $('#xevreset').addEventListener('click', () => { $('#xev').value = 0; fire('#xev', 'input'); });
 

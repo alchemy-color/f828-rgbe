@@ -163,12 +163,16 @@ export function profileOf(C, proj, n, prof) {
   const out = {p, gain: 2 ** (be + (look ? look.ev_offset || 0 : 0) + (prof.ev || 0)),
     curve: lin ? null : curveLUT(look && look.curve ? look.curve : C.acr_curve), hsm: null, lut: null};
   if (look && look.lut) out.lut = {HD: look.lut.dims[0], SD: look.lut.dims[1], VD: look.lut.dims[2] || 1, t: Float32Array.from(look.lut.t), srgb: look.lut.enc === 1};
-  // highlight roll-off for added exposure (like Camera Raw's Exposure slider): above a knee the brightest channel is
-  // compressed towards a level just below the curve's white (98.5 % out), so it never quite clips; it eases in with
-  // the added exposure (none at 0, full from +1.5 EV)
+  // highlight roll-off for added exposure (like Camera Raw's Exposure slider): instead of clipping, highlights are
+  // compressed into the range below the curve's white. Above a knee at 70 % of white, an exponential shoulder (slope 1 at
+  // the knee) maps everything up to the brightest value the raw can hold (clip x the added exposure) onto knee..white, so
+  // only clipped raw reaches white; colours fade towards white over the top of the shoulder, like Lightroom's highlights.
+  // At exposure 0 there is nothing to compress and the preview is Camera Raw's.
   const e = prof.ev || 0;
-  if (e > 0) { let W = 0.985; if (out.curve) { const i = out.curve.findIndex(v => v >= 0.985); if (i > 0) W = i / 4096; }
-    out.shoulder = {W, t: W * (1 - 0.5 * Math.min(1, e / 1.5))}; }
+  if (e > 0.05) { let W = 1; if (out.curve) { const i = out.curve.findIndex(v => v >= 0.999); if (i > 0) W = i / 4096; }
+    const k = 0.7 * W, S = W * 2 ** e, r = (S - k) / (W - k);   // shoulder: f(x) = (1 - e^-ax) / (1 - e^-a), f'(0) = r
+    let a = 1; for (let it = 0; it < 60; it++) { const g = a / (1 - Math.exp(-a)) - r, d = (1 - Math.exp(-a) - a * Math.exp(-a)) / (1 - Math.exp(-a)) ** 2; a -= g / d; if (a < 1e-4) { a = 1e-4; break; } }
+    out.shoulder = {W, k, S, a, na: 1 - Math.exp(-a)}; }
   if (look && look.hsm) {
     const T = cctOf(C, n), s1 = p.slots['17'], s2 = p.slots['21'], w = Math.min(1, Math.max(0, (1 / T - 1 / s2.T) / (1 / s1.T - 1 / s2.T)));
     out.hsm = {HD: look.hsm.dims[0], SD: look.hsm.dims[1], VD: 1, t: Float32Array.from(look.hsm.t1, (v, i) => w * v + (1 - w) * look.hsm.t2[i])};
@@ -210,8 +214,10 @@ export function render(C, L, proj, n, ev = null, rot = 0, cam = null, prof = nul
     }
     for (let i = 0; i < N; i++) {
       for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); rgb[i * 3 + k] = Math.max(0, s * pf.gain); }
-      if (pf.shoulder) { const {W, t} = pf.shoulder, j = i * 3, m = Math.max(rgb[j], rgb[j + 1], rgb[j + 2]);
-        if (m > t) { const f = (t + (W - t) * Math.tanh((m - t) / (W - t))) / m; rgb[j] *= f; rgb[j + 1] *= f; rgb[j + 2] *= f; } }
+      if (pf.shoulder) { const {W, k, S, a, na} = pf.shoulder, j = i * 3, m = Math.max(rgb[j], rgb[j + 1], rgb[j + 2]);
+        if (m > k) { const x = Math.min(1, (m - k) / (S - k)), y = k + (W - k) * (1 - Math.exp(-a * x)) / na, f = y / m;
+          const u = Math.min(1, Math.max(0, ((y - k) / (W - k) - 0.4) / 0.6)), d = 0.65 * u * u * (3 - 2 * u);   // fade to white
+          for (let c = 0; c < 3; c++) rgb[j + c] = rgb[j + c] * f * (1 - d) + y * d; } }
       if (pf.hsm) hsmApply(rgb, i * 3, pf.hsm);
       if (pf.lut) hsmApply(rgb, i * 3, pf.lut);
       if (pf.curve) toneApply(rgb, i * 3, pf.curve); else for (let k = 0; k < 3; k++) rgb[i * 3 + k] = Math.min(1, rgb[i * 3 + k]);
