@@ -95,10 +95,59 @@ export function project3(C, L, proj) {
   for (let i = 0; i < N; i++) { const o = i * 4; for (let k = 0; k < 3; k++) out[i * 3 + k] = PP[k][0] * L.img[o] + PP[k][1] * L.img[o + 1] + PP[k][2] * L.img[o + 2] + PP[k][3] * L.img[o + 3]; }
   return out;
 }
+// ---------- profile preview: the DNG as Camera Raw renders it (dng_reference: ProPhoto linear -> HueSatMap -> RGB tone) ----------
+const PP_TO_XYZ = [[0.7976749, 0.1351917, 0.0313534], [0.2880402, 0.7118741, 0.0000857], [0, 0, 0.8252100]];
+const XYZ_D50_TO_PP = inv3(PP_TO_XYZ), PP_TO_SRGB = mm(XYZ_D50_TO_SRGB, PP_TO_XYZ);
+function curveLUT(flat) {   // DCP ProfileToneCurve pairs -> 4096-entry table (linear interpolation, like the DNG SDK's spline at this density)
+  const t = new Float32Array(4097); let j = 0;
+  for (let i = 0; i <= 4096; i++) { const x = i / 4096; while (j < flat.length / 2 - 2 && flat[2 * j + 2] < x) j++;
+    const x0 = flat[2 * j], y0 = flat[2 * j + 1], x1 = flat[2 * j + 2], y1 = flat[2 * j + 3]; t[i] = y0 + (y1 - y0) * Math.min(1, Math.max(0, (x - x0) / Math.max(x1 - x0, 1e-9))); }
+  return t;
+}
+// prof: {look: index | '' | 'lin', ev}: what the DNG's profile does, at Camera Raw exposure ev (0 = as the DNG opens)
+export function profileOf(C, proj, n, prof) {
+  const lin = prof.look === 'lin', look = prof.look !== '' && !lin ? C.looks[+prof.look] : null, p0 = C.projections[proj];
+  const p = look ? {...p0, slots: p0.look_slots} : p0;
+  const be = (C.native_ev ?? p0.native_ev ?? -1.28) - Math.log2(Math.max(...mv(p0.P, n.map((v, i) => v / p0.n_ref[i]))));   // the DNG's BaselineExposure
+  const out = {p, gain: 2 ** (be + (look ? look.ev_offset : 0) + (prof.ev || 0)),
+    curve: lin ? null : curveLUT(look ? look.curve : C.acr_curve), hsm: null};
+  if (look && look.hsm) {
+    const T = cctOf(C, n), s1 = p.slots['17'], s2 = p.slots['21'], w = Math.min(1, Math.max(0, (1 / T - 1 / s2.T) / (1 / s1.T - 1 / s2.T)));
+    out.hsm = {HD: look.hsm.dims[0], SD: look.hsm.dims[1], t: Float32Array.from(look.hsm.t1, (v, i) => w * v + (1 - w) * look.hsm.t2[i])};
+  }
+  return out;
+}
+function hsmApply(o, i, H) {   // in place on o[i..i+2]: Adobe HSV, bilinear in hue x sat
+  const r = o[i], g = o[i + 1], b = o[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (mx <= 0) return;
+  let h = d > 0 ? (mx === r ? (g - b) / d : mx === g ? 2 + (b - r) / d : 4 + (r - g) / d) : 0; if (h < 0) h += 6;
+  let s = d / mx; const hs = h * H.HD / 6, h0 = Math.floor(hs) % H.HD, hf = hs - Math.floor(hs), h1 = (h0 + 1) % H.HD;
+  const ss = s * (H.SD - 1), s0 = Math.min(Math.floor(ss), H.SD - 2), sf = ss - s0, t = H.t;
+  const e = k => (1 - hf) * (1 - sf) * t[(h0 * H.SD + s0) * 3 + k] + (1 - hf) * sf * t[(h0 * H.SD + s0 + 1) * 3 + k] + hf * (1 - sf) * t[(h1 * H.SD + s0) * 3 + k] + hf * sf * t[(h1 * H.SD + s0 + 1) * 3 + k];
+  h = ((h + e(0) * 6 / 360) % 6 + 6) % 6; s = Math.min(1, s * e(1)); const v = mx * e(2);
+  const k = Math.floor(h), f = h - k, P = v * (1 - s), Q = v * (1 - s * f), Tt = v * (1 - s * (1 - f));
+  const c = [[v, Tt, P], [Q, v, P], [P, v, Tt], [P, Q, v], [Tt, P, v], [v, P, Q]][k % 6]; o[i] = c[0]; o[i + 1] = c[1]; o[i + 2] = c[2];
+}
+function toneApply(o, i, T) {   // Adobe RGB tone: curve on max and min, the middle channel keeps its place between them
+  const c = [0, 1, 2].map(k => Math.min(1, Math.max(0, o[i + k]))), lut = x => { const f = x * 4096, j = Math.min(4095, Math.floor(f)); return T[j] + (T[j + 1] - T[j]) * (f - j); };
+  const ix = [0, 1, 2].sort((a, b) => c[a] - c[b]), lo = c[ix[0]], md = c[ix[1]], hi = c[ix[2]], L0 = lut(lo), H0 = lut(hi);
+  o[i + ix[0]] = L0; o[i + ix[2]] = H0; o[i + ix[1]] = hi > lo ? L0 + (H0 - L0) * (md - lo) / (hi - lo) : L0;
+}
 // cam: optional white-balanced 3ch image (project3 / AsShotNeutral, e.g. denoised) to render instead of the 4ch one
-export function render(C, L, proj, n, ev = null, rot = 0, cam = null) {
-  const p = C.projections[proj], N = L.w * L.h, rgb = new Float32Array(N * 3), Y = new Float32Array(N);
-  if (cam) {
+// prof: render through the DNG's profile (profileOf) instead of a plain linear sRGB view with auto exposure
+export function render(C, L, proj, n, ev = null, rot = 0, cam = null, prof = null) {
+  const pf = prof ? profileOf(C, proj, n, prof) : null;
+  const p = pf ? pf.p : C.projections[proj], N = L.w * L.h, rgb = new Float32Array(N * 3), Y = new Float32Array(N);
+  if (pf) {
+    const pre = pf.p, {M} = cam ? {M: sceneFM(C, pre, n).FM} : renderMatrix(C, pre, n), A = mm(XYZ_D50_TO_PP, M), nc = cam ? 3 : 4, src = cam || L.img;
+    for (let i = 0; i < N; i++) {
+      for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); rgb[i * 3 + k] = Math.max(0, s * pf.gain); }
+      if (pf.hsm) hsmApply(rgb, i * 3, pf.hsm);
+      if (pf.curve) toneApply(rgb, i * 3, pf.curve); else for (let k = 0; k < 3; k++) rgb[i * 3 + k] = Math.min(1, rgb[i * 3 + k]);
+      const r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
+      for (let k = 0; k < 3; k++) rgb[i * 3 + k] = PP_TO_SRGB[k][0] * r + PP_TO_SRGB[k][1] * g + PP_TO_SRGB[k][2] * b;
+    }
+  } else if (cam) {
     const {FM} = sceneFM(C, p, n), A = mm(XYZ_D50_TO_SRGB, FM);
     for (let i = 0; i < N; i++) { const v = [cam[i * 3], cam[i * 3 + 1], cam[i * 3 + 2]];
       Y[i] = FM[1][0] * v[0] + FM[1][1] * v[1] + FM[1][2] * v[2];
@@ -111,8 +160,9 @@ export function render(C, L, proj, n, ev = null, rot = 0, cam = null) {
       for (let k = 0; k < 3; k++) rgb[i * 3 + k] = A[k][0] * v[0] + A[k][1] * v[1] + A[k][2] * v[2] + A[k][3] * v[3];
     }
   }
-  if (ev === null) { const ys = Y.filter((_, i) => i % 7 === 0); const g = Math.min(0.18 / Math.max(percentile(ys, 50), 1e-4), 0.98 / Math.max(percentile(ys, 99.5), 1e-4)); ev = Math.log2(g); }
-  const gain = 2 ** ev, out = new ImageData(...(rot % 180 ? [L.h, L.w] : [L.w, L.h])), D = out.data;
+  if (pf) ev = prof.ev || 0;
+  else if (ev === null) { const ys = Y.filter((_, i) => i % 7 === 0); const g = Math.min(0.18 / Math.max(percentile(ys, 50), 1e-4), 0.98 / Math.max(percentile(ys, 99.5), 1e-4)); ev = Math.log2(g); }
+  const gain = pf ? 1 : 2 ** ev, out = new ImageData(...(rot % 180 ? [L.h, L.w] : [L.w, L.h])), D = out.data;
   const enc = new Uint8Array(4096); for (let i = 0; i < 4096; i++) { const x = i / 4095; enc[i] = Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)); }
   for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
     const i = y * L.w + x; let X = x, YY = y;

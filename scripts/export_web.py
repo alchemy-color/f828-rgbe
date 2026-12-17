@@ -57,7 +57,9 @@ if __name__ == '__main__':
     lens = {}
     for f10 in range(71, 511):
         ks, zoom = L.warp_coeffs(f10 / 10); lens[f'{f10 / 10:.1f}'] = {'k': r6(ks), 'zoom': round(float(zoom), 6)}
+    ac = json.load(open(os.path.join(ROOT, 'results', 'real', 'acr_default_curve.json')))   # Camera Raw's curve, measured
     res = {'version': 1, 'lights': F.OPT_LIGHTS, 'default_proj': 'adobe', 'looks': looks(),
+           'acr_curve': [v for xy in zip(ac['x'], ac['y']) for v in xy],
            'projections': projections(),
            'neutral_T': {'T': Ts, 'n': r6([wbcal.neutral_T(T) for T in Ts])}, 'ref_T': wbcal.REF_T,
            'presets': {k: r6(wbcal.preset_neutral(k)) for k in wbcal.SONY_K},

@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=18';
-import * as K from './convert.js?v=18';
-import * as DN from './denoise.js?v=18';
+import {decode, readMeta, thumbBlob} from './srf.js?v=20';
+import * as K from './convert.js?v=20';
+import * as DN from './denoise.js?v=20';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -72,14 +72,15 @@ async function refresh() {
   const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : (+$('#ev').value);
   let cam = null; const Lr = ednL(p, n, pr, Lb, full);
   if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr, Lr, full); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
-  const {image, ev: e2} = K.render(C, Lr, pr, n, full && $('#auto').checked ? lastEV : ev, p.rot, cam);
+  const prof = {look: $('#look').value, ev: (+$('#xev').value || 0) + ($('#auto').checked ? 0 : +$('#ev').value)};   // as Camera Raw opens the DNG
+  const {image, ev: e2} = K.render(C, Lr, pr, n, full && $('#auto').checked ? lastEV : ev, p.rot, cam, prof);
   if (!full) lastEV = e2;
   const cv = document.createElement('canvas'); cv.width = image.width; cv.height = image.height; cv.getContext('2d').putImageData(image, 0, 0);
   const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
   const img = $('#prev'), old = img.src; img.onload = () => { histogram(image); applyZ(); if (old.startsWith('blob:')) URL.revokeObjectURL(old); };
   img.src = URL.createObjectURL(blob); img.style.display = 'block'; shownFull = full;
-  if ($('#auto').checked) $('#ev').value = e2.toFixed(1);
-  $('#evout').textContent = ($('#auto').checked ? 'auto ' : '') + (e2 > 0 ? '+' : '') + e2.toFixed(1);
+  const pe = $('#auto').checked ? 0 : +$('#ev').value; if ($('#auto').checked) $('#ev').value = 0;
+  $('#evout').textContent = (pe > 0 ? '+' : '') + pe.toFixed(1);
   stats(p, n, pr); namePreview(); $('#spin').textContent = '';
 }
 // ---------- neural denoise ----------
@@ -223,6 +224,7 @@ function methodNote() {
 methodNote();
 ['#method', '#light'].forEach(s => $(s).addEventListener('change', () => { methodNote(); namePreview(); refresh(); if (view === 'tech') drawTech(); }));
 ['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
+let xevT; $('#xev').addEventListener('input', () => { clearTimeout(xevT); xevT = setTimeout(refresh, 200); });
 function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
 function opts(p) {
   const ev = +$('#xev').value || 0, wb = wbOf(p);
@@ -303,7 +305,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=18')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=20')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -363,9 +365,9 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=18')).json();
+  C = await (await fetch('calib.json?v=20')).json();
   for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
   $('#light').value = Object.keys(C.lights)[0];
-  (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i))); $('#look').addEventListener('change', namePreview);
+  (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i))); $('#look').addEventListener('change', () => { namePreview(); refresh(); });
   renderStrip();
 })();

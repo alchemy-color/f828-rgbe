@@ -148,7 +148,12 @@ is left alone, subtracting it made the fit worse), plus earlier Passports and an
   tungsten table pre-compensate it; the highlight part fades out above 70 % so the top end keeps its roll-off.
   Standard under tungsten got one more pass (`acr_feedback.table_feedback`): a smooth per-hue correction of its tungsten
   table from a Camera Raw render of the SG against the camera JPEG; blues/cyans/purples rendered darker, more saturated
-  and up to 11° off. Predicted ΔE00 to the JPEG 3.55 → 2.7 (fitted on half the patches: the other half 3.5 → 2.85).
+  and up to 11° off. Predicted ΔE00 to the JPEG 3.55 → 2.7 (fitted on half the patches: the other half 3.5 → 2.85); Camera Raw render: 2.76.
+- **Online preview.** The online converter shows the DNG through the chosen profile, as Camera Raw opens it: the DNG's
+  BaselineExposure (+ the look's offset), the HueSatMaps blended by the scene's colour temperature, Adobe's RGB tone.
+  Calibrated has no curve of its own, so Camera Raw uses its default; that curve was measured from renders of the same DNG
+  with Calibrated and Calibrated linear (`results/real/acr_default_curve.json`, measured to 0.29 linear, a smooth
+  roll-off above). Against Camera Raw renders of the two SGs: 0.6–1.3 ΔE00 on patches inside sRGB.
   Error to the camera JPEG (ΔE00 mean / 95th pct):
 
   | Look | Yuji D50 (4776 K) | 2536 K tungsten |

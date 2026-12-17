@@ -76,3 +76,26 @@ def table_feedback(mode, shot, jpg_stem, tif, wb_xy, lam=2.0, lmin=25, keep=None
     ytar = JL.hsv_to_rgb(hx + dh, np.clip(sx * rs, 0, 1), vx * rv)
     C = JL.fit_lut(x[ok], ytar[ok], lam=lam)
     return C, int(ok.sum())
+
+
+def default_curve(pairs, out=os.path.join(JL.ROOT, 'results', 'real', 'acr_default_curve.json')):
+    """Camera Raw's own tone curve (used when a profile has none, e.g. Calibrated), measured from renders of the same
+    DNG with the Calibrated and Calibrated linear profiles: max channel in -> max channel out (Adobe's RGB tone keeps the
+    max/min on the curve). Measured up to ~0.3 linear; above, a smooth power roll-off to (1, 1) with matching slope."""
+    x, y = [], []
+    for lin, cal in pairs:
+        a = PP.cctf_decoding(tifffile.imread(lin)[::3, ::3].astype(float) / 65535).reshape(-1, 3).max(1)
+        b = PP.cctf_decoding(tifffile.imread(cal)[::3, ::3].astype(float) / 65535).reshape(-1, 3).max(1)
+        x.append(a); y.append(b)
+    x, y = np.concatenate(x), np.concatenate(y); ok = (x > 1e-4) & (x < 0.99) & (y < 0.99)
+    g = np.geomspace(2e-4, 1, 60); e = np.digitize(x[ok], g); X, Y = [0.0], [0.0]
+    for i in range(1, len(g)):
+        m = e == i
+        if m.sum() > 200: X.append(float(np.median(x[ok][m]))); Y.append(float(np.median(y[ok][m])))
+    X, Y = np.array(X), np.maximum.accumulate(np.array(Y))
+    x0, y0 = X[-1], Y[-1]; s = (np.log(Y[-1]) - np.log(Y[-4])) / (np.log(X[-1]) - np.log(X[-4])) * y0 / x0   # slope at x0
+    k = s * (1 - x0) / (1 - y0)                                                  # y = 1 - (1-y0)((1-x)/(1-x0))^k
+    xt = np.linspace(x0, 1, 12)[1:]; yt = 1 - (1 - y0) * ((1 - xt) / (1 - x0)) ** k
+    X, Y = np.r_[X, xt], np.r_[Y, yt]
+    r = {'x': X.round(5).tolist(), 'y': Y.round(5).tolist(), 'measured_to': round(float(x0), 4)}
+    json.dump(r, open(out, 'w'), indent=1); return r

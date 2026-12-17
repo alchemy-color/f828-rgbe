@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=20">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -107,8 +107,8 @@
     <label class="l">WB <span class="dim" id="wbnote"></span></label>
     <div class="seg" id="wbseg"><button data-v="asshot" class="on" title="The camera's setting (Auto → Daylight)">As Shot</button><button data-v="daylight" title="F828 Daylight preset">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset">Cloudy</button><button data-v="shade" title="F828 Shade preset">Shade</button><button data-v="tungsten" title="F828 Tungsten preset">Tungsten</button><button data-v="pick" title="From a grey you pick with the WB picker (W); starts the picker when there is none yet">Picked</button></div>
     <div class="note" title="Presets and the Temp slider still work in your raw app.">Sets the DNG's As Shot white. Picked: use the WB picker (W) under the photo.</div>
-    <div class="slider"><span>Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Preview only; double-click = auto"><output id="evout">auto</output></div>
-    <label style="margin-top:0"><input type="checkbox" id="auto" checked> Auto exposure (preview only)</label>
+    <div class="slider"><span>Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Preview only, like Camera Raw's Exposure slider; double-click = 0"><output id="evout">0.0</output></div>
+    <label style="margin-top:0"><input type="checkbox" id="auto" checked> As the DNG opens (exposure 0)</label>
   </div></details>
   <details class="panel" open><summary title="Noise reduction written into the DNG">Detail</summary><div class="pbody">
     <label title="RawNIND neural denoiser (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included. The first use downloads the 30 MB model."><input type="checkbox" id="dn"> Neural denoise</label>
@@ -123,7 +123,7 @@
     <label class="l" id="lightrow" style="display:none">Tuned for <select id="light" title="The light the colour matrix is optimised for"></select></label>
     <div class="note" id="projnote"></div>
     <label class="l">Profile <select id="look" title="The look embedded in the DNG, used by Camera Raw / Lightroom (Resolve reads the matrices only). Calibrated: the colour matrices, no look table. Real / Standard SOOC: fitted to the F828's own JPEG in that colour mode (brighter, like the camera's JPEG)"><option value="">Calibrated</option><option value="lin">Calibrated linear</option></select></label>
-    <div class="note" style="color:#9cc3ff" title="Today the colour is fitted from two daylight chart shots; the other lights are simulated with CIE illuminants.">Coming: measured calibrations under D50 (Yuji LED), Std. A tungsten and common LEDs.</div>
+    <div class="note" style="color:#9cc3ff" title="Measured from your chart shots under each light; within about 1 ΔE00 of Camera Raw's own render of the DNG.">The preview shows the DNG through this profile, as Camera Raw opens it. Calibrated under a Yuji D50 LED and Std. A tungsten.</div>
   </div></details>
   <details class="panel" open><summary title="Written into the DNG">Lens Corrections</summary><div class="pbody">
     <label title="Distortion + lateral chromatic aberration for the photo's focal length"><input type="checkbox" id="lens" checked> Remove distortion and colour fringes</label></div></details>
@@ -142,6 +142,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=18"></script>
+<script type="module" src="app.js?v=20"></script>
 </body>
 </html>
