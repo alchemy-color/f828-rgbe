@@ -43,16 +43,31 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   double-click reset, rotation, batch conversion, file names that record every option, a Tech view of the sensor's spectral curves, and
   Camera Raw profiles to install as well as embed.
 
-## More highlight range than the SRF
+## Dynamic range
 
-In Camera Raw, with Adobe Standard on both and the exposure matched, the DNGs keep about **0.6 stop more highlight**
-than the original SRFs. The F828's green channel clips first. Camera Raw sees that in the SRF and fills the area in
-itself: flat cloud tops and a cyan fringe. Each DNG channel mixes all four raw channels, so red, blue and emerald,
-still unclipped, carry the detail on, and the DNG only reaches white once all four have clipped. On the Passport chart
-bracket the gain is about 0.6 stop. Where emerald also clips (yellow below), green is a little low and the brightest
-neutrals can lean magenta; in this photo that does not show.
+**More highlight range than the SRF.** In Camera Raw, with the exposure matched, the DNGs keep about **0.6 stop more
+highlight** than the original SRFs. The F828's green channel clips first. Camera Raw sees that in the SRF and fills the
+area in itself: flat cloud tops, cyan and orange fringes. Each DNG channel mixes all four raw channels, so red, blue and
+emerald, still unclipped, carry the detail on; the DNG only reaches white once all four have clipped (about 0.6 stop
+later on the Passport chart bracket). Where emerald also clips (yellow below), green is a little low and the brightest
+neutrals can lean magenta; in this photo that does not show. The shadows are the same in both: with Adobe's matrices
+the DNG's noise matches the SRF's.
 
-<img src="docs/img/DSC00082_highlights.jpg" width="720" alt="Sky crops from Camera Raw: DNG with cloud texture, SRF with flat tops and a cyan fringe, and a map of clipped raw channels" title="Same photo in Camera Raw, exposure matched: the DNG (top) keeps cloud texture where the SRF (middle) flattens. Bottom: where the raw clipped">
+<img src="docs/img/DSC00082_highlights.jpg" width="720" alt="Sky crops from Camera Raw: DNG with cloud texture, SRF with flat tops and colour fringes, and a map of clipped raw channels" title="Same photo in Camera Raw, exposure lowered on both: the DNG (top, F828 Standard SOOC) keeps cloud texture where the SRF (middle, Adobe Color) flattens and fringes. Bottom: where the raw clipped">
+
+**The sensor, measured** at ISO 64 on the D50 Passport bracket (1/13–0.6 s, 382 unclipped patch readings) and the raw's
+covered (optical black) columns:
+
+| | |
+|---|---|
+| Full well / read noise | about 7,200 e⁻ / 6.3 e⁻, the same in all four channels |
+| Engineering DR (raw, clip ÷ read noise) | 10.2 EV |
+| Image luminance, highlights to SNR 1 | 9.0 EV (SRF) · 9.6 EV (DNG) |
+| … to SNR 4 (usable shadows) | 6.9 EV · 7.5 EV |
+| … to SNR 10 (clean) | 5.3 EV · 5.9 EV |
+
+Luminance SNR is per value of the half-size image (one per 2×2 colour block, 2 MP), from the noise between neighbours,
+so chart texture and lens shading don't count as noise.
 
 ## How the emerald channel is used
 Emerald is a fourth colour between blue and green (peak ≈ 510 nm, next to green's 520 nm):
