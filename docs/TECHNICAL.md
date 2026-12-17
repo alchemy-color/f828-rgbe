@@ -177,9 +177,14 @@ Error to the camera JPEG (ΔE00 mean / 95th percentile, model):
 offset), the tables blended by the scene's colour temperature, Adobe's RGB tone curve. Camera Raw's default curve
 (used by Calibrated and Adobe Standard) was measured from renders of the same DNG with Calibrated and Calibrated linear
 (`results/real/acr_default_curve.json`; measured to 0.29 linear, smooth roll-off above). Against Camera Raw renders of
-the two SGs: 0.6–1.3 ΔE00 on patches inside sRGB. Added preview exposure (the Exposure slider, or Auto exposure, the default) rolls highlights off instead of
-clipping: above 70 % of white an exponential shoulder maps everything up to raw clip onto the rest of the range, and
-colours fade towards white near the top.
+the two SGs: 0.6–1.3 ΔE00 on patches inside sRGB. It runs on the graphics card (WebGL2; the processor path gives the
+same pixels within 2/255).
+
+Added preview exposure (the Exposure slider, or Auto exposure, the default) rolls highlights off instead of clipping.
+The shoulder is built on the tone curve's output: unchanged up to 72 %, then an exponential that starts with the
+curve's own slope and reaches white exactly at the photo's brightest raw value (99.95th percentile), so only clipped
+raw is white; colours fade towards white near the top. Auto exposure sets mid-tones towards 18 % grey but keeps the
+brightest 0.5 % below 92 % of the curve's output, so a sunlit wall keeps its texture instead of filling the shoulder.
 
 **Black level.** LibRaw's per-channel black for the F828 is the *mean* of the masked columns right of the image, and a
 few of them catch light in bright frames: its R/G black grows with exposure (G 552 at 1/15 s, 954 at 0.6 s against a
