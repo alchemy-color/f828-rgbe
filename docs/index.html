@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -53,6 +53,12 @@
     <div id="busy"></div>
     <div id="tech"></div>
     <div id="help">
+      <h2>Your photos stay on your computer</h2>
+      <p>Everything runs in this page: your raws are read and converted on your computer and never uploaded. Nothing about
+      you or your photos is captured, stored or logged; there are no accounts, cookies, analytics or trackers. The page only
+      remembers your info-overlay setting in this browser. What it fetches: its own files (GitHub Pages), the sample raw if
+      you ask for it, and for neural denoise its model (from this site) and the onnxruntime library (from jsDelivr) on first use. GitHub and
+      jsDelivr see an ordinary web request, as for any website.</p>
       <h2>What this does</h2>
       <p>The Sony DSC-F828 has a four-colour sensor (red, green, blue and <b>emerald</b>). Most raw software only
       understands three colours, so its <code>.SRF</code> raws open badly or not at all. This page converts them into
@@ -70,12 +76,8 @@
         <li><b>Profile</b>: the look embedded in the DNG for Camera Raw / Lightroom. <i>Calibrated</i>: the colour matrices only, corrected on real chart shots; <i>Calibrated linear</i>: the same with a straight tone curve (scene-linear).
         <i>Real SOOC</i> / <i>Standard SOOC</i>: fitted to the F828's own JPEG in that colour mode (ΔE00 about 1.5–2 to the
         camera JPEG), brighter like the camera's JPEG. Resolve ignores the look and reads the matrices.</li>
-        <li><b>Colour</b>: by default (<i>Adobe</i>) the four channels are mixed into Camera Raw's own colour space, so the DNG
-        renders like the SRF in Camera Raw and F828 Camera Raw profiles apply. <i>R,G,B only</i> keeps the sensor's R, G, B with a
-        fitted matrix: closest to the measured chart colours and best highlight recovery, ~10 % more noise, colours a little different from the SRF. The other <i>Methods</i>:
-        a noise-limited optimum for a light, or <i>emerald denoise</i> (experimental): the full-accuracy 4-colour matrix, with its one
-        noisy colour direction (mostly green minus emerald) smoothed by an edge-aware filter guided by brightness. Colour edges
-        can show slight fringes.</li>
+        <li><b>Colour</b>: the four channels are mixed into Camera Raw's own colour space, so the DNG renders like the SRF in
+        Camera Raw, and in other apps looks as Camera Raw shows the SRF.</li>
         <li><b>Lens corrections</b>: distortion and colour fringes for the photo's focal length, applied by Camera Raw, Lightroom and Apple
         apps (Resolve ignores them).</li>
         <li><b>Bayer</b> DNGs open in Resolve and nearly everything; <b>Linear</b> ones in Camera Raw, Lightroom, LibRaw.
@@ -115,13 +117,6 @@
     <div class="slider"><span>Amount</span><input type="range" id="dnamt" min="5" max="100" step="5" value="50" title="Blend of the denoised and original image, like Lightroom's Denoise amount"><output id="dnout">50</output></div>
     <div class="note" id="dnnote" title="Uses the graphics card (WebGPU) when the browser has it, else the processor, which is several times slower.">Denoised pixels go into the DNG.</div></div></details>
   <details class="panel" open><summary title="How the four sensor colours become three">Color</summary><div class="pbody">
-    <label class="l">Method <select id="method" title="How the four sensor colours (R, G, B, emerald) become the DNG's three">
-      <option value="adobe" selected>Adobe (renders like the SRF)</option>
-      <option value="rgb">R,G,B only (closest to measured colour)</option>
-      <option value="edn">Emerald denoise (experimental)</option>
-      <option value="opt">4 channels, optimised for the light</option></select></label>
-    <label class="l" id="lightrow" style="display:none">Tuned for <select id="light" title="The light the colour matrix is optimised for"></select></label>
-    <div class="note" id="projnote"></div>
     <label class="l">Profile <select id="look" title="The look embedded in the DNG, used by Camera Raw / Lightroom (Resolve reads the matrices only). Calibrated: the colour matrices, no look table. Real / Standard SOOC: fitted to the F828's own JPEG in that colour mode (brighter, like the camera's JPEG)"><option value="">Calibrated</option><option value="lin">Calibrated linear</option></select></label>
     <div class="note" style="color:#9cc3ff" title="Measured from your chart shots under each light; within about 1 ΔE00 of Camera Raw's own render of the DNG.">The preview shows the DNG through this profile, as Camera Raw opens it. Calibrated under a Yuji D50 LED and Std. A tungsten.</div>
   </div></details>
@@ -142,6 +137,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=20"></script>
+<script type="module" src="app.js?v=21"></script>
 </body>
 </html>

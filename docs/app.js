@@ -1,7 +1,7 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=20';
-import * as K from './convert.js?v=20';
-import * as DN from './denoise.js?v=20';
+import {decode, readMeta, thumbBlob} from './srf.js?v=21';
+import * as K from './convert.js?v=21';
+import * as DN from './denoise.js?v=21';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -53,7 +53,7 @@ $('#selnone').addEventListener('click', () => { photos.forEach(p => p.sel = fals
 
 // ---------- loupe ----------
 window.projKey = () => proj();
-function proj() { const m = $('#method').value, l = $('#light').value; return m === 'rgb' ? 'rgb-' + l : m === 'adobe' ? 'adobe' : m === 'edn' ? 'edn-' + l : l; }
+function proj() { return 'adobe'; }   // one colour method: Camera Raw's own 4-colour space, so the DNG renders like the SRF
 function wbOf(p) { return wbMode === 'pick' && p.pick ? p.pick : wbMode === 'asshot' || wbMode === 'pick' ? (p.meta.wb || 'daylight') : wbMode; }
 async function show(i) {
   if (i < 0 || i >= photos.length) return; cur = i; const p = photos[i];
@@ -218,11 +218,6 @@ function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display 
 $('#auto').addEventListener('change', refresh);
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; clearTimeout(evT); evT = setTimeout(refresh, 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
-function methodNote() {
-  const m = $('#method').value; $('#lightrow').style.display = m === 'adobe' ? 'none' : '';
-  $('#projnote').textContent = m === 'rgb' ? 'Emerald dropped: closest to the measured chart colours, best highlight recovery, ~10 % more noise; differs a little from the SRF.' : m === 'adobe' ? 'Camera Raw\'s own 4-colour space: renders like the SRF, and F828 Camera Raw profiles apply.' : m === 'edn' ? 'Experimental: full 4-colour accuracy, its noisy direction smoothed; slight fringes at colour edges.' : 'Noise-limited 4-colour mix for this light.'; }
-methodNote();
-['#method', '#light'].forEach(s => $(s).addEventListener('change', () => { methodNote(); namePreview(); refresh(); if (view === 'tech') drawTech(); }));
 ['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
 let xevT; $('#xev').addEventListener('input', () => { clearTimeout(xevT); xevT = setTimeout(refresh, 200); });
 function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
@@ -230,7 +225,7 @@ function opts(p) {
   const ev = +$('#xev').value || 0, wb = wbOf(p);
   const lk = $('#look').value, lkName = lk === '' ? 'calibrated' : lk === 'lin' ? 'calibrated-linear' : C.looks[+lk].label.toLowerCase().replace(/ /g, '-');
   return {mode, proj: proj(), wb, half: $('#half').checked, ev, lens: $('#lens').checked, rotate: p.rot, name: p.name, look: lk,
-    tokens: [mode, proj(), Array.isArray(wb) ? 'grey' : wb, lkName, $('#half').checked ? 'half' : 'full', $('#lens').checked ? 'lens' : '', dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : ''].filter(Boolean)};
+    tokens: [mode, Array.isArray(wb) ? 'grey' : wb, lkName, $('#half').checked ? 'half' : 'full', $('#lens').checked ? 'lens' : '', dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : ''].filter(Boolean)};
 }
 const fileName = p => p.name.replace(/\.srf$/i, '') + '_' + opts(p).tokens.join('_') + '.dng';
 function namePreview() { $('#namePreview').textContent = cur >= 0 ? '→ ' + fileName(photos[cur]) : ''; }
@@ -305,7 +300,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=20')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=21')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -365,9 +360,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=20')).json();
-  for (const [k, v] of Object.entries(C.lights)) $('#light').add(new Option(v, k));
-  $('#light').value = Object.keys(C.lights)[0];
+  C = await (await fetch('calib.json?v=21')).json();
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i))); $('#look').addEventListener('change', () => { namePreview(); refresh(); });
   renderStrip();
 })();

@@ -184,14 +184,9 @@
   <ul>
     <li><b>Bayer (RGGB)</b> (default): a normal mosaic DNG; Resolve and most apps open it.
     <b>Linear 3ch</b>: already demosaiced; Camera Raw, Lightroom and LibRaw.</li>
-    <li><b>Include the emerald channel</b> (on by default, Method <i>Adobe</i>). The four channels are mixed into three:
-      <ul><li><i>Adobe matrix space</i> (default) — Camera Raw's own four-colour colour: the DNG renders like the SRF in Camera Raw,
-      and the 3-channel copies of your F828 profiles (Lumariver, DNG Profile Editor) apply with their tables unchanged.</li>
-      <li><i>Optimised for the light</i> — the best mix for one measured light, noise-limited.</li>
-      <li><i>Emerald denoise</i> (experimental) — full four-colour accuracy with the noisy emerald part smoothed; noisier and fringes at edges.</li></ul>
-    Off: the DNG keeps the sensor's R, G, B with a colour matrix fitted for this camera — closest to the measured chart colours (~10 % more noise), best highlight
-    recovery, exact white balance at any temperature, but saturated colours differ a little from the SRF render.</li>
-    <li><b>Colour matrix tuned for</b>: the light the colour matrix is optimised for (set in config: standard illuminants or measured lights). Daylight suits most photos.</li>
+    <li><b>Colour</b>: the four channels are mixed into Camera Raw's own four-colour space, so the DNG renders like the SRF
+    in Camera Raw and looks the same in other apps. (Other mixes, such as R,G,B only, remain available from the command line:
+    <code>--proj</code>.)</li>
     <li><b>Lens corrections</b> (on by default): the lens's barrel distortion at the wide end (about 1.6 % at 7.1 mm) and
     its colour fringes (blue up to about 1 px at the corners), corrected for the photo's focal length. Written into the DNG as
     a correction that Camera Raw, Lightroom and Apple apps apply; DaVinci Resolve ignores it. Vignetting is not corrected yet.</li>
@@ -206,7 +201,7 @@
   <ul>
     <li>Output folder (<b>Choose…</b>, <b>Show</b>) or <b>Save next to each raw</b>.</li>
     <li>File names carry every option, e.g. <code>DSC01867_bayer_adobe_daylight_real-sooc_full.dng</code>:
-    output type, colour method, white balance, profile, size, extra EV. Each DNG also stores these options inside it,
+    output type, white balance, profile, size, extra EV. Each DNG also stores these options inside it,
     and a small preview so file browsers show a thumbnail.</li>
     <li><b>If the file exists</b>: add a number, overwrite, or skip.</li>
   </ul>
@@ -220,12 +215,10 @@
     Brighter than Calibrated, like the camera's JPEG.</li>
     <li><b>Adobe Standard</b>: Adobe's F828 profile, as on the SRF.</li>
   </ul>
-  <p>The look is embedded in the DNG for Camera Raw and Lightroom; Resolve reads only the matrices. It works with every
-  colour method: the DNG then gets matrices fitted to Adobe's 4-colour one, which the look tables expect.</p>
+  <p>The look is embedded in the DNG for Camera Raw and Lightroom; Resolve reads only the matrices.</p>
 
   <h2>Camera Raw profiles</h2>
-  <p>Each colour method writes its own camera name into the DNG (e.g. <i>Sony DSC-F828 3ch rgb daylight</i>), and has
-  matching profiles. <b>Install into Camera Raw</b> copies them into a separate <code>F828 RGBE 3ch</code> profile
+  <p><b>Install into Camera Raw</b> copies them into a separate <code>F828 RGBE 3ch</code> profile
   folder (your existing F828 folder is untouched); restart Lightroom / Photoshop to see them.</p>
 
   <h2>Photo stats and Tech</h2>
@@ -270,6 +263,7 @@
 
   <details class="panel" open><summary title="How the four sensor colours become the DNG's three">Color</summary><div class="pbody">
     <input type="hidden" id="proj" value="adobe">
+    <div hidden>   <!-- one colour method (Adobe: renders like the SRF); the other mixes stay in scripts/ -->
     <label><input type="checkbox" id="emerald" title="Use the 4th (emerald) sensor channel too. On + Adobe (default) = renders like Camera Raw on the SRF; off = sensor R,G,B only, closest to the measured chart colours" checked> Include the emerald channel</label>
     <label class="l" id="methodrow">Method <select id="method" title="How the 4 channels are mixed into 3">
       <option value="adobe">Adobe matrix space (calibrated profiles)</option>
@@ -277,6 +271,7 @@
       <option value="edn">Emerald denoise (experimental)</option></select></label>
     <label class="l" id="lightrow">Tuned for <select id="light" title="The light the colour matrix is optimised for. Daylight suits most photos"></select></label>
     <div class="note" id="projnote"></div>
+    </div>
     <label class="l">Profile <select id="dcp" title="The look embedded in the DNG, used by Camera Raw / Lightroom (Resolve reads the matrices only). Calibrated: the measured colour matrices, no look table. Calibrated linear: the same with a straight tone curve (scene-linear, for grading). Real / Standard SOOC: fitted to the F828's own JPEG in that colour mode. Adobe Standard: Adobe's look, as on the SRF"><option value="">Calibrated</option><option value="linear">Calibrated linear</option></select></label>
   </div></details>
 

@@ -12,32 +12,47 @@ with colour fitted to this camera, and documents how the fourth channel can and 
 
 ### ▶ [Convert in your browser](https://alchemy-color.github.io/f828-rgbe/) — no installation, nothing is uploaded
 
-| Camera JPEG | DNG from this converter (flat matrix render, no tone curve) |
-|---|---|
-| ![](docs/img/DSC01867_camera.jpg) | ![](docs/img/DSC01867_dng.jpg) |
+**Your photos stay on your computer.** The converter runs entirely in the page (or on your Mac with the desktop app):
+raws are never uploaded, and nothing about you or your photos is captured, stored or logged. No accounts, cookies,
+analytics or trackers.
+
+ColorChecker SG under a D50 LED: the camera's own JPEG, and the DNG with each embedded profile, as Camera Raw opens it
+(rendered with the converter's preview, within about 1 ΔE00 of Camera Raw).
+
+| Camera JPEG (Real) | DNG · Real SOOC | DNG · Calibrated |
+|---|---|---|
+| ![](docs/img/DSC00328_camera.jpg) | ![](docs/img/DSC00328_dng_real.jpg) | ![](docs/img/DSC00328_dng_calibrated.jpg) |
+
+The sample raw DSC01867 (sunlit white walls) with each profile:
+
+| Real SOOC | Standard SOOC | Calibrated | Calibrated linear |
+|---|---|---|---|
+| ![](docs/img/DSC01867_dng_real.jpg) | ![](docs/img/DSC01867_dng_standard.jpg) | ![](docs/img/DSC01867_dng_calibrated.jpg) | ![](docs/img/DSC01867_dng_linear.jpg) |
 
 ## Features
 - **Any raw app.** Bayer (RGGB) DNGs for Resolve and nearly everything else, or linear 3-channel DNGs for
   Camera Raw, Lightroom and LibRaw.
-- **Calibrated colour.** The sensor's own R, G, B with a colour matrix fitted from estimated spectral sensitivities;
-  more accurate than Adobe's 4-colour matrix on the test charts (ΔE00 2.0–2.4 against 2.5–2.7).
+- **Looks like the SRF.** The four channels are mixed into Camera Raw's own colour space, so the DNG renders like the
+  SRF does in Camera Raw, in every app.
+- **Calibrated profiles, embedded.** *Calibrated* (corrected on ColorChecker shots under daylight, a D50 LED and
+  tungsten: ΔE00 1.5–2.7), *Calibrated linear* (scene-linear, for grading), and *Real* / *Standard SOOC*, fitted to the
+  F828's own JPEG in those colour modes. The online preview shows the DNG through the chosen profile.
 - **Real white balance.** The data is not white-balanced. Each DNG carries As Shot white balance and a two-illuminant
   calibration, so presets and the temperature slider work in every app. The F828's own presets are matched.
 - **Lens corrections.** Distortion and lateral chromatic aberration for every focal length, written as a DNG opcode
   (applied by Camera Raw, Lightroom and Apple Photos).
 - **Neural denoise (optional).** darktable's RawNIND model cleans the image before it is written, so the DNG
   is clean in every app.
-- **Emerald options.** Adobe's 4-colour matrix space (embed calibrated Camera Raw profiles), noise-limited optimised
-  mixes per illuminant, and an experimental emerald-denoise mix.
 - **A Lightroom-style app.** Folders, filmstrip, loupe with zoom, info overlay and white-balance picker, histogram,
   rotation, batch conversion, file names that record every option, and a Tech view of the sensor's spectral curves.
-- **Camera Raw profiles** for the converted DNGs (one per colour method and illuminant).
+- **Camera Raw profiles** for the converted DNGs, to install as well as embed.
 
 ## Quick start
 **Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. Same colour,
 white balance, lens corrections and DNGs as the desktop app (verified identical tags, pixel values within 1/65535);
 neural denoise runs in the page too (WebGPU; about 4 s a photo on a recent Mac, same result as the desktop app).
-Emerald denoise runs in the page too; the desktop app adds profile embedding.
+The desktop app adds a 3-channel copy of Adobe Standard, made from your own Camera Raw install. Other colour mixes
+(R,G,B only, per-light optima, emerald denoise) remain available from the command line (`--proj`).
 
 **Desktop app** (Python):
 ```bash

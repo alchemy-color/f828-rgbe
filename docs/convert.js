@@ -111,6 +111,11 @@ export function profileOf(C, proj, n, prof) {
   const be = (C.native_ev ?? p0.native_ev ?? -1.28) - Math.log2(Math.max(...mv(p0.P, n.map((v, i) => v / p0.n_ref[i]))));   // the DNG's BaselineExposure
   const out = {p, gain: 2 ** (be + (look ? look.ev_offset : 0) + (prof.ev || 0)),
     curve: lin ? null : curveLUT(look ? look.curve : C.acr_curve), hsm: null};
+  // highlight roll-off for added exposure (like Camera Raw's Exposure slider): above a knee the brightest channel is
+  // compressed towards the curve's white point instead of clipping; none at exposure 0, full from +1 EV
+  const e = prof.ev || 0;
+  if (e > 0) { let W = 1; if (out.curve) { const i = out.curve.findIndex(v => v >= 0.999); if (i > 0) W = i / 4096; }
+    out.shoulder = {W, t: W * (1 - 0.45 * Math.min(1, e))}; }
   if (look && look.hsm) {
     const T = cctOf(C, n), s1 = p.slots['17'], s2 = p.slots['21'], w = Math.min(1, Math.max(0, (1 / T - 1 / s2.T) / (1 / s1.T - 1 / s2.T)));
     out.hsm = {HD: look.hsm.dims[0], SD: look.hsm.dims[1], t: Float32Array.from(look.hsm.t1, (v, i) => w * v + (1 - w) * look.hsm.t2[i])};
@@ -142,6 +147,8 @@ export function render(C, L, proj, n, ev = null, rot = 0, cam = null, prof = nul
     const pre = pf.p, {M} = cam ? {M: sceneFM(C, pre, n).FM} : renderMatrix(C, pre, n), A = mm(XYZ_D50_TO_PP, M), nc = cam ? 3 : 4, src = cam || L.img;
     for (let i = 0; i < N; i++) {
       for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); rgb[i * 3 + k] = Math.max(0, s * pf.gain); }
+      if (pf.shoulder) { const {W, t} = pf.shoulder, j = i * 3, m = Math.max(rgb[j], rgb[j + 1], rgb[j + 2]);
+        if (m > t) { const f = (t + (W - t) * Math.tanh((m - t) / (W - t))) / m; rgb[j] *= f; rgb[j + 1] *= f; rgb[j + 2] *= f; } }
       if (pf.hsm) hsmApply(rgb, i * 3, pf.hsm);
       if (pf.curve) toneApply(rgb, i * 3, pf.curve); else for (let k = 0; k < 3; k++) rgb[i * 3 + k] = Math.min(1, rgb[i * 3 + k]);
       const r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
