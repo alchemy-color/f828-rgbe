@@ -1,7 +1,8 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=39';
-import * as K from './convert.js?v=39';
-import * as DN from './denoise.js?v=39';
+import {decode, readMeta, thumbBlob} from './srf.js?v=41';
+import * as K from './convert.js?v=41';
+import * as G from './gpu.js?v=41';
+import * as DN from './denoise.js?v=41';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -61,9 +62,13 @@ async function show(i) {
   renderStrip(); document.querySelector(`.item[data-i="${i}"]`)?.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
   setPicking(false); $('#capt').textContent = p.name; showInfo(); if (view !== 'photo') setView('photo'); zoom(true); await refresh();
 }
+// live slider updates on the graphics card: one render per frame, the latest value wins
+let liveBusy = false, livePending = false;
+function live(ms) { if (!gpuOn) return setTimeout(refresh, ms); livePending = true; if (!liveBusy) liveRun(); }
+async function liveRun() { liveBusy = true; while (livePending) { livePending = false; await new Promise(r => requestAnimationFrame(r)); await refresh(); } liveBusy = false; }
 async function refresh() {
   if (cur < 0) return; const p = photos[cur];
-  $('#spin').textContent = 'rendering…'; await tick();
+  if (!gpuOn || Lkey !== p) { $('#spin').textContent = 'rendering…'; await tick(); }
   try {
     if (Lkey !== p) { dec = decode(p.buf); dec.focal = p.meta.focal; L = K.load4(dec, true); Lfull = null; Lkey = p; }
     if (wantFull() && !Lfull) { $('#spin').textContent = 'full resolution…'; await tick(); Lfull = K.load4(dec, false); }
@@ -73,16 +78,22 @@ async function refresh() {
   let cam = null; const Lr = ednL(p, n, pr, Lb, full);
   if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr, Lr, full); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
   const aev = $('#autoev').checked, prof = {look: $('#look').value, ev: (+$('#xev').value || 0) + ($('#auto').checked || aev ? 0 : +$('#ev').value), auto: aev};   // as Camera Raw opens the DNG
-  const {image, ev: e2} = K.render(C, Lr, pr, n, full && $('#auto').checked ? lastEV : ev, p.rot, cam, prof);
+  const cvs = $('#prev'); let e2;
+  if (gpuOn) {                                          // graphics card: straight into the preview canvas
+    const r = G.render(cvs, C, Lr, pr, n, p.rot, cam, prof); e2 = r.ev; histogram({data: G.pixels(r.w, r.h)});
+  } else {                                              // processor fallback
+    const {image, ev: ee} = K.render(C, Lr, pr, n, full && $('#auto').checked ? lastEV : ev, p.rot, cam, prof); e2 = ee;
+    if (cvs.width !== image.width || cvs.height !== image.height) { cvs.width = image.width; cvs.height = image.height; }
+    cvs.getContext('2d').putImageData(image, 0, 0); histogram(image);
+  }
   if (!full) lastEV = e2;
-  const cv = document.createElement('canvas'); cv.width = image.width; cv.height = image.height; cv.getContext('2d').putImageData(image, 0, 0);
-  const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92));
-  const img = $('#prev'), old = img.src; img.onload = () => { histogram(image); applyZ(); if (old.startsWith('blob:')) URL.revokeObjectURL(old); };
-  img.src = URL.createObjectURL(blob); img.style.display = 'block'; shownFull = full;
+  cvs.style.display = 'block'; shownFull = full; applyZ();
   const pe = $('#auto').checked ? 0 : aev ? Math.round((e2 - (+$('#xev').value || 0)) * 10) / 10 : +$('#ev').value; $('#ev').value = pe;
   if (document.activeElement !== $('#evout')) $('#evout').value = pe.toFixed(1);
   stats(p, n, pr); namePreview(); $('#spin').textContent = '';
 }
+// GPU preview (WebGL2) when the browser has it; ?cpu in the address forces the processor path
+const gpuOn = !/[?&]cpu\b/.test(location.search) && G.init($('#prev'));
 // ---------- neural denoise ----------
 const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
 let dnCache = {key: null, cam: null, job: null};
@@ -219,10 +230,10 @@ seg('#viewseg', v => setView(v));
 function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display = v === 'help' ? 'block' : 'none'; $('#tech').style.display = v === 'tech' ? 'block' : 'none'; if (v === 'tech') drawTech(); $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); }
 $('#auto').addEventListener('change', () => { if ($('#auto').checked) $('#autoev').checked = false; refresh(); });
 $('#autoev').addEventListener('change', () => { if ($('#autoev').checked) $('#auto').checked = false; refresh(); });
-let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#autoev').checked = false; clearTimeout(evT); evT = setTimeout(refresh, 120); });
+let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#autoev').checked = false; clearTimeout(evT); evT = live(120); });
 $('#ev').addEventListener('dblclick', () => $('#evreset').click());
 ['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
-let xevT; $('#xev').addEventListener('input', () => { clearTimeout(xevT); xevT = setTimeout(refresh, 200); });
+let xevT; $('#xev').addEventListener('input', () => { clearTimeout(xevT); xevT = live(200); });
 function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
 function opts(p) {
   const ev = +$('#xev').value || 0, wb = wbOf(p);
@@ -305,7 +316,7 @@ function mtable(m, rows, cols, hl) {
     return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
 }
 async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=39')).json();
+  if (!tech) tech = await (await fetch('tech.json?v=41')).json();
   const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
   if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
   const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
@@ -365,7 +376,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=39')).json();
+  C = await (await fetch('calib.json?v=41')).json();
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC
@@ -407,7 +418,7 @@ function setTT(T, tint) {
   if (cur < 0) return; const p = photos[cur];
   T = Math.min(12000, Math.max(2000, Math.round(T / 10) * 10)); tint = Math.min(150, Math.max(-150, Math.round(tint)));
   p.tt = {T, tint}; p.pick = K.neutralTT(C, T, tint); wbMode = 'pick'; setSeg('#wbseg', 'pick'); $('#mark').style.display = 'none';
-  $('#tempnum').value = T; $('#tintnum').value = tint; renderStrip(); namePreview(); clearTimeout(ttT); ttT = setTimeout(refresh, 120);
+  $('#tempnum').value = T; $('#tintnum').value = tint; renderStrip(); namePreview(); clearTimeout(ttT); ttT = live(120);
 }
 $('#temp').addEventListener('input', () => setTT(sToTemp(+$('#temp').value), +$('#tint').value));
 $('#tint').addEventListener('input', () => setTT(sToTemp(+$('#temp').value), +$('#tint').value));

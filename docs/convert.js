@@ -163,16 +163,8 @@ export function profileOf(C, proj, n, prof) {
   const out = {p, gain: 2 ** (be + (look ? look.ev_offset || 0 : 0) + (prof.ev || 0)),
     curve: lin ? null : curveLUT(look && look.curve ? look.curve : C.acr_curve), hsm: null, lut: null};
   if (look && look.lut) out.lut = {HD: look.lut.dims[0], SD: look.lut.dims[1], VD: look.lut.dims[2] || 1, t: Float32Array.from(look.lut.t), srgb: look.lut.enc === 1};
-  // highlight roll-off for added exposure (like Camera Raw's Exposure slider): instead of clipping, highlights are
-  // compressed into the range below the curve's white. Above a knee at 70 % of white, an exponential shoulder (slope 1 at
-  // the knee) maps everything up to the brightest value the raw can hold (clip x the added exposure) onto knee..white, so
-  // only clipped raw reaches white; colours fade towards white over the top of the shoulder, like Lightroom's highlights.
-  // At exposure 0 there is nothing to compress and the preview is Camera Raw's.
-  const e = prof.ev || 0;
-  if (e > 0.05) { let W = 1; if (out.curve) { const i = out.curve.findIndex(v => v >= 0.999); if (i > 0) W = i / 4096; }
-    const k = 0.7 * W, S = W * 2 ** e, r = (S - k) / (W - k);   // shoulder: f(x) = (1 - e^-ax) / (1 - e^-a), f'(0) = r
-    let a = 1; for (let it = 0; it < 60; it++) { const g = a / (1 - Math.exp(-a)) - r, d = (1 - Math.exp(-a) - a * Math.exp(-a)) / (1 - Math.exp(-a)) ** 2; a -= g / d; if (a < 1e-4) { a = 1e-4; break; } }
-    out.shoulder = {W, k, S, a, na: 1 - Math.exp(-a)}; }
+  // highlight roll-off when exposure is added (slider or Auto): built in render() from the photo's own raw maximum
+  if ((prof.ev || 0) > 0.05 || prof.auto) out.shoulder = true;
   if (look && look.hsm) {
     const T = cctOf(C, n), s1 = p.slots['17'], s2 = p.slots['21'], w = Math.min(1, Math.max(0, (1 / T - 1 / s2.T) / (1 / s1.T - 1 / s2.T)));
     out.hsm = {HD: look.hsm.dims[0], SD: look.hsm.dims[1], VD: 1, t: Float32Array.from(look.hsm.t1, (v, i) => w * v + (1 - w) * look.hsm.t2[i])};
@@ -201,22 +193,47 @@ function toneApply(o, i, T) {   // Adobe RGB tone: curve on max and min, the mid
 }
 // cam: optional white-balanced 3ch image (project3 / AsShotNeutral, e.g. denoised) to render instead of the 4ch one
 // prof: render through the DNG's profile (profileOf) instead of a plain linear sRGB view with auto exposure
+// Highlight shoulder, designed on the tone curve's OUTPUT: below the knee (72 % out) nothing changes; above it the output
+// rises along an exponential that starts with the curve's own slope and reaches white exactly at the photo's raw maximum,
+// so every highlight keeps some separation and only clipped raw is white. Stored as a table: scene value -> the curve
+// input that gives that output (inverse curve), plus a gentle fade of colour towards white near the top.
+function shoulderLUT(pf, A, nc, src, cam, n, N) {
+  const cv = pf.curve, c = x => cv ? cv[Math.max(0, Math.min(4096, Math.round(x * 4096)))] : Math.min(1, x);
+  const inv = o => { if (!cv) return o; let lo = 0, hi = 4096; while (lo < hi) { const mid = (lo + hi) >> 1; if (cv[mid] < o) lo = mid + 1; else hi = mid; } return lo / 4096; };
+  const ck = 0.72, k = inv(ck), sk = Math.max(0.05, (c(k + 0.01) - c(k - 0.01)) / 0.02);
+  const ms = new Float32Array(Math.ceil(N / 7)); let mi = 0; for (let i = 0; i < N; i += 7) { let m = 0; for (let q = 0; q < 3; q++) { let s = 0; for (let cc = 0; cc < nc; cc++) s += A[q][cc] * (cam ? src[i * 3 + cc] : src[i * 4 + cc] / n[cc]); m = Math.max(m, s * pf.gain); } ms[mi++] = m; }
+  ms.sort(); const S = Math.max(k * 1.5, ms[Math.floor(0.9995 * (ms.length - 1))]);
+  const r = sk * (S - k) / (1 - ck); let a = 1e-4;
+  if (r > 1.0001) { a = 1; for (let it = 0; it < 80; it++) { const ea = Math.exp(-a), g = a / (1 - ea) - r, d = (1 - ea - a * ea) / (1 - ea) ** 2; a = Math.max(1e-4, a - g / d); } }
+  const NN = 2048, y = new Float32Array(NN), d = new Float32Array(NN), na = 1 - Math.exp(-a);
+  for (let q = 0; q < NN; q++) { const t = q / (NN - 1), o = ck + (1 - ck) * (1 - Math.exp(-a * t)) / na; y[q] = inv(Math.min(0.9995, o));
+    const u = Math.min(1, Math.max(0, ((o - ck) / (1 - ck) - 0.5) / 0.5)); d[q] = 0.5 * u * u * (3 - 2 * u); }
+  return {k, S, y, d, n: NN};
+}
+// The per-photo setup of a profile render (shared by the CPU loop below and the WebGL renderer in gpu.js):
+// matrix to ProPhoto, auto exposure, highlight shoulder table.
+export function renderPlan(C, L, proj, n, cam, prof) {
+  let pf = profileOf(C, proj, n, prof); const N = L.w * L.h;
+  const pre = pf.p, {M} = cam ? {M: sceneFM(C, pre, n).FM} : renderMatrix(C, pre, n), A = mm(XYZ_D50_TO_PP, M), nc = cam ? 3 : 4, src = cam || L.img;
+  if (prof.auto) {   // auto exposure (preview): scene luminance before the tone curve; median -> 18 %, the shoulder keeps highlights
+    const ys = [], yr = PP_TO_XYZ[1];
+    for (let i = 0; i < N; i += 11) { let y = 0; for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); y += yr[k] * Math.max(0, s); } ys.push(y * pf.gain); }
+    const m = percentile(ys, 50), h = percentile(ys, 99.5), e = Math.max(-3, Math.min(4, Math.min(Math.log2(0.18 / Math.max(m, 1e-5)), Math.log2(1.6 / Math.max(h, 1e-5)))));
+    prof = {...prof, ev: (prof.ev || 0) + Math.round(e * 10) / 10}; pf = profileOf(C, proj, n, prof);
+  }
+  return {pf, prof, A, nc, src, sh: pf.shoulder ? shoulderLUT(pf, A, nc, src, cam, n, N) : null};
+}
+export const PP_TO_SRGB_M = PP_TO_SRGB;
 export function render(C, L, proj, n, ev = null, rot = 0, cam = null, prof = null) {
-  let pf = prof ? profileOf(C, proj, n, prof) : null;
+  const plan = prof ? renderPlan(C, L, proj, n, cam, prof) : null;
+  let pf = plan && plan.pf;
   const p = pf ? pf.p : C.projections[proj], N = L.w * L.h, rgb = new Float32Array(N * 3), Y = new Float32Array(N);
   if (pf) {
-    const pre = pf.p, {M} = cam ? {M: sceneFM(C, pre, n).FM} : renderMatrix(C, pre, n), A = mm(XYZ_D50_TO_PP, M), nc = cam ? 3 : 4, src = cam || L.img;
-    if (prof.auto) {   // auto exposure (preview): scene luminance before the tone curve; median -> 18 %, the shoulder keeps highlights
-      const ys = [], yr = PP_TO_XYZ[1];
-      for (let i = 0; i < N; i += 11) { let y = 0; for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); y += yr[k] * Math.max(0, s); } ys.push(y * pf.gain); }
-      const m = percentile(ys, 50), h = percentile(ys, 99.5), e = Math.max(-3, Math.min(4, Math.min(Math.log2(0.18 / Math.max(m, 1e-5)), Math.log2(1.6 / Math.max(h, 1e-5)))));
-      prof = {...prof, ev: (prof.ev || 0) + Math.round(e * 10) / 10}; pf = profileOf(C, proj, n, prof);
-    }
+    const {A, nc, src, sh} = plan; prof = plan.prof;
     for (let i = 0; i < N; i++) {
       for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); rgb[i * 3 + k] = Math.max(0, s * pf.gain); }
-      if (pf.shoulder) { const {W, k, S, a, na} = pf.shoulder, j = i * 3, m = Math.max(rgb[j], rgb[j + 1], rgb[j + 2]);
-        if (m > k) { const x = Math.min(1, (m - k) / (S - k)), y = k + (W - k) * (1 - Math.exp(-a * x)) / na, f = y / m;
-          const u = Math.min(1, Math.max(0, ((y - k) / (W - k) - 0.4) / 0.6)), d = 0.65 * u * u * (3 - 2 * u);   // fade to white
+      if (sh) { const j = i * 3, m = Math.max(rgb[j], rgb[j + 1], rgb[j + 2]);
+        if (m > sh.k) { const q = Math.min(sh.n - 1, Math.round((m - sh.k) / (sh.S - sh.k) * (sh.n - 1))), y = sh.y[q], d = sh.d[q], f = y / m;
           for (let c = 0; c < 3; c++) rgb[j + c] = rgb[j + c] * f * (1 - d) + y * d; } }
       if (pf.hsm) hsmApply(rgb, i * 3, pf.hsm);
       if (pf.lut) hsmApply(rgb, i * 3, pf.lut);

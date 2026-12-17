@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=39">
+<link rel="stylesheet" href="style.css?v=41">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -17,9 +17,9 @@
   #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(20,20,20,.9); padding:10px 16px; border-radius:4px; display:none; z-index:4; color:var(--hi); }
   a { color:#9cc3ff; }
   #histo { height:72px; }
-  #view img { cursor:default; } #view.zoomed img { cursor:grab; } #view.picking img { cursor:crosshair; }
+  #view #prev { cursor:default; } #view.zoomed #prev { cursor:grab; } #view.picking #prev { cursor:crosshair; }
   #pickbtn { display:flex; align-items:center; gap:4px; } #pickbtn.on { background:#3d6fb6; border-color:#5a8bd6; color:#fff; } #tech, #help { z-index:3; }
-  #view { display:block; } #view img { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
+  #view { display:block; } #view #prev { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
   aside::-webkit-scrollbar { width:8px; } aside::-webkit-scrollbar-thumb { background:#4a4a4a; border-radius:4px; }
   aside { scrollbar-width:thin; scrollbar-color:#4a4a4a transparent; }
 </style>
@@ -46,7 +46,7 @@
       <span class="privacy">Everything runs in this page: the raw is decoded, colour-converted and written as a DNG on your computer.
       Works in current Chrome, Edge, Safari and Firefox.</span></div>
     <div id="view">
-      <img id="prev" alt="" style="display:none">
+      <canvas id="prev" style="display:none"></canvas>
       <div id="mark"></div>
     </div>
     <div id="info"></div>
@@ -76,6 +76,7 @@
         Lightroom's and set a <i>Custom</i> white balance for the photo; so does the <b>white-balance picker</b> (eyedropper button
         or W, then click a grey or white area). <b>Copy</b> / <b>Paste</b> (⌘/Ctrl + Shift + C / V) carry it to the ticked photos.</li>
         <li><b>Sliders</b>: type a value in the box beside a slider (↑ ↓ step it); double-click a slider or its name to reset it.</li>
+        <li><b>Graphics card</b>: the preview is drawn on the GPU (WebGL2), so sliders update live; browsers without it use the processor.</li>
         <li><b>Auto exposure</b> (Preview only): brightens or darkens each photo on screen so its mid-tones sit at middle grey,
         highlights rolled off. Like the slider, it is not written to the DNG.</li>
         <li><b>Preview only</b>: the Exposure slider only brightens the photo on screen, like Camera Raw's; it is not written to
@@ -154,6 +155,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=39"></script>
+<script type="module" src="app.js?v=41"></script>
 </body>
 </html>

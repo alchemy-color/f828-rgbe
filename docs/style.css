@@ -42,7 +42,7 @@
   #stage { position:relative; flex:1; }
   #view { position:absolute; inset:18px; display:flex; align-items:center; justify-content:center; }
   #view { overflow:hidden; }
-  #view img { max-width:100%; max-height:100%; cursor:crosshair; display:block; box-shadow:0 0 0 1px #000, 0 6px 22px rgba(0,0,0,.5);
+  #view #prev { max-width:100%; max-height:100%; cursor:crosshair; display:block; box-shadow:0 0 0 1px #000, 0 6px 22px rgba(0,0,0,.5);
      transform-origin:0 0; will-change:transform; }
   #view.zoomed img { cursor:grab; } #view.drag img { cursor:grabbing; }
   .zoomctl { display:flex; gap:3px; align-items:center; } .zoomctl svg { display:block; } .zoomctl button { background:none; border:1px solid #3c3c3c; color:var(--dim); font:inherit; font-size:12px;
