@@ -43,6 +43,17 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   double-click reset, rotation, batch conversion, file names that record every option, a Tech view of the sensor's spectral curves, and
   Camera Raw profiles to install as well as embed.
 
+## More highlight range than the SRF
+
+In Camera Raw, with Adobe Standard on both and the exposure matched, the DNGs keep about **0.6 stop more highlight**
+than the original SRFs. The F828's green channel clips first. Camera Raw sees that in the SRF and fills the area in
+itself: flat cloud tops and a cyan fringe. Each DNG channel mixes all four raw channels, so red, blue and emerald,
+still unclipped, carry the detail on, and the DNG only reaches white once all four have clipped. On the Passport chart
+bracket the gain is about 0.6 stop. Where emerald also clips (yellow below), green is a little low and the brightest
+neutrals can lean magenta; in this photo that does not show.
+
+<img src="docs/img/DSC00082_highlights.jpg" width="720" alt="Sky crops from Camera Raw: DNG with cloud texture, SRF with flat tops and a cyan fringe, and a map of clipped raw channels" title="Same photo in Camera Raw, exposure matched: the DNG (top) keeps cloud texture where the SRF (middle) flattens. Bottom: where the raw clipped">
+
 ## How the emerald channel is used
 Emerald is a fourth colour between blue and green (peak ≈ 510 nm, next to green's 520 nm):
 
