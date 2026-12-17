@@ -526,9 +526,9 @@
    }
   ]
  },
- "DSC00312": {
+ "DSC00314": {
   "chart": "passport",
-  "src": "calibration/2026-12-17 Passport StdA 2536K/DSC00312 Real 0.5s.SRF",
+  "src": "calibration/2026-12-17 Passport StdA 2536K/DSC00314 Real 0.8s.SRF",
   "light": "calibration/2026-12-17 Passport StdA 2536K/Light StdA 2536K.cgats",
   "neutrals": [
    "D2",

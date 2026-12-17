@@ -157,8 +157,8 @@
    0.7956
   ],
   "page_gain": {
-   "cc": 0.865,
-   "sat": 0.78
+   "sat": 0.78,
+   "cc": 0.865
   },
   "clipped": [
    "NEU8"
@@ -283,69 +283,69 @@
   ]
  },
  {
-  "shot": "DSC00312",
+  "shot": "DSC00314",
   "chart": "passport",
   "n_patches": 40,
   "neutral_RGBE": [
-   0.8426,
+   0.8399,
    1.0,
-   0.3212,
-   0.6461
+   0.3234,
+   0.6532
   ],
   "page_gain": {
-   "low": 1.66,
-   "cc": 1.859
+   "low": 1.066,
+   "cc": 1.189
   },
   "clipped": [],
   "flare_%clip": {},
   "light": "Light StdA 2536K.cgats",
   "light_CCT": 2537,
   "Adobe FM 3x4 (ACR / our DNG)": {
-   "mean": 4.49,
-   "median": 3.96,
-   "p90": 7.67,
-   "max": 10.32,
+   "mean": 4.69,
+   "median": 4.15,
+   "p90": 7.72,
+   "max": 10.55,
    "worst": "C3"
   },
   "Fitted 3x4 (RGBE, LOO)": {
-   "mean": 2.58,
-   "median": 2.58,
-   "p90": 3.65,
-   "max": 5.31,
+   "mean": 2.79,
+   "median": 2.77,
+   "p90": 4.06,
+   "max": 5.44,
    "worst": "SAT4"
   },
   "Fitted 3x3 on R,G,B only (LOO)": {
-   "mean": 2.79,
-   "median": 2.64,
-   "p90": 4.09,
-   "max": 5.84,
+   "mean": 2.9,
+   "median": 2.82,
+   "p90": 4.41,
+   "max": 5.79,
    "worst": "SAT4"
   },
   "Fitted 3x3 after DNG reduction (LOO)": {
-   "mean": 2.65,
-   "median": 2.67,
-   "p90": 3.77,
+   "mean": 2.84,
+   "median": 2.86,
+   "p90": 3.99,
    "max": 5.73,
    "worst": "SAT4"
   },
   "fitted_FM_3x4": [
    [
-    0.6434,
-    0.3219,
-    0.2136,
-    -0.2147
+    0.6456,
+    0.2959,
+    0.205,
+    -0.1822
    ],
    [
-    0.2429,
-    0.7675,
-    -0.0816,
-    0.0712
+    0.2467,
+    0.7371,
+    -0.0898,
+    0.106
    ],
    [
-    0.0106,
-    -0.3138,
-    1.2707,
-    -0.1426
+    0.0128,
+    -0.3276,
+    1.2717,
+    -0.132
    ]
   ]
  }

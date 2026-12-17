@@ -15,7 +15,11 @@
    "DSC00309"
   ],
   "A": [
-   "DSC00312"
+   "DSC00312",
+   "DSC00313",
+   "DSC00314",
+   "DSC00315",
+   "DSC00316"
   ]
  },
  "ev_offset": 1.5,
@@ -29,26 +33,26 @@
    7.02
   ],
   "dE00_profile": [
-   1.7,
-   3.96
+   1.68,
+   3.77
   ],
-  "dE00_profile_saturated": 3.54,
+  "dE00_profile_saturated": 3.4,
   "neutral_curve_err_EV": 0.02
  },
  "A": {
   "cct": 2536,
   "weight_A": 1.0,
-  "samples": 3623,
+  "samples": 18266,
   "dE00_tone_only": [
-   3.17,
-   9.39
+   3.08,
+   11.33
   ],
   "dE00_profile": [
-   1.41,
-   2.37
+   1.65,
+   3.65
   ],
-  "dE00_profile_saturated": 2.14,
-  "neutral_curve_err_EV": 0.082
+  "dE00_profile_saturated": 3.09,
+  "neutral_curve_err_EV": 0.046
  },
  "curve": [
   [

@@ -173,12 +173,12 @@ CAL = os.path.join(ROOT, 'calibration')
 # half-size raw px, in the frame named. cct: of the measured light (calibration/<session>/Light *.cgats).
 SESSIONS = {
     'D': dict(dir='2026-12-17 Passport 4776K', cct=4776, wb=('DSC00304', (1035, 455))),
-    'A': dict(dir='2026-12-17 Passport StdA 2536K', cct=2536, wb=('DSC00312', (997, 510))),
+    'A': dict(dir='2026-12-17 Passport StdA 2536K', cct=2536, wb=('DSC00314', (997, 510))),
 }
 # mode -> {session: frames}. The F828 does not record its colour mode: the JPEGs are named by hand (<stem> <mode> <shutter>).
 MODES = {
-    'Real': {'D': [f'DSC00{i}' for i in range(299, 310)], 'A': ['DSC00312']},      # tone curve from the D bracket (1/15-0.6 s)
-    'Standard': {'D': ['DSC00310'], 'A': ['DSC00311']},                         # one frame per light, own contrast curve
+    'Real': {'D': [f'DSC00{i}' for i in range(299, 310)], 'A': [f'DSC00{i}' for i in range(312, 317)]},   # tone curve from the D bracket (1/15-0.6 s)
+    'Standard': {'D': ['DSC00310'], 'A': ['DSC00311'] + [f'DSC00{i}' for i in range(317, 322)]},   # own contrast curve
 }
 EV, VMIN, LAM = 1.5, 0.15, 1.0  # profile exposure offset; darker samples (noise, JPEG NR) left out; table smoothness
 T_A, T_D65 = 2856, 6504          # calibration illuminants of the profile (17, 21)

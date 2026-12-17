@@ -131,11 +131,11 @@ type), each light measured with an i1Pro 3, plus earlier Passports and a ColorCh
   `wbcal.chart_correction`): the tungsten shot sets slot 1, the daylight shots slot 2, the 4776 K shot a blend of both.
   Without it, the Adobe projection's matrices are Adobe's bare matrix, which turns every hue by about +5° (daylight) when
   Adobe's tables are left out. ΔE00 to the charts (Adobe projection): daylight 2.5–3.2 → 1.6–2.4 (leave-one-shot-out
-  1.7–2.5), tungsten 4.7 → 2.6.
+  1.7–2.5), tungsten 4.9 → 2.8.
 - **Calibrated linear**: the same matrices with an identity ProfileToneCurve (scene-linear) instead of Camera Raw's default curve.
 - **Real SOOC / Standard SOOC**: the F828's own JPEG in that colour mode. Fitted from raw + JPEG pairs: the JPEG is a plain
   crop of the raw, matched block by block (12×12 px, flat blocks only). A monotone tone curve on the greys of an
-  11-frame bracket (1/15–0.6 s, 4776 K), +1.5 EV profile exposure offset, then two smooth 36 × 8 hue/saturation tables
+  11-frame bracket (1/15–0.6 s, 4776 K; tungsten: 0.5–1.3 s Real, 0.5–1.6 s Standard), +1.5 EV profile exposure offset, then two smooth 36 × 8 hue/saturation tables
   (HueSatMap 1 / 2) fitted jointly through the DNG's slot blend, each light weighted equally. Blocks darker than 15 % are
   left out: there the camera's noise reduction removes chroma the raw still has.
   Error to the camera JPEG (ΔE00 mean / 95th pct):
@@ -143,13 +143,13 @@ type), each light measured with an i1Pro 3, plus earlier Passports and a ColorCh
   | Look | 4776 K | 2536 K tungsten |
   |---|---|---|
   | Real (tone curve alone) | 2.09 / 7.02 | 3.17 / 9.39 |
-  | Real | 1.70 / 3.96 | 1.41 / 2.37 |
-  | Standard (tone curve alone) | 1.80 / 6.68 | 3.62 / 11.47 |
-  | Standard | 1.49 / 4.47 | 1.84 / 3.85 |
+  | Real | 1.68 / 3.77 | 1.65 / 3.65 |
+  | Standard (tone curve alone) | 1.80 / 6.68 | 3.35 / 13.14 |
+  | Standard | 1.34 / 3.40 | 1.74 / 5.11 |
 
-  Standard has its own curve (one frame per light): more contrast than Real (deeper shadows, earlier highlight
+  Standard has its own curve (from its 4776 K frame): more contrast than Real (deeper shadows, earlier highlight
   roll-off). Real is slightly *less* saturated than Adobe's matrix. The camera's greys follow the same curve under both
-  lights (within 0.08 EV). The tungsten frames were about ⅔ stop under (white at 50 % of clip): blue is the noisy channel.
+  lights (within 0.08 EV). Under tungsten blue gets ~⅓ of green's signal: it is the noisy channel there.
 
 **Black level.** LibRaw's per-channel black for the F828 is the *mean* of the masked columns right of the image, and a
 few of them catch light in bright frames: its R/G black grows with exposure (G 552 at 1/15 s, 954 at 0.6 s against a
