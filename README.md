@@ -147,6 +147,8 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
   Their shapes agree with the curves Lelong et al. measured in 2008.
 - **Demosaicing** is bilinear (Bayer DNGs re-mosaic it). About 1 % of pixels, in extreme colours, fall outside the
   3-channel space and are clipped.
+- **Highlights past raw clip** (up to 1 EV in daylight, see [Dynamic range](#dynamic-range)) keep their detail, but
+  green there is estimated low, so the brightest neutrals can lean magenta.
 - **No lens corrections** (distortion, colour fringes, vignetting): use your raw app's.
 - **Noise:** deep shadows show the sensor's column noise (faint vertical lines); it is in the raw. Denoised DNGs hold
   processed pixels.

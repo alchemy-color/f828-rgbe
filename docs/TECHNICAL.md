@@ -191,6 +191,10 @@ true 496), over-subtracting R and G so shadows turn blue. The converter takes th
 - About 1 % of pixels in saturated or deep-shadow colours fall outside the 3-channel space and are clipped at 0
   (shown as "Negative in 3ch" in the app).
 - Column noise in deep shadows (in the raw).
+- **Highlights past raw clip.** Raw green clips first. Each DNG channel mixes all four raw channels, so it keeps
+  rising on the unclipped ones and reaches white only when they clip too: 0.95 EV later in daylight, 0.41 EV under
+  tungsten (the Passport's white patch through each bracket). Detail survives there, but green is low (up to ~40 % at
+  the top), so the brightest neutrals can lean magenta. Camera Raw on the SRF clips at green instead.
 - The Daylight preset comes from one photo; a grey-card shot would confirm it.
 - **Camera Raw's "As Shot" on the original SRF is off.** With the camera's custom white balance set on a white card,
   Camera Raw reads As Shot as 5450 K / +30 and renders a yellow image; a grey picked in the same frame gives
