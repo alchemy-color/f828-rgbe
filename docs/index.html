@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=42">
+<link rel="stylesheet" href="style.css?v=43">
 <style>
   #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
      border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
@@ -67,7 +67,8 @@
       <h2>How</h2>
       <ol><li>Open raws (+, drag and drop, or the sample).</li><li>Leave the settings: they start at the best options.</li>
       <li><b>Convert photo</b> downloads a DNG; <b>Convert selected</b> converts every ticked photo (Chrome / Edge ask for a folder,
-      other browsers download each file).</li></ol>
+      other browsers download each file). Chrome won't write into Downloads itself, your home folder or iCloud Drive: pick or
+      make a subfolder, e.g. Downloads › F828. Cancel and the DNGs are downloaded as usual.</li></ol>
       <h2>Settings</h2>
       <ul>
         <li><b>White balance</b>: the DNG is not white-balanced; it carries an As Shot white balance and a two-light calibration, so
@@ -155,6 +156,6 @@
     <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=42"></script>
+<script type="module" src="app.js?v=43"></script>
 </body>
 </html>
