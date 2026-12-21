@@ -3,7 +3,7 @@
 Methods, all through matrices from the estimated curves for the measured daylight (or Adobe's):
   Adobe FM | R,G,B only (curves) | Full 4ch (curves, no smoothing) | Full 4ch + emerald denoise (edn)
 Caveat: the curves were fitted to DSC00296 + DSC00297, so colour on those two is not independent; DSC00294 is.
--> results/emerald_dn_eval.json, results/emerald_dn_crops.jpg
+-> results/emerald_dn_eval.json, results/emerald_dn_crops.jpg. Needs the chart raws, which are not in the public repository.
 """
 import json, os, sys
 import numpy as np, colour

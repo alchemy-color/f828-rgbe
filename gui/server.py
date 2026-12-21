@@ -11,6 +11,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 import f828_to_3ch as F
+import lens as L
 import wbcal
 
 import config
@@ -19,16 +20,17 @@ CONF_PATH = os.environ.get('F828_GUI_CONF') or os.path.join(HOME, 'Library/Appli
 ACR_PROFILES = os.path.join(HOME, 'Library/Application Support/Adobe/CameraRaw/CameraProfiles/F828 RGBE 3ch')
 DEFAULT = {
     'folders': [os.path.join(ROOT, f) if not os.path.isabs(os.path.expanduser(f)) else os.path.expanduser(f) for f in config.get('raw_folders')],
-    'out': config.get('out_dir'),
-    'beside_raw': False,            # write each DNG next to its raw instead of the output folder
-    'naming': '{stem}_{opts}',      # {stem} {opts} {mode} {proj} {wb} {profile} {size} {ev} {date}
-    'exists': 'number',             # number | overwrite | skip
+    'dest': 'beside',               # beside (next to each raw) | download (~/Downloads)
 }
 DCPS = config.looks()   # (label, path): looks embedded in the DNG (Profile menu); 'Calibrated' = none
 PROJ_LABELS = {'adobe': "Adobe matrix space (exact with Camera Raw + all profiles)",
                **{'rgb-' + k: f'R,G,B only, fitted for {v}' for k, v in F.OPT_LIGHTS.items()},
                **{k: f'Optimised for {v}' for k, v in F.OPT_LIGHTS.items()},
                **{'edn-' + k: f'Experimental: emerald denoise, {v}' for k, v in F.OPT_LIGHTS.items()}}
+
+
+SHARED = {'/style.css': 'text/css; charset=utf-8', '/pages.js': 'text/javascript; charset=utf-8',
+          **{f'/help/{k}.jpg': 'image/jpeg' for k in ('real', 'standard', 'calibrated', 'linear')}}
 
 
 def tech_data():
@@ -48,9 +50,15 @@ def tech_data():
         import chart_eval as CE
         S4 = np.array(d['ssf']['S4']); wl = np.array(d['ssf']['wl'])
         lw, lp = CE.read_light(os.path.join(ROOT, 'samples', 'chart_shoot_daylight.csv'))
-        L = np.interp(wl, lw, lp); S4n = S4 / (S4 @ L)[:, None]
+        light = np.interp(wl, lw, lp); S4n = S4 / (S4 @ light)[:, None]
         for k, v in d['projections'].items():
             S3 = np.array(v['P']) @ S4n; v['S3'] = (S3 / np.abs(S3).max()).round(4).tolist()
+    cal = wbcal.calibration('adobe')                 # what each sensor colour adds to each DNG channel (as scripts/emerald_figs.py)
+    if 'ssf' in d:
+        A = np.asarray(cal['P'])[:, :, None] * (S4 / np.asarray(cal['n_ref'])[:, None])[None]
+        sh = np.abs(A).sum(2) * np.sign(cal['P']); d['share'] = (sh / np.abs(sh).sum(1, keepdims=True)).round(3).tolist()
+    d['lens'] = {str(f): {'k': L.warp_coeffs(f)[0].round(6).tolist(), 'rmax': 2051.7,
+                          'ca': {c: L.ca_coef(f)['RGBE'.index(c)].round(7).tolist() for c in 'RBE'}} for f in (7.1, 10, 14, 28, 51)}
     return d
 
 
@@ -67,8 +75,7 @@ XYZ_D50_TO_SRGB = np.array([[3.1339, -1.6169, -0.4906], [-0.9788, 1.9161, 0.0335
 def conf():
     try: c = {**DEFAULT, **json.load(open(CONF_PATH))}
     except Exception: c = dict(DEFAULT)
-    if not os.path.isabs(os.path.expanduser(c.get('out') or '')): c['out'] = DEFAULT['out']   # never a relative output path
-    return c
+    return {k: c[k] for k in DEFAULT}
 
 
 def save_conf(c):
@@ -81,18 +88,32 @@ def allowed(path):
 
 
 _cache, _lock = OrderedDict(), threading.Lock()
-def half(path):
-    """Half-size exact 4ch image (no demosaic), cached."""
+def half(path, ca=None, full=False):
+    """4ch image, cached: half size (no demosaic) or full; ca = focal length for the lateral CA correction, as in the DNG."""
+    key = (path, ca, full)
     with _lock:
-        if path in _cache: _cache.move_to_end(path); return _cache[path]
-    img, clip = F.load4(path, half=True)
+        if key in _cache: _cache.move_to_end(key); return _cache[key]
+    img, clip = F.load4(path, not full, ca)
     with _lock:
-        _cache[path] = (img, clip)
-        while len(_cache) > 4: _cache.popitem(last=False)
+        if full:                                        # 130 MB each: keep one
+            for k in [k for k in _cache if k[2]]: del _cache[k]
+        _cache[key] = (img, clip)
+        while len(_cache) > 5: _cache.popitem(last=False)
     return img, clip
 
 
+_focal = {}
+def focal_of(path):
+    if path not in _focal:
+        try: _focal[path] = L.focal(path)[0]
+        except Exception: _focal[path] = None
+    return _focal[path]
+
+
 _dncache = {}
+PROG = {}                                    # job id -> [fraction, what is being done], read by the page's progress bars
+def prog(job, f, what):
+    if job: PROG[job] = [round(f, 3), what]
 
 
 def _fit(a, width, rot):
@@ -104,21 +125,30 @@ def _fit(a, width, rot):
     return np.rot90(a, -(rot % 360) // 90) if rot % 360 else a
 
 
-def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0):
+def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, defringe=False, focal=None,
+           full=False, step=lambda f, what: None, start=0.5):
     """The preview before exposure, for the GPU view: linear sRGB, plus the fully denoised version when asked for
     (the app blends them by the Amount), and the luminance median / 99.5th percentile that Auto exposure uses."""
     Mr, _ = wbcal.render_matrix(wbcal.calibration(proj), n)
     xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj)); y = xyz[..., 1]
     stats = (float(np.percentile(y, 50)), float(np.percentile(y, 99.5)))
-    to = lambda x: _fit(np.einsum('ij,hwj->hwi', XYZ_D50_TO_SRGB, x).astype(np.float32), width, rot)
-    den = None
+    to = lambda x: _fit(x, width, rot)                    # x is already linear sRGB
+    def finish(xyz, a=start, b=0.9):                       # a..b: its part of the progress bar; defringe as in the DNG's pixels, then its distortion opcode
+        if defringe:
+            tell = lambda f: step(a + (b - a) * f, 'Removing purple fringing'); tell(0)
+            M, _ = wbcal.scene_fm(wbcal.calibration(proj), n)      # the DNG's white-balanced 3 channels <-> XYZ
+            xyz = np.einsum('ij,hwj->hwi', M, F.defringe3(np.einsum('ij,hwj->hwi', np.linalg.inv(M), xyz), half=not full, step=tell))
+        s = np.einsum('ij,hwj->hwi', XYZ_D50_TO_SRGB, xyz).astype(np.float32)
+        return to(L.warp_preview(s, focal) if focal else s)
+    den = None; mid = start
     if want_dn:
         import neural_dn
-        k = (key, tuple(np.round(n, 5)), proj)
+        k = (key, tuple(np.round(n, 5)), proj, img.shape)
         if k not in _dncache:
-            _dncache.clear(); _dncache[k] = neural_dn.denoise(xyz, np.eye(3), 1.0)
-        den = to(_dncache[k])
-    return to(xyz), den, stats
+            _dncache.clear(); _dncache[k] = neural_dn.denoise(xyz, np.eye(3), 1.0, lambda i, m: step(start + (0.7 - start if defringe else 0.9 - start) * i / m, f'Denoising {i} of {m}'))
+            mid = 0.7
+        den = finish(_dncache[k], mid, (mid + 0.9) / 2); mid = (mid + 0.9) / 2
+    return finish(xyz, mid), den, stats
 
 
 def render(img, n, proj='adobe', ev=None, width=1400, dn=0.0, key=None, rot=0):
@@ -191,41 +221,47 @@ def dcp_slug(path):
     return lab.split(' (')[0].lower().replace(' ', '-')
 
 
+def lens_flags(obj):
+    """Distortion and CA are separate; a legacy `lens: false` means both off."""
+    if obj.get('lens') is False: return False, False
+    return (obj.get('distortion', obj.get('lens', True)) is not False,
+            obj.get('ca', obj.get('lens', True)) is not False)
+
+
 def options_of(body):
     """The conversion options as short tokens, in a fixed order (file names + the DNG's ImageDescription)."""
-    ev = float(body.get('ev') or 0)
-    o = {'mode': body.get('mode', 'bayer'), 'proj': body.get('proj', 'adobe') or 'adobe',
+    distortion, ca = lens_flags(body)
+    proj = body.get('proj', 'adobe') or 'adobe'
+    o = {'mode': body.get('mode', 'bayer'), 'proj': proj,
          'wb': (body.get('wbname') or 'grey') if body.get('n') is not None else (body.get('wb') or 'daylight'),
          'profile': dcp_slug(body.get('dcp')), 'size': 'half' if body.get('half') else 'full',
-         'ev': f'{ev:+.1f}EV' if ev else '', 'lens': 'lens' if body.get('lens', False) else '',
+         'distort': 'distort' if distortion else '', 'ca': 'ca' if ca else '', 'pf': 'defringe' if body.get('defringe') else '',
          'dn': f"nr{round(100 * float(body.get('denoise') or 0))}" if float(body.get('denoise') or 0) > 0 else ''}
-    o['opts'] = '_'.join(v for v in (o['mode'], o['proj'], o['wb'], o['profile'], o['size'], o['lens'], o['dn'], o['ev']) if v)
+    o['opts'] = '_'.join(v for v in (o['mode'], '' if proj == 'adobe' else proj, o['wb'], o['profile'], 'half' if body.get('half') else '',
+                                     o['distort'], o['ca'], o['pf'], o['dn']) if v)      # the same names as the online app
     return o
 
 
+def dest_dir(src, c): return os.path.dirname(src) if c['dest'] == 'beside' else os.path.join(HOME, 'Downloads')
+
+
 def out_path(src, c, body):
-    stem = os.path.splitext(os.path.basename(src))[0]
-    folder = os.path.dirname(src) if c.get('beside_raw') else c['out']
-    date = time.strftime('%Y%m%d', time.localtime(os.stat(src).st_mtime))
-    try:
-        name = (c.get('naming') or '{stem}_{opts}').format(stem=stem, date=date, **options_of(body))
-    except (KeyError, IndexError, ValueError):
-        name = stem
-    name = ''.join(ch for ch in name if ch not in '/:\0').strip() or stem
-    p = os.path.join(folder, name + '.dng')
-    if os.path.exists(p):
-        if c.get('exists') == 'skip': return p, 'skip'
-        if c.get('exists') == 'number':
-            i = 2
-            while os.path.exists(os.path.join(folder, f'{name}-{i}.dng')): i += 1
-            p = os.path.join(folder, f'{name}-{i}.dng')
+    """Where the DNG goes. Never an existing file: one made with the same settings -> (it, 'exists'); else the name gets a number."""
+    stem = os.path.splitext(os.path.basename(src))[0]; folder = dest_dir(src, c)
+    name = ''.join(ch for ch in f"{stem}_{options_of(body)['opts']}" if ch not in '/:\0'); i = 1
+    n = np.asarray(body['n'], float) if body.get('n') is not None else neutral_for(None, body.get('wb')); n = n / n.max()
+    while os.path.exists(p := os.path.join(folder, name + (f'-{i}' if i > 1 else '') + '.dng')):
+        if F.same_settings(F.dng_info(p), n, int(body.get('rot') or 0)): return p, 'exists'
+        i += 1
     return p, None
 
 
 def osa_choose(prompt):
+    """Native folder dialog, brought to the front. -> (path or None, error or None); cancelled = (None, None)."""
     prompt = prompt.replace('"', "'")
-    r = subprocess.run(['osascript', '-e', f'POSIX path of (choose folder with prompt "{prompt}")'], capture_output=True, text=True, timeout=600)
-    return r.stdout.strip().rstrip('/') if r.returncode == 0 else None
+    r = subprocess.run(['osascript', '-e', 'activate', '-e', f'POSIX path of (choose folder with prompt "{prompt}")'], capture_output=True, text=True, timeout=600)
+    if r.returncode == 0: return r.stdout.strip().rstrip('/'), None
+    return None, None if '-128' in r.stderr else r.stderr.strip() or 'The folder dialog failed'
 
 
 class H(BaseHTTPRequestHandler):
@@ -245,6 +281,9 @@ class H(BaseHTTPRequestHandler):
         try:
             if u.path in ('/', '/index.html'):
                 return self.send(open(os.path.join(HERE, 'index.html'), 'rb').read(), 'text/html; charset=utf-8')
+            if u.path in SHARED:                             # shared with the online app (web/ here, docs/ in the public repo)
+                p = next(p for p in (os.path.join(ROOT, d, u.path[1:]) for d in ('web', 'docs')) if os.path.isfile(p))
+                return self.send(open(p, 'rb').read(), SHARED[u.path])
             if u.path in ('/icon.svg', '/favicon.ico'):
                 return self.send(open(os.path.join(HERE, 'icon.svg'), 'rb').read(), 'image/svg+xml', extra={'Cache-Control': 'max-age=3600'})
             if u.path == '/api/config':
@@ -255,15 +294,22 @@ class H(BaseHTTPRequestHandler):
                                   'acr_profiles': ACR_PROFILES, 'acr_installed': os.path.isdir(ACR_PROFILES),
                                   'denoise_ok': __import__('neural_dn').available(),
                                   'n_profiles': len(glob.glob(os.path.join(ROOT, 'profiles', '*.dcp')))})
+            if u.path == '/api/dcp':                         # one profile for the converted DNGs, as a .dcp download
+                import make_profiles
+                name = q.get('name', '')
+                if name not in make_profiles.DOWNLOADS: return self.err('unknown profile', 404)
+                return self.send(make_profiles.download(name), 'application/octet-stream',
+                                 extra={'Content-Disposition': f'attachment; filename="{make_profiles.UCM} - {name}.dcp"'})
             if u.path == '/api/list':
-                c = conf(); out = []
-                for f in c['folders']:
+                c = conf(); out = []; seen = set()
+                for f in sorted(c['folders'], key=len, reverse=True):
                     for p in glob.glob(os.path.join(glob.escape(f), '**', '*.[sS][rR][fF]'), recursive=True):
                         st = os.stat(p); stem = os.path.splitext(os.path.basename(p))[0]
-                        od = os.path.dirname(p) if c.get('beside_raw') else c['out']
-                        done = bool(glob.glob(os.path.join(glob.escape(od), glob.escape(stem) + '*.dng')))
+                        if p in seen: continue                       # a folder and its parent are both listed
+                        seen.add(p)
+                        done = bool(glob.glob(os.path.join(glob.escape(dest_dir(p, c)), glob.escape(stem) + '_*.dng')))
                         out.append({'path': p, 'name': os.path.basename(p), 'folder': os.path.relpath(os.path.dirname(p), f),
-                                    'root': os.path.basename(f), 'mtime': st.st_mtime, 'size': st.st_size, 'done': done})
+                                    'root': f, 'mtime': st.st_mtime, 'size': st.st_size, 'done': done})
                 out.sort(key=lambda d: (d['root'], d['folder'], d['name']))
                 return self.send(out)
             if u.path == '/api/thumb':
@@ -281,11 +327,17 @@ class H(BaseHTTPRequestHandler):
                 return self.send(jpg, 'image/jpeg', extra={'X-EV': f'{ev:.2f}', 'X-Full-W': str((img.shape[0] if int(q.get('rot') or 0) % 180 else img.shape[1]) * 2), 'X-Neutral': ','.join(f'{v:.4f}' for v in n)})
             if u.path == '/api/linear':                  # GPU preview: float16 RGB (base, then denoised), drawn by the app
                 if not allowed(q.get('path', '')): return self.err('not allowed', 403)
-                img, _ = half(q['path']); n = neutral_for(img, wb_of(q)); rot = int(q.get('rot') or 0)
-                base, den, (med, hi) = linear(img, n, q.get('proj', 'adobe'), int(q.get('w') or 1400), q.get('dn') == '1', q['path'], rot)
+                job = q.get('job'); prog(job, 0.03, 'Reading the raw'); t0 = time.time()
+                w = int(q.get('w') or 1400); full = w > 1400; focal = focal_of(q['path']); ca = q.get('ca') == '1'
+                img, _ = half(q['path'], focal if ca else None, full); n = neutral_for(img, wb_of(q)); rot = int(q.get('rot') or 0)
+                at = 0.5 if time.time() - t0 > 0.25 else 0.05   # the raw was in memory: the bar belongs to what follows
+                prog(job, at, 'Full resolution' if full else 'Rendering')
+                base, den, (med, hi) = linear(img, n, q.get('proj', 'adobe'), w, q.get('dn') == '1', (q['path'], ca), rot,
+                                              q.get('pf') == '1', focal if q.get('distort') == '1' else None, full, lambda f, what: prog(job, f, what), at)
+                prog(job, 0.92, 'Drawing')
                 body = base.astype('<f2').tobytes() + (den.astype('<f2').tobytes() if den is not None else b'')
                 return self.send(body, 'application/octet-stream', extra={'X-W': str(base.shape[1]), 'X-H': str(base.shape[0]), 'X-DN': '1' if den is not None else '0',
-                                 'X-Med': f'{med:.6g}', 'X-Hi': f'{hi:.6g}', 'X-Full-W': str((img.shape[0] if rot % 180 else img.shape[1]) * 2),
+                                 'X-Med': f'{med:.6g}', 'X-Hi': f'{hi:.6g}', 'X-Full-W': str((img.shape[0] if rot % 180 else img.shape[1]) * (1 if full else 2)),
                                  'X-Neutral': ','.join(f'{v:.4f}' for v in n)})
             if u.path == '/api/info':                    # EXIF for the loupe overlay (exiftool, cached)
                 p = q.get('path', '')
@@ -321,11 +373,14 @@ class H(BaseHTTPRequestHandler):
                     if k not in _tt: _tt[k] = wbcal.tt_of([float(v) for v in k.split(',')])
                     return self.send({'T': _tt[k][0], 'tint': _tt[k][1]})
                 return self.send({'n': [round(float(v), 6) for v in wbcal.neutral_tt(float(q['T']), float(q['tint']))]})
+            if u.path == '/api/progress': return self.send(PROG.get(q.get('job')) or [0, ''])
             if u.path == '/api/tech':
                 return self.send(tech_data())
             return self.err('not found', 404)
         except Exception as e:
             return self.err(f'{type(e).__name__}: {e}', 500)
+        finally:
+            if u.path == '/api/linear': PROG.pop(q.get('job'), None)
 
     def do_POST(self):
         u = urlparse(self.path)
@@ -342,17 +397,12 @@ class H(BaseHTTPRequestHandler):
                 return self.send({'n': list(map(float, n / n.max())), 'level': float(n.max())})
             if u.path == '/api/config':
                 c = conf()
-                for k in ('beside_raw', 'naming', 'exists'):
-                    if k in body: c[k] = body[k]
-                if 'out' in body:
-                    o = os.path.expanduser(body['out'].strip())
-                    if not os.path.isabs(o): return self.err('Output folder must be a full path (e.g. ~/Pictures/F828 DNG) or use Choose…')
-                    c['out'] = o
+                if body.get('dest') in ('beside', 'download'): c['dest'] = body['dest']
                 if 'folders' in body: c['folders'] = [os.path.expanduser(f.strip()) for f in body['folders'] if f.strip()]
                 save_conf(c); return self.send({'ok': True})
             if u.path == '/api/choose_folder':               # native macOS folder dialog on this Mac
-                p = osa_choose(body.get('prompt', 'Choose a folder'))
-                return self.send({'path': p} if p else {'cancelled': True})
+                p, e = osa_choose(body.get('prompt', 'Choose a folder'))
+                return self.send({'path': p} if p else {'error': e} if e else {'cancelled': True})
             if u.path == '/api/reveal':
                 p = os.path.realpath(body.get('path', ''))
                 if not (os.path.exists(p) and (p.lower().endswith('.dng') or os.path.isdir(p) or allowed(p))):
@@ -372,23 +422,28 @@ class H(BaseHTTPRequestHandler):
                 for it in body['items']:
                     p = it['path']
                     if not allowed(p): res.append({'path': p, 'error': 'not allowed'}); continue
-                    body_i = {**body, 'n': it.get('n'), 'wbname': it.get('wbname'), 'wb': resolve_wb(p, body.get('wb', 'asshot'))}
+                    body_i = {**body, 'n': it.get('n'), 'wbname': it.get('wbname'), 'rot': it.get('rot'), 'wb': resolve_wb(p, body.get('wb', 'asshot'))}
                     dst, why = out_path(p, c, body_i)
-                    if why == 'skip': res.append({'path': p, 'dst': dst, 'skipped': 'exists'}); continue
-                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    if why == 'exists': res.append({'path': p, 'dst': dst, 'skipped': 'exists'}); continue
                     wb = it.get('n') or body_i['wb']; t = time.time()
                     try:
-                        meta = {k: v for k, v in options_of(body_i).items() if k not in ('opts', 'ev')}
+                        meta = {k: v for k, v in options_of(body_i).items() if k not in ('opts', 'distort', 'ca', 'lens', 'pf', 'dn')}
                         meta.update(source=os.path.basename(p), neutral=None if it.get('n') is None else [round(x, 5) for x in it['n']])
-                        r = F.convert(p, dst, body.get('mode', 'bayer'), wb, dcp, bool(body.get('half')), proj=proj,
-                                      ev=float(body.get('ev') or 0), meta=meta, lens=bool(body.get('lens', False)),
+                        dist, ca = lens_flags(body)
+                        part = dst + '.part'             # a DNG only gets its name once it is complete
+                        r = F.convert(p, part, body.get('mode', 'bayer'), wb, dcp, bool(body.get('half')), proj=proj,
+                                      meta=meta, distortion=dist, ca=ca,
                                       denoise=min(1.0, max(0.0, float(body.get('denoise') or 0))),
-                                      rotate=int(it.get('rot') or 0) % 360)
+                                      rotate=int(it.get('rot') or 0) % 360, defringe=bool(body.get('defringe')),
+                                      stage=lambda f, what: prog(body.get('job'), f, what))
+                        os.rename(part, dst)
                         res.append({'path': p, 'dst': dst, 'sec': round(time.time() - t, 1), 'neg': round(100 * r['neg_frac'], 2),
                                     'clip': round(100 * r['clip_frac'], 3), 'shape': list(r['shape'][:2]),
                                     'dropped': round(100 * r['lost_frac'], 1), 'model': r['model'], 'wb_K': r['wb_K']})
                     except Exception as e:
+                        if os.path.exists(dst + '.part'): os.remove(dst + '.part')
                         res.append({'path': p, 'error': f'{type(e).__name__}: {e}'})
+                PROG.pop(body.get('job'), None)
                 return self.send({'results': res})
             return self.err('not found', 404)
         except Exception as e:

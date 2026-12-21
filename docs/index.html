@@ -6,156 +6,72 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=43">
+<link rel="stylesheet" href="style.css?v=52">
 <style>
-  #drop { position:absolute; inset:18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px;
-     border:2px dashed #3a3a3a; border-radius:6px; color:var(--dim); font-size:14px; font-weight:300; text-align:center; z-index:2; background:var(--loupe); }
-  #drop.over { border-color:#888; color:var(--hi); }
-  #drop b { color:var(--hi); font-weight:400; font-size:18px; }
-  #drop .row { gap:10px; } .privacy { font-size:11px; max-width:420px; line-height:1.5; }
-  .badge.web { color:#9cc3ff; }
-  #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(20,20,20,.9); padding:10px 16px; border-radius:4px; display:none; z-index:4; color:var(--hi); }
-  a { color:#9cc3ff; }
-  #histo { height:72px; }
-  #view #prev { cursor:default; } #view.zoomed #prev { cursor:grab; } #view.picking #prev { cursor:crosshair; }
-  #pickbtn { display:flex; align-items:center; gap:4px; } #pickbtn.on { background:#3d6fb6; border-color:#5a8bd6; color:#fff; } #tech, #help { z-index:3; }
-  #view { display:block; } #view #prev { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
-  aside::-webkit-scrollbar { width:8px; } aside::-webkit-scrollbar-thumb { background:#4a4a4a; border-radius:4px; }
-  aside { scrollbar-width:thin; scrollbar-color:#4a4a4a transparent; }
+  #view #prev { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
 </style>
 </head>
-<body>
+<body class="web start">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.5-1.3 1.3-1.3h2.9l1.5 1.7h5c.8 0 1.3.5 1.3 1.3v5.3c0 .8-.5 1.3-1.3 1.3H3.3c-.8 0-1.3-.5-1.3-1.3z"/></symbol><symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol><symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol><symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol><symbol id="i-photos" viewBox="0 0 16 16"><path d="M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 1.8-1.8 3.2 3.2M10.5 6.2v.01"/></symbol><symbol id="i-rotl" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2v3.5h3.5"/></symbol><symbol id="i-rotr" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2v3.5H9.5"/></symbol><symbol id="i-pip" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3-1.6 1.6-3-3zM8.9 4.1l3 3-6.4 6.4H2.5v-3z"/></symbol><symbol id="i-info" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2M8 7.3v3.7M8 5v.01"/></symbol><symbol id="i-copy" viewBox="0 0 16 16"><path d="M6 6h7.5v7.5H6zM10 6V2.5H2.5V10H6"/></symbol><symbol id="i-paste" viewBox="0 0 16 16"><path d="M5.5 3.5h-2v10h9v-10h-2M5.5 2h5v3h-5z"/></symbol><symbol id="i-reset" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2v3.5h3.5"/></symbol><symbol id="i-dl" viewBox="0 0 16 16"><path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13.5h10"/></symbol><symbol id="i-dots" viewBox="0 0 16 16"><path d="M3.5 8v.01M8 8v.01M12.5 8v.01"/></symbol><symbol id="i-list" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2M8 4.8V8l2.3 1.5"/></symbol><symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/></symbol><symbol id="i-install" viewBox="0 0 16 16"><path d="M2.5 9v4h11V9M8 2.5V9M5.2 6.5L8 9.3l2.8-2.8"/></symbol><symbol id="i-go" viewBox="0 0 16 16"><path d="M3 8h10M9.500 4.500L13 8l-3.500 3.500"/></symbol><symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.500 5h6M12 5h1.500M2.500 11H4M7.500 11h6M10.200 3.300v3.400M5.800 9.300v3.400"/></symbol><symbol id="i-grid" viewBox="0 0 16 16"><path d="M2.500 2.500h11v11h-11zM8 2.500v11M2.500 8h11"/></symbol><symbol id="i-target" viewBox="0 0 16 16"><path d="M8 3.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9M8 1.500v3M8 11.500v3M1.500 8h3M11.500 8h3"/></symbol><symbol id="i-mix" viewBox="0 0 16 16"><path d="M2.500 3h2c4 0 3 5 6 5h3M2.500 13h2c4 0 3-5 6-5M2.500 8h8"/></symbol><symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 2.500L9.400 6.600 13.500 8 9.400 9.400 8 13.500 6.600 9.400 2.500 8l4.100-1.400z"/></symbol></svg>
 <header>
-  <div class="plate"><img src="icon.svg?v=2" alt=""><b>F828 <span>RGBE</span></b><small>four-colour raws → 3-channel DNG · in your browser, nothing is uploaded</small></div>
-  <nav class="modules" id="viewseg"><button data-v="photo" class="on" title="Browse, preview and convert">Develop</button><span>|</span><button data-v="tech" title="The F828's 4 colour sensitivities and how they become the DNG's 3 channels">Tech</button><span>|</span><button data-v="help" title="What this does">Help</button><span>|</span><a href="https://github.com/alchemy-color/f828-rgbe" style="color:#6d6d6d;font-weight:300;font-size:17px;text-decoration:none" title="Source, desktop app and technical notes">GitHub</a></nav>
+  <div class="plate"><img src="icon.svg?v=2" alt="">F828 <span>RGBE</span></div>
+  <div class="seg" id="viewseg"><button data-v="photo" class="on">Convert</button><button data-v="tech">Tech</button><button data-v="help">Help</button></div>
+  <span class="grow"></span>
+  <button class="btn" id="addbtn" title="Open .SRF raws"><svg class="i"><use href="#i-plus"/></svg><span>Files</span></button>
+  <button class="btn" id="addfolder" title="Open a folder of raws. Chrome and Edge can then save next to them"><svg class="i"><use href="#i-folder"/></svg><span>Folder</span></button>
+  <input type="file" id="files" accept=".srf,.SRF" multiple hidden><input type="file" id="folder" webkitdirectory hidden><input type="file" id="dcpfile" accept=".dcp" hidden>
+  <details class="menu" id="act"><summary class="ib" title="Activity" aria-label="Activity"><svg class="i"><use href="#i-list"/></svg></summary><div class="pop"><div id="log"><span class="dim">Nothing yet</span></div></div></details>
+  <a class="ib" href="https://github.com/alchemy-color/f828-rgbe" title="Source on GitHub" aria-label="Source on GitHub"><svg class="i"><use href="#i-code"/></svg></a>
 </header>
-
-<nav id="left">
-  <details class="panel" open><summary title="Raws you opened in this tab">Photos<button class="add" id="addbtn" title="Open F828 raws (.SRF)">+</button></summary>
-    <div class="pbody"><div class="fold on"><span class="nm">This session</span><span class="n" id="count">0</span></div>
-    <div class="note" title="Files are read in this tab only; nothing leaves your computer.">+ or drag .SRF files anywhere.</div>
-    <input type="file" id="files" accept=".srf,.SRF" multiple style="display:none"></div>
-  </details>
-  <details class="panel" open><summary title="What was converted">Activity</summary><div class="pbody"><div id="log"><span class="dim">Conversions appear here.</span></div></div></details>
-</nav>
 
 <main>
   <div id="stage">
-    <div id="drop"><b>Open Sony DSC-F828 raws</b><span>Drop .SRF files here, or</span>
-      <div class="row"><button class="lrbtn prim" id="openbtn" style="flex:none" title="Pick .SRF raws from your computer. They are read in this page, never uploaded">Choose files…</button><button class="lrbtn" id="samplebtn" style="flex:none" title="Download the 17 MB sample raw DSC01867 from the GitHub repository">Try the sample photo</button></div>
-      <span class="privacy">Everything runs in this page: the raw is decoded, colour-converted and written as a DNG on your computer.
-      Works in current Chrome, Edge, Safari and Firefox.</span></div>
-    <div id="view">
-      <canvas id="prev" style="display:none"></canvas>
-      <div id="mark"></div>
-    </div>
+    <div id="drop" class="empty"><svg class="i"><use href="#i-photos"/></svg><b>Drop F828 raws here</b>
+      <div class="row"><button class="btn prim" id="openbtn">Open files</button><button class="btn" id="openfolder">Open folder</button></div>
+      <button class="link" id="samplebtn" title="17 MB, from GitHub">Try a sample photo</button><span class="fine">Your photos never leave this computer</span></div>
+    <div id="view"><canvas id="prev" style="display:none"></canvas><div id="mark"></div></div>
+    <div id="capt" class="pill">Click something grey or white</div>
     <div id="info"></div>
-    <div id="busy"></div>
+    <div id="load" aria-hidden="true"><div class="tr"><i></i></div><span></span></div>
+    <div id="toast" class="pill" role="status"></div>
+    <div id="card" role="status" aria-live="polite"></div>
     <div id="tech"></div>
-    <div id="help">
-      <h2>Your photos stay on your computer</h2>
-      <p>Everything runs in this page: your raws are read and converted on your computer and never uploaded. Nothing about
-      you or your photos is captured, stored or logged; there are no accounts, cookies, analytics or trackers. The page only
-      remembers your info-overlay setting in this browser. What it fetches: its own files (GitHub Pages), the sample raw if
-      you ask for it, and for neural denoise its model (from this site) and the onnxruntime library (from jsDelivr) on first use. GitHub and
-      jsDelivr see an ordinary web request, as for any website.</p>
-      <h2>What this does</h2>
-      <p>The Sony DSC-F828 has a four-colour sensor (red, green, blue and <b>emerald</b>). Most raw software only
-      understands three colours, so its <code>.SRF</code> raws open badly or not at all. This page converts them into
-      standard <b>3-channel DNGs</b> with colour calibrated for this camera. It is the browser version of the
-      <a href="https://github.com/alchemy-color/f828-rgbe">F828 RGBE</a> converter and gives the same DNGs.</p>
-      <h2>How</h2>
-      <ol><li>Open raws (+, drag and drop, or the sample).</li><li>Leave the settings: they start at the best options.</li>
-      <li><b>Convert photo</b> downloads a DNG; <b>Convert selected</b> converts every ticked photo (Chrome / Edge ask for a folder,
-      other browsers download each file). Chrome won't write into Downloads itself, your home folder or iCloud Drive: pick or
-      make a subfolder, e.g. Downloads › F828. Cancel and the DNGs are downloaded as usual.</li></ol>
-      <h2>Settings</h2>
-      <ul>
-        <li><b>White balance</b>: the DNG is not white-balanced; it carries an As Shot white balance and a two-light calibration, so
-        presets and the temperature slider work in Resolve, Camera Raw and Lightroom. <i>As Shot</i> = the camera's setting
-        (Auto → Daylight). Presets match the F828's. <b>Temp</b> (orange ↔ blue) and <b>Tint</b> (magenta ↔ green) work like
-        Lightroom's and set a <i>Custom</i> white balance for the photo; so does the <b>white-balance picker</b> (eyedropper button
-        or W, then click a grey or white area). <b>Copy</b> / <b>Paste</b> (⌘/Ctrl + Shift + C / V) carry it to the ticked photos.</li>
-        <li><b>Sliders</b>: type a value in the box beside a slider (↑ ↓ step it); double-click a slider or its name to reset it.</li>
-        <li><b>Graphics card</b>: the preview is drawn on the GPU (WebGL2), so sliders update live; browsers without it use the processor.</li>
-        <li><b>Auto exposure</b> (Preview only): brightens or darkens each photo on screen: mid-tones towards middle grey,
-        but never so far that the brightest areas lose their texture. Like the slider, it is not written to the DNG.</li>
-        <li><b>Preview only</b>: the Exposure slider only brightens the photo on screen, like Camera Raw's; it is not written to
-        the DNG. Everything else is: the white balance as the DNG's starting (As Shot) white, the profile, denoise,
-        rotation, type and EV.</li>
-        <li><b>Profile</b>: the look embedded in the DNG for Camera Raw / Lightroom. All are <b>dual illuminant</b>: a tungsten
-        (Std. A) and a daylight (D65) calibration, blended by the photo's colour temperature (Real / Standard also have a
-        colour table per light; Adobe Standard has one table). <i>Calibrated</i>: the colour matrices only, corrected on real chart shots; <i>Calibrated linear</i>: the same with a straight tone curve (scene-linear).
-        <i>Real SOOC</i> / <i>Standard SOOC</i>: fitted to the F828's own JPEG in that colour mode (ΔE00 about 1.5–2 to the
-        camera JPEG), brighter like the camera's JPEG. <i>Adobe Standard</i>: Adobe's profile, as on the SRF; load your own copy from Camera Raw (it cannot be shipped
-        here). Resolve and darktable ignore the look and read the matrices.</li>
-        <li><b>Colour</b>: the four channels are mixed into Camera Raw's own colour space, so the DNG renders like the SRF in
-        Camera Raw, and in other apps looks as Camera Raw shows the SRF.</li>
-        <li><b>Bayer</b> DNGs open in Resolve, darktable and nearly everything; <b>Linear</b> ones in Camera Raw, Lightroom, LibRaw.
-        <b>EV</b>: exposure stored in the DNG.</li>
-        <li><b>Rotate</b> (⟲ ⟳ or [ ]): written as the DNG's orientation.</li>
-        <li><b>Adobe AI Denoise</b>: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop (Camera Raw) can run their
-        AI <i>Denoise</i> (Enhance) on them. Linear 3ch DNGs are already demosaiced and are not eligible.</li>
-        <li><b>Neural denoise</b>: darktable's RawNIND model runs in the page (WebGPU on the graphics card where the browser has it,
-        else the processor) and the denoised pixels go into the DNG. The first use downloads the 30 MB model; a full photo takes
-        roughly 5–30 s on WebGPU, minutes without it. <b>Amount</b> blends denoised and original.</li>
-      </ul>
-      <h2>Desktop app only</h2>
-      <ul><li>Installing the profiles into Camera Raw, output folders and file-name patterns
-      (<code>python gui/server.py</code>, see the repository).</li></ul>
-      <p class="dim">Keys: ←/→ browse · space tick · W white-balance picker · ⌘/Ctrl ⇧ C / V copy / paste white balance · Z fit/1:1 · + − zoom · I info · [ ] rotate. Pinch or ctrl+scroll zooms at the pointer; scroll or drag moves; double-click switches Fit / 1:1. Past 50 % the loupe shows full resolution.</p>
-    </div>
+    <div id="help"></div>
   </div>
-  <div class="toolbar"><span class="zoomctl" id="zoomctl" title="Z = Fit / 1:1 · + / − zoom · pinch or ctrl+scroll zooms at the pointer · scroll or drag moves when zoomed · double-click = Fit / 1:1">
-    <button data-z="fit" class="on" title="Fit the whole photo (Z)">Fit</button><button data-z="0.5" title="One screen pixel = 2 sensor pixels">50%</button><button data-z="1" title="One screen pixel = one sensor pixel (Z)">1:1</button><button data-z="2" title="Magnified, for checking detail and noise">2:1</button><button data-z="-" title="Zoom out (−)">−</button><button data-z="+" title="Zoom in (+)">+</button><span id="zpct" class="dim" style="min-width:38px;text-align:right"></span></span>
-    <span class="zoomctl"><button id="rotl" title="Rotate left ([), written into the DNG"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3 2v3.5h3.5"/></svg></button><button id="rotr" title="Rotate right (]), written into the DNG"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2v3.5H9.5"/></svg></button></span>
-    <span class="zoomctl"><button id="pickbtn" title="White-balance picker (W): click it, then click a grey or white area of the photo. Esc cancels"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10.5 2.5l3 3-1.6 1.6-3-3z"/><path d="M8.9 4.1l3 3-6.4 6.4H2.5v-3z"/></svg> WB</button></span><span class="zoomctl"><button id="infobtn" title="Photo info over the loupe (I): off / basic / full, like Lightroom">Info</button></span><span id="capt"></span><span class="hint">W = WB picker · drag = move · I = info</span><span id="spin"></span></div>
+  <div class="toolbar">
+    <div class="seg" id="zoomctl"><button data-z="fit" class="on" title="Fit (Z)">Fit</button><button data-z="0.5" title="50 %">50</button><button data-z="1" title="100 % (Z)">100</button><button data-z="2" title="200 %">200</button></div><span id="zpct"></span>
+    <button class="ib" id="rotl" title="Rotate left ([)" aria-label="Rotate left ([)"><svg class="i"><use href="#i-rotl"/></svg></button><button class="ib" id="rotr" title="Rotate right (])" aria-label="Rotate right (])"><svg class="i"><use href="#i-rotr"/></svg></button><button class="ib" id="infobtn" title="Photo info (I)" aria-label="Photo info (I)"><svg class="i"><use href="#i-info"/></svg></button>
+    <div class="expo" title="Screen brightness only. The DNG is not changed"><span>Preview</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" aria-label="Preview exposure"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" aria-label="Preview exposure in EV"><label class="auto"><input type="checkbox" id="autoev" checked><span>Auto</span></label></div>
+  </div>
 </main>
 
 <aside>
-  <details class="panel" open><summary title="Brightness distribution of the preview">Histogram</summary>
-    <div class="pbody"><canvas id="histo" title="Histogram of the preview: red, green, blue; grey where they overlap. Clipping = share of pixels at 0 or 255"></canvas><div class="hinfo"><span id="hl"></span><span id="hr"></span></div></div></details>
-  <details class="panel" open><summary title="Changes only what you see here">Preview only</summary><div class="pbody">
-    <div class="note">How the photo is shown here. Not written to the DNG.</div>
-    <div class="slider"><span title="Double-click to reset">Exposure</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" title="Like Camera Raw's Exposure slider: brightens the preview only, the DNG is not changed. Double-click = Auto"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" title="Type a value (Enter), or ↑ ↓ for ±0.1"></div>
-    <label style="margin-top:0" title="Show the photo at the brightness Camera Raw opens the DNG with. Untick to use the Exposure slider (preview only)"><input type="checkbox" id="auto"> As the DNG opens (exposure 0)</label>
-    <label style="margin-top:0" title="Brighten or darken each photo on screen: mid-tones towards middle grey, but never so far that the brightest areas lose their texture (preview only; the DNG is unchanged)"><input type="checkbox" id="autoev" checked> Auto exposure</label>
-    <div class="row"><span class="grow"></span><button class="mini" id="evreset" title="Preview exposure back to Auto">Reset</button></div>
-  </div></details>
-  <details class="panel" open><summary title="Stored in the DNG as its starting white balance">White balance</summary><div class="pbody">
-    <label class="l" title="The white balance stored in the DNG as its As Shot value, and its colour temperature">WB <span class="dim" id="wbnote"></span></label>
-    <div class="seg" id="wbseg"><button data-v="asshot" class="on" title="The camera's setting (Auto → Daylight)">As Shot</button><button data-v="daylight" title="F828 Daylight preset">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset">Cloudy</button><button data-v="shade" title="F828 Shade preset">Shade</button><button data-v="tungsten" title="F828 Tungsten preset">Tungsten</button><button data-v="pick" title="Your own: from a grey you pick with the WB picker (W) or the Temp / Tint sliders; starts the picker when there is none yet">Custom</button></div>
-    <div class="slider wbs"><span title="Colour temperature of the light, in kelvin. Left = bluer photo, right = warmer. Double-click to reset to As Shot">Temp</span><input type="range" id="temp" class="temp" min="0" max="1000" step="1" value="500" title="Colour temperature (orange ↔ blue). Moving it sets a Custom white balance for this photo"><input type="number" class="num" id="tempnum" step="50" min="2000" max="12000" title="Kelvin: type a value (Enter), or ↑ ↓ for ±50"></div>
-    <div class="slider wbs"><span title="Green ↔ magenta. Left = greener photo, right = more magenta. Double-click to reset to As Shot">Tint</span><input type="range" id="tint" class="tint" min="-150" max="150" step="1" value="0" title="Tint (magenta ↔ green). Moving it sets a Custom white balance for this photo"><input type="number" class="num" id="tintnum" step="1" min="-150" max="150" title="Type a value (Enter), or ↑ ↓ for ±1"></div>
-    <div class="row"><span class="grow"></span><button class="mini" id="wbcopy" title="Copy this photo's white balance (⌘/Ctrl + Shift + C)">Copy</button><button class="mini" id="wbpaste" title="Paste the copied white balance onto the ticked photos, or this one if none is ticked (⌘/Ctrl + Shift + V)">Paste</button><button class="mini" id="wbreset" title="Back to As Shot">Reset</button></div>
-    <div class="note" title="Presets and the Temp slider still work in your raw app.">Stored in the DNG as its As Shot white balance, a starting point: the pixels are not white-balanced, so you can change it freely in your raw app. Custom: the WB picker (W) under the photo, or Temp / Tint.</div>
-  </div></details>
-  <details class="panel" open><summary title="Noise reduction written into the DNG">Detail</summary><div class="pbody">
-    <label title="RawNIND neural denoiser (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included. The first use downloads the 30 MB model."><input type="checkbox" id="dn"> Neural denoise</label>
-    <div class="slider"><span title="Double-click to reset">Amount</span><input type="range" id="dnamt" min="5" max="100" step="5" value="50" title="Blend of the denoised and original image, like Lightroom's Denoise amount"><input type="number" class="num" id="dnout" step="5" min="5" max="100" value="50" title="Type a value (Enter), or ↑ ↓ for ±5"></div>
-    <div class="note" id="dnnote" title="Uses the graphics card (WebGPU) when the browser has it, else the processor, which is several times slower.">Denoised pixels go into the DNG. Or leave it off and use Lightroom / Photoshop's AI <i>Denoise</i> (Enhance) on Bayer DNGs.</div>
-    <div class="row"><span class="grow"></span><button class="mini" id="dnreset" title="Denoise off, amount 50">Reset</button></div></div></details>
-  <details class="panel" open><summary title="The profile embedded in the DNG">Profile</summary><div class="pbody">
-    <label class="l">Profile <select id="look" title="The look embedded in the DNG, used by Camera Raw / Lightroom (Resolve reads the matrices only). Calibrated: the colour matrices, no look table. Real / Standard SOOC: fitted to the F828's own JPEG in that colour mode (brighter, like the camera's JPEG)"><option value="">Calibrated</option><option value="lin">Calibrated linear</option></select></label>
-    <div class="note" style="color:#9cc3ff" title="Measured from your chart shots under each light; within about 1 ΔE00 of Camera Raw's own render of the DNG.">The preview shows the DNG through this profile, as Camera Raw opens it. Calibrated under a Yuji D50 LED and Std. A tungsten.</div>
-    <div class="note" title="Adobe's own profile cannot be shipped with this page. Mac: /Library/Application Support/Adobe/CameraRaw/CameraProfiles/Adobe Standard/Sony DSC-F828 Adobe Standard.dcp. Windows: C:\ProgramData\Adobe\CameraRaw\CameraProfiles\Adobe Standard\. The file is read in this page, never uploaded, and forgotten when you close it.">Adobe Standard: pick <i>load yours</i> and choose <code>Sony DSC-F828 Adobe Standard.dcp</code> from Camera Raw's <i>CameraProfiles/Adobe Standard</i> folder (hover for the full path). It stays in this page.</div>
-  </div></details>
-  <details class="panel" open><summary title="DNG type, size and name">Export</summary><div class="pbody">
-    <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Re-mosaicked RGGB: Resolve, darktable and nearly all apps">Bayer (RGGB)</button><button data-v="linear" title="3 samples per pixel: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
-    <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><input type="file" id="dcpfile" accept=".dcp" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px" title="Exposure stored in the DNG, in stops">EV <input type="number" id="xev" step="0.1" value="0" title="Exposure written into the DNG (BaselineExposure), in EV: how bright it opens in every raw app"></label><button class="mini" id="xevreset" title="EV stored in the DNG back to 0">Reset</button></div>
-    <div class="note" id="combonote" style="color:var(--warn)"></div>
-    <div class="note">Everything except the preview panel goes into the DNG: white balance, denoise, profile, rotation, type and EV.</div>
-    <div class="note mono" id="namePreview" style="word-break:break-all;font-family:ui-monospace,Menlo,monospace"></div>
-  </div></details>
-  <details class="panel"><summary title="Facts about this photo">Metadata</summary><div class="pbody"><div class="kv" id="stats"><div>—</div><div></div></div></div></details>
-  <div class="foot"><button class="lrbtn prim" id="one" title="Convert the photo in the loupe and download the DNG">Convert photo</button><button class="lrbtn" id="sel" title="Convert the ticked photos">Convert selected (0)</button></div>
+  <div class="scroll">
+  <div class="histo"><canvas id="histo"></canvas><span id="hl" title="Shadows clipped"></span><span id="hr" title="Highlights clipped"></span></div>
+  <section class="grp"><h3>White balance<span class="acts"><button class="ib" id="wbcopy" title="Copy white balance (⌘/Ctrl ⇧ C)" aria-label="Copy white balance (⌘/Ctrl ⇧ C)"><svg class="i"><use href="#i-copy"/></svg></button><button class="ib" id="wbpaste" title="Paste onto the selected photos (⌘/Ctrl ⇧ V)" aria-label="Paste onto the selected photos (⌘/Ctrl ⇧ V)"><svg class="i"><use href="#i-paste"/></svg></button><button class="ib" id="wbreset" title="Reset to As shot" aria-label="Reset to As shot"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
+    <div class="row" style="margin:3px 0 6px"><select id="wbseg" aria-label="White balance"><option value="asshot">As shot</option><option value="daylight">Daylight</option><option value="cloudy">Cloudy</option><option value="shade">Shade</option><option value="tungsten">Tungsten</option><option value="pick">Custom</option></select><button class="ib" id="pickbtn" title="Pick a grey in the photo (W)" aria-label="Pick a grey in the photo (W)"><svg class="i"><use href="#i-pip"/></svg></button></div>
+    <div class="slider"><span>Temp</span><input type="range" id="temp" class="temp" min="0" max="1000" step="1" value="500" aria-label="Temperature"><input type="number" class="num" id="tempnum" step="50" min="2000" max="12000" aria-label="Temperature in kelvin"></div>
+    <div class="slider"><span>Tint</span><input type="range" id="tint" class="tint" min="-150" max="150" step="1" value="0" aria-label="Tint"><input type="number" class="num" id="tintnum" step="1" min="-150" max="150" aria-label="Tint value"></div></section>
+  <section class="grp"><h3>Profile</h3>
+    <div class="row" style="margin:3px 0 4px"><select id="look" aria-label="Profile" title="The look Camera Raw and Lightroom open the DNG with"><option value="">Calibrated</option><option value="lin">Calibrated linear</option></select><button class="ib" id="dcpdl" title="Download this profile as DCP" aria-label="Download this profile as DCP"><svg class="i"><use href="#i-dl"/></svg></button></div></section>
+  <section class="grp"><label class="sw h" title="Neural denoise, written into the DNG">Denoise<input type="checkbox" id="dn"></label>
+    <div class="slider dnrow"><span>Amount</span><input type="range" id="dnamt" min="5" max="100" step="5" value="50" aria-label="Denoise amount"><input type="number" class="num" id="dnout" step="5" min="5" max="100" value="50" aria-label="Denoise amount value"></div><div class="note" id="dnnote"></div></section>
+  <section class="grp"><h3>Lens</h3>
+    <label class="sw">Distortion<input type="checkbox" id="distort" checked></label><label class="sw">Chromatic aberration<input type="checkbox" id="ca" checked></label><label class="sw">Purple fringing<input type="checkbox" id="pf"></label></section>
+  <section class="grp"><h3>Output</h3>
+    <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Opens in Resolve and nearly every raw app">Bayer</button><button data-v="linear" title="Already demosaiced: Camera Raw, Lightroom">Linear</button></div>
+    <div class="seg" id="destseg"><button data-v="beside" title="Needs Chrome or Edge, and raws opened with Folder">Next to raw</button><button data-v="download" class="on">Downloads</button></div></section>
+  <section class="grp"><details class="more"><summary>Details</summary><div class="kv" id="stats"></div></details></section>
+  </div>
+  <div class="foot"><button class="btn prim big" id="sel" disabled>Save DNGs to disk</button><div class="note" id="savenote"></div></div>
+  <div hidden><input type="checkbox" id="half"><button id="evreset"></button><button id="dnreset"></button><input type="checkbox" id="auto"></div>
 </aside>
 
 <footer>
-  <div class="stripbar"><b>Filmstrip</b><span id="nshown"></span><span class="sp"></span><span id="nsel"></span>
-    <button id="selall" title="Tick every photo">Select all</button><button id="selnone" title="Untick all">Select none</button></div>
+  <div class="stripbar"><b id="where">Photos</b><span class="dim" id="nshown"></span><span class="grow"></span><span id="nsel"></span><button class="link" id="selall">Select all</button><button class="link" id="selnone">Clear</button></div>
   <div id="list"></div>
 </footer>
-<script type="module" src="app.js?v=43"></script>
+<script src="pages.js?v=52"></script>
+<script type="module" src="app.js?v=52"></script>
 </body>
 </html>

@@ -12,8 +12,8 @@ Optional --dcp copies a DCP's HueSatMap/LookTable/tone curve (e.g. the user's ca
 those tables act after the FM in ProPhoto-linear, so they mean the same thing here.
 
 usage: python f828_to_3ch.py in.SRF out.dng [--mode bayer|linear] [--wb asshot|daylight|cloudy|shade|tungsten|x,y,w,h]
-       [--proj adobe|rgb-daylight|<light>|edn-<light>] [--dcp prof.dcp] [--half] [--ev N] [--rotate 0|90|180|270]
-       [--denoise 0..1]
+       [--proj adobe|rgb-daylight|<light>|edn-<light>] [--dcp prof.dcp] [--half] [--rotate 0|90|180|270]
+       [--denoise 0..1] [--no-distortion] [--no-ca] [--no-lens] [--defringe]
 """
 import argparse, struct, sys, os
 import numpy as np, rawpy
@@ -66,14 +66,29 @@ def black_of(r):
     return np.array([np.median(R[c == k]) for k in range(4)], np.float32)
 
 
-def load4(path, half=False):
-    """-> (H,W,4) float, 1.0 = clip, planes R,G,B,E; plus clip mask."""
+def load4(path, half=False, ca_focal=None):
+    """-> (H,W,4) float, 1.0 = clip, planes R,G,B,E; plus clip mask.
+    ca_focal: focal length (mm) -> R, B and E are read at their laterally shifted positions (scripts/lens.py), in the same
+    bilinear step as the demosaic; the half size is then registered on G's sites instead of taking each site as it is."""
     r = rawpy.imread(path)
     raw = r.raw_image_visible.astype(np.float32); col = r.raw_colors_visible
     black = black_of(r); white = float(r.white_level)
     assert r.num_colors == 4 and r.color_desc == b'RGBE', r.color_desc
     norm = (raw - black[col]) / (white - black[col])
     clip = raw >= white - 64
+    if ca_focal:
+        import lens as L
+        from scipy.ndimage import map_coordinates
+        coef = L.ca_coef(ca_focal); h, w = (s // 2 * 2 for s in raw.shape); cy, cx = (h - 1) / 2, (w - 1) / 2
+        gy, gx = (int(v[0]) for v in np.where(col[:2, :2] == 1))
+        Y, X = (np.arange(gy, h, 2, np.float32), np.arange(gx, w, 2, np.float32)) if half else (np.arange(raw.shape[0], dtype=np.float32), np.arange(raw.shape[1], dtype=np.float32))
+        Y, X = Y[:, None] - cy, X[None] - cx; r2 = (Y * Y + X * X) / (cy * cy + cx * cx); out = np.empty(r2.shape + (4,), np.float32)
+        for dy in (0, 1):
+            for dx in (0, 1):
+                c = int(col[dy, dx]); k = coef[c]; m = 1 + k[0] + r2 * (k[1] + r2 * k[2])
+                out[..., c] = map_coordinates(norm[dy:h:2, dx:w:2], [(cy + Y * m - dy) / 2, (cx + X * m - dx) / 2], order=1, mode='nearest', prefilter=False)
+        if half: return out, np.maximum.reduce([clip[dy:h:2, dx:w:2] for dy in (0, 1) for dx in (0, 1)])
+        return out, convolve(clip.astype(np.float32), np.ones((3, 3), np.float32), mode='mirror') > 0
     if half:                                           # exact: one R,G,B,E per 2x2 cell, no interpolation
         h, w = (s // 2 * 2 for s in raw.shape)
         out = np.zeros((h // 2, w // 2, 4), np.float32); cm = np.zeros((h // 2, w // 2), bool)
@@ -140,8 +155,10 @@ def _enc(typ, val):
     if typ in (5, 10): return b"".join(struct.pack("<II" if typ == 5 else "<ii", a, b) for a, b in val), len(val)
 
 
-def _ifd(T, start, img, next_ifd=0, sub=None):
-    """One IFD at file offset `start`, followed by its out-of-line values and the image strip. Returns bytes."""
+def _ifd(T, start, img, next_ifd=0, sub=None, ptrs=None):
+    """One IFD at file offset `start`, followed by its out-of-line values and the image strip. Returns bytes.
+    `ptrs` fills in child-IFD offsets (34665 = EXIF) that are not known until earlier IFDs are laid out."""
+    ptrs = ptrs or {}
     T = sorted(T, key=lambda t: t[0]); n = len(T)
     data_off = start + 2 + 12 * n + 4; blob = b""; offs = {}
     for tag, typ, val in T:
@@ -151,10 +168,22 @@ def _ifd(T, start, img, next_ifd=0, sub=None):
     for tag, typ, val in T:
         if tag == 273: val = [img_off]
         if tag == 330: val = [sub]
+        if tag in ptrs: val = [ptrs[tag]]
         rb, cnt = _enc(typ, val)
         ent += struct.pack("<HHI", tag, typ, cnt) + (rb.ljust(4, b"\0") if len(rb) <= 4 else struct.pack("<I", offs[tag]))
     out = struct.pack("<H", n) + ent + struct.pack("<I", next_ifd) + blob + img
     return out + b"\0" * (len(out) % 2)
+
+
+def exif_date(path):
+    """Source shoot date (EXIF DateTimeOriginal, else CreateDate / ModifyDate) as Sony writes it."""
+    import subprocess
+    try:
+        out = subprocess.run(['exiftool', '-s3', '-DateTimeOriginal', '-CreateDate', '-ModifyDate', path],
+                             capture_output=True, text=True).stdout.splitlines()
+        return next((s.strip() for s in out if s.strip()), None)
+    except Exception:
+        return None
 
 
 # Camera Raw renders the native SRF 1.28 EV below 'raw G = k -> Y = k' (DSC00297.tif vs its raw, pixel-aligned,
@@ -163,8 +192,9 @@ NATIVE_EV = -1.28
 ORIENT = {0: 1, 90: 6, 180: 3, 270: 8}   # clockwise degrees -> TIFF/DNG Orientation
 
 
-def write_dng(path, data, cfa, tags_extra, model, thumb=None, orientation=1):
-    """IFD0 = 8-bit sRGB preview (what Finder / Resolve's browser show) + camera tags; SubIFD = the raw."""
+def write_dng(path, data, cfa, tags_extra, model, thumb=None, orientation=1, date=None):
+    """IFD0 = 8-bit sRGB preview (what Finder / Resolve's browser show) + camera tags; SubIFD = the raw.
+    `date` is copied into IFD0 DateTime and an EXIF IFD (DateTimeOriginal / DateTimeDigitized)."""
     h, w = data.shape[:2]; spp = 1 if cfa else 3
     img = np.ascontiguousarray(data.astype('<u2')).tobytes()
     T = [(254, 4, [0]), (256, 4, [w]), (257, 4, [h]), (258, 3, [16] * spp), (259, 3, [1]), (262, 3, [32803 if cfa else 34892]),
@@ -174,17 +204,28 @@ def write_dng(path, data, cfa, tags_extra, model, thumb=None, orientation=1):
          (50714, 4, [0] * spp), (50717, 4, [65535] * spp)]
     if cfa: T += [(33421, 3, [2, 2]), (33422, 1, [0, 1, 1, 2]), (50710, 1, [0, 1, 2]), (50711, 3, [1]), (50713, 3, [1, 1])]
     T += tags_extra
+    exif_tags = []
+    if date:
+        s = (date + "\0").encode()
+        T += [(306, 2, s), (34665, 4, [0])]
+        exif_tags = [(36867, 2, s), (36868, 2, s)]
     if thumb is None:
-        body = _ifd(T, 8, img)
+        if exif_tags:
+            exif_off = 8 + len(_ifd(T, 8, img, ptrs={34665: 0}))
+            exif = _ifd(exif_tags, exif_off, b"")
+            body = _ifd(T, 8, img, ptrs={34665: exif_off}) + exif
+        else:
+            body = _ifd(T, 8, img)
     else:
         th, tw = thumb.shape[:2]; timg = np.ascontiguousarray(thumb).tobytes()
         T0 = [t for t in T if t[0] not in RAW_ONLY] + [
             (254, 4, [1]), (256, 4, [tw]), (257, 4, [th]), (258, 3, [8, 8, 8]), (259, 3, [1]), (262, 3, [2]),
             (273, 4, [0]), (277, 3, [3]), (278, 4, [th]), (279, 4, [len(timg)]), (284, 3, [1]), (330, 4, [0])]
         T1 = [t for t in T if t[0] in RAW_ONLY]
-        ifd0 = _ifd(T0, 8, timg, sub=0)                 # length does not depend on the SubIFD offset
-        sub = 8 + len(ifd0)
-        body = _ifd(T0, 8, timg, sub=sub) + _ifd(T1, sub, img)
+        ifd0 = _ifd(T0, 8, timg, sub=0, ptrs={34665: 0})     # length does not depend on child offsets
+        exif_off = 8 + len(ifd0); exif = _ifd(exif_tags, exif_off, b"") if exif_tags else b""
+        sub = exif_off + len(exif)
+        body = _ifd(T0, 8, timg, sub=sub, ptrs={34665: exif_off}) + exif + _ifd(T1, sub, img)
     with open(path, "wb") as f:
         f.write(b"II*\0" + struct.pack("<I", 8) + body)
 
@@ -202,10 +243,68 @@ def profile_tags(dcp_path, name):
     return t
 
 
-def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='adobe', ev=0.0, meta=None,
-            lens=False, denoise=0.0, progress=None, rotate=0):
+VERSION = 3        # written in the DNG's ImageDescription; raised when the same settings give different pixels (3: per-colour CA, new defringe)
+
+
+def dng_info(path):
+    """The settings a DNG of this converter was made with (JSON in its ImageDescription), or None."""
+    import json, struct
+    try:
+        with open(path, 'rb') as f:
+            assert f.read(4) == b'II*\0'; f.seek(struct.unpack('<I', f.read(4))[0])
+            for _ in range(struct.unpack('<H', f.read(2))[0]):
+                tag, _, n, off = struct.unpack('<HHII', f.read(12))
+                if tag == 270: f.seek(off); return json.loads(f.read(n).split(b'\0')[0].decode().removeprefix('F828 RGBE '))
+    except Exception: pass
+    return None
+
+
+def same_settings(info, n, rotate):
+    """The file name carries the options; what it cannot tell apart is the white balance's exact value, rotation and version."""
+    return bool(info) and info.get('f828_rgbe') == VERSION and (info.get('rotate') or 0) == rotate % 360 and \
+        len(info.get('neutral_RGBE') or []) == 4 and np.allclose(info['neutral_RGBE'], n, atol=2e-4)
+
+
+def defringe3(a, half=False, strength=1.0, step=lambda f: None):
+    """Purple-fringe reduction on the white-balanced linear image (white = 1).
+
+    Everything is decided on smoothed copies, so noise cannot switch it on for single pixels: the smoothed blue-violet
+    excess over G, where it is stronger than around it (wide average: real blue / violet objects stay), next to something
+    much brighter and not cyan or red, is taken out of B and R. G is never touched. step(fraction): for a progress bar."""
+    from scipy.ndimage import uniform_filter, maximum_filter1d
+    a = np.asarray(a, np.float32); R = (1, 12, 2, 6) if half else (2, 24, 4, 12)
+    done = [0]
+    def tell(x): done[0] += 1; step(done[0] / 8); return x      # after each of the 7 filters
+    box = lambda x, r: tell(uniform_filter(uniform_filter(x, 2 * r + 1, mode='nearest'), 2 * r + 1, mode='nearest'))
+    ss = lambda x, lo, hi: (lambda t: t * t * (3 - 2 * t))(np.clip((x - lo) / (hi - lo), 0, 1))
+    r, g, b = (box(a[..., k], R[0]) for k in range(3))
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b; yp = np.maximum(y, 0) + 0.01
+    top = tell(maximum_filter1d(maximum_filter1d(y, 2 * R[3] + 1, axis=0, mode='nearest'), 2 * R[3] + 1, axis=1, mode='nearest'))
+    eb, er = (b - g) / yp, (r - g) / yp                 # colour excess relative to the local brightness
+    exb = np.maximum(eb - np.maximum(box(eb, R[1]), 0), 0); exr = np.maximum(er - np.maximum(box(er, R[1]), 0), 0)
+    m = box(ss(top, 0.05, 0.15) * ss(top / yp, 1.3, 2.5), R[2]) * ss(exb, 0.03, 0.12) * ss(er, -0.25, -0.05) * ss(eb - er, -0.05, 0.05)
+    out = a.copy()
+    out[..., 0] -= strength * m * np.minimum(exr, exb) * yp; out[..., 2] -= strength * m * exb * yp
+    return out
+
+
+def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='adobe', meta=None,
+            lens=None, denoise=0.0, progress=None, rotate=0, defringe=False, distortion=None, ca=None, stage=None):
+    # stage(fraction, what): called as the work moves on, for a progress bar
+    stage = stage or (lambda f, what: None); stage(0.05, 'reading the raw')
+    # lens is the legacy master switch; distortion and ca are independent. None means on.
+    if lens is not None:
+        distortion = lens if distortion is None else distortion
+        ca = lens if ca is None else ca
+    distortion, ca = (True if distortion is None else bool(distortion)), (True if ca is None else bool(ca))
     import wbcal
-    img, clip = load4(src, half)
+    date = exif_date(src)
+    f_mm = None
+    if distortion or ca:
+        import lens as L
+        try: f_mm = L.focal(src)[0]
+        except Exception: distortion = ca = False      # no focal length in the EXIF
+    img, clip = load4(src, half, f_mm if ca else None)   # lateral CA: per sensor colour, before they are mixed
     if isinstance(wb, str) and wb == 'asshot': wb = wbcal.exif_wb(src) or 'daylight'   # camera setting (Auto -> Daylight)
     n = wbcal.neutral(img, wb)                         # scene neutral -> AsShotNeutral only (WB is not baked in)
     lin = dcp == 'linear'; dcp = None if lin else dcp   # 'linear': Calibrated with a straight tone curve
@@ -216,12 +315,15 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
     if (proj or '').startswith('edn-'):
         import emerald_dn
         wbi = emerald_dn.denoise(wbi, n, emerald_dn.fm_full(proj[4:]), emerald_dn.RADIUS / (2 if half else 1))
-    asn = wbcal.as_shot(cal, n)
+    asn = wbcal.as_shot(cal, n); stage(0.4, 'mixing the colours')
     out = np.einsum('ij,hwj->hwi', P, wbi * (n / n_ref))   # stored 3ch: P (raw / n_ref)
     if denoise > 0:                                     # neural denoise (RawNIND), on the white-balanced 3ch image
         import neural_dn
-        out = neural_dn.denoise(out / asn, M, denoise, progress) * asn
-    lost = dropped_variance(wbi, P)
+        out = neural_dn.denoise(out / asn, M, denoise, progress or (lambda k, m: stage(0.4 + (0.2 if defringe else 0.4) * k / m, f'denoising {k} of {m}'))) * asn
+    if defringe:                                        # experimental: magenta edge fringes, on the white-balanced image
+        at = 0.6 if denoise > 0 else 0.4; tell = lambda f: stage(at + (0.8 - at) * f, 'removing purple fringing'); tell(0)
+        out = asn * defringe3(out / asn, half, step=tell)
+    lost = dropped_variance(wbi, P); stage(0.8, 'writing the file')
     peak = 1.0                                          # P is scaled so raw clip = white level in all 3 channels
     be = NATIVE_EV - np.log2((P @ (n / n_ref)).max())  # same brightness as Camera Raw on the native SRF
     neg = (out < 0).mean()
@@ -232,22 +334,24 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
         cfa[1::2, 0::2] = q[1:h:2, 0:w:2, 1]; cfa[1::2, 1::2] = q[1:h:2, 1:w:2, 2]
         q = cfa
     tags = wbcal.tags(cal) + [(50728, 5, srat(asn)),
-            (50730, 10, srat([be + ev], 1000)), (50827, 2, (os.path.basename(src) + "\0").encode())]
+            (50730, 10, srat([be], 1000)), (50827, 2, (os.path.basename(src) + "\0").encode())]
+    lens_info = None
+    if distortion:                                      # DNG opcode, applied by the raw converter
+        tags.append((51022, 7, L.opcode_list3(f_mm)))
+    if distortion or ca:
+        lens_info = {'focal_mm': f_mm, 'zoom': round(float(1 / L.warp_coeffs(f_mm)[1]), 4) if distortion else 1, 'distortion': distortion, 'ca': ca}
     import json
-    info = {'f828_rgbe': 2, 'mode': mode, 'proj': proj or 'adobe', 'wb': wb if isinstance(wb, str) else 'grey', 'wb_K': T,
+    info = {'f828_rgbe': VERSION, 'mode': mode, 'proj': proj or 'adobe', 'wb': wb if isinstance(wb, str) else 'grey', 'wb_K': T,
             'neutral_RGBE': [round(float(v), 5) for v in n], 'dcp': os.path.basename(dcp) if dcp else None,
-            'half': bool(half), 'ev': ev, 'denoise': round(float(denoise), 2), 'rotate': int(rotate) % 360, 'source': os.path.basename(src), **(meta or {})}
+            'half': bool(half), 'denoise': round(float(denoise), 2), 'defringe': bool(defringe), 'rotate': int(rotate) % 360,
+            'source': os.path.basename(src), 'date': date, **(meta or {})}
+    if lens_info: info['lens'] = lens_info
     tags.append((270, 2, ('F828 RGBE ' + json.dumps(info, ensure_ascii=True) + '\0').encode()))
     if not dcp: tags += [(50936, 2, b'F828 Calibrated linear\0' if lin else b'F828 Calibrated\0'), (50941, 4, [0])]  # own matrices, named
     if lin: tags += [(50940, 11, [0.0, 0.0, 1.0, 1.0])]                                # ProfileToneCurve: identity (scene-linear)
     if dcp: tags += profile_tags(dcp, os.path.splitext(os.path.basename(dcp))[0] + " (3ch)")
-    if lens:                                            # distortion + lateral CA, applied by the raw converter
-        import lens as L
-        f_mm = L.focal(src)[0]; tags.append((51022, 7, L.opcode_list3(f_mm)))
-        info['lens'] = {'focal_mm': f_mm, 'zoom': round(float(1 / L.warp_coeffs(f_mm)[1]), 4)}
-        tags = [t for t in tags if t[0] != 270] + [(270, 2, ('F828 RGBE ' + json.dumps(info, ensure_ascii=True) + '\0').encode())]
-    thumb = thumbnail(np.clip(out / asn, 0, None), M, ev=ev)     # as Camera Raw renders it at As Shot
-    write_dng(dst, np.round(q), mode == 'bayer', tags, model, thumb=thumb, orientation=ORIENT[int(rotate) % 360])
+    thumb = thumbnail(np.clip(out / asn, 0, None), M)             # as Camera Raw renders it at As Shot
+    write_dng(dst, np.round(q), mode == 'bayer', tags, model, thumb=thumb, orientation=ORIENT[int(rotate) % 360], date=date)
     return dict(neutral=n, P=P, M=M, wb_K=T, as_shot=asn, peak=peak, neg_frac=neg, clip_frac=clip.mean(), shape=q.shape, lost_frac=lost,
                 model='Sony ' + model)
 
@@ -256,11 +360,18 @@ if __name__ == '__main__':
     a = argparse.ArgumentParser(); a.add_argument('src'); a.add_argument('dst')
     a.add_argument('--mode', default='bayer', choices=['linear', 'bayer']); a.add_argument('--wb', default='asshot', help='asshot | daylight | cloudy | shade | tungsten | fluorescent | flash | k5200 | x,y,w,h')
     a.add_argument('--dcp'); a.add_argument('--half', action='store_true')
-    a.add_argument('--lens', action='store_true', help=argparse.SUPPRESS)   # unfinished: distortion / CA opcode
+    a.add_argument('--no-distortion', action='store_true', help='skip the lens-distortion DNG opcode (lateral CA stays on)')
+    a.add_argument('--no-ca', action='store_true', help='skip the lateral-CA correction of the pixels (distortion stays on)')
+    a.add_argument('--no-lens', action='store_true', help=argparse.SUPPRESS)   # legacy: skip both parts
+    a.add_argument('--defringe', action='store_true', help='purple-fringing reduction in the pixels (off by default)')
+    a.add_argument('--lens', action='store_true', help=argparse.SUPPRESS)   # accepted for scripts; default is now on
     a.add_argument('--rotate', type=int, default=0, choices=[0, 90, 180, 270], help='clockwise; written as the DNG Orientation tag')
     a.add_argument('--denoise', type=float, default=0.0, help='neural denoise amount 0..1 (RawNIND model; 0 = off)')
-    a.add_argument('--proj', default='adobe', help='adobe | <light> | rgb-<light> | edn-<light>; light = ' + ' | '.join(OPT_LIGHTS)); a.add_argument('--ev', type=float, default=0.0)
+    a.add_argument('--proj', default='adobe', help='adobe | <light> | rgb-<light> | edn-<light>; light = ' + ' | '.join(OPT_LIGHTS))
     o = a.parse_args()
     np.set_printoptions(precision=4, suppress=True)
-    r = convert(o.src, o.dst, o.mode, o.wb, o.dcp, o.half, proj=o.proj, ev=o.ev, lens=o.lens, denoise=o.denoise, rotate=o.rotate)
+    both = not o.no_lens
+    r = convert(o.src, o.dst, o.mode, o.wb, o.dcp, o.half, proj=o.proj,
+                distortion=both and not o.no_distortion, ca=both and not o.no_ca,
+                denoise=o.denoise, rotate=o.rotate, defringe=o.defringe)
     for k, v in r.items(): print(k, v)

@@ -1,12 +1,11 @@
-"""F828 lens corrections for the DNGs: distortion + lateral chromatic aberration, as a DNG WarpRectilinear opcode
-(OpcodeList3, applied after demosaic by Camera Raw / Lightroom / Apple RAW).
+"""F828 lens corrections: distortion as a DNG WarpRectilinear opcode (OpcodeList3, applied after demosaic by Camera Raw /
+Lightroom / Apple RAW), lateral chromatic aberration in the pixels (each sensor colour realigned to G in load4).
 
 Distortion: lensfun's F828 data (ptlens model; 'Standard' and '2 feet' sets, copied into results/lens_f828.json with
 provenance), the two sets averaged and smoothed over focal length (quadratic in 1/f): the published per-focal values
 jump in sign from one focal length to the next beyond ~10 mm, so only the smooth trend is kept.
-Lateral CA: measured here from the raws. Per tile in the outer image, the sub-pixel shift of the R and B sensor planes
-against G (phase correlation on high-passed planes, on their true site positions); the radial part is fitted as
-d_r = r (k1 + k3 r^2) per raw, then smoothed over focal length.
+Lateral CA: measured here from the raws: per tile, the sub-pixel shift of the R, B and E sensor planes against G (phase
+correlation on high-passed planes, on their true site positions).
 
 Radii: lensfun r = 1 at half the shorter side; DNG r = 1 at the farthest corner (4:3 -> factor 5/3).
 -> results/lens_f828.json, results/lens_ca.png
@@ -67,38 +66,34 @@ def planes(path):
     return P, (h, w)
 
 
-def ca_measure(path, tile=96):
-    """Radial shift (full-res px) of R and B against G per tile -> fit d = r*(k1 + k3 r^2), r in DNG units."""
-    from scipy.ndimage import gaussian_filter, shift as nd_shift
+CA_CH = {0: 'R', 2: 'B', 3: 'E'}                     # sensor planes measured against G
+CA_NODES = (7.1, 9.5, 13.0, 18.5, 27.0, 51.0)        # focal lengths the curves are fitted at (interpolated in log f)
+
+
+def ca_measure(path, tile=64):
+    """Shift (full-res px) of the R, B and E planes against G per tile: [(plane, y, x, dy, dx)], from the image centre."""
+    from scipy.ndimage import gaussian_filter
     from skimage.registration import phase_cross_correlation
-    P, (h, w) = planes(path); cy, cx = (h - 1) / 2, (w - 1) / 2; rmax = np.hypot(cy, cx)
-    hp = lambda a: (lambda l: l - gaussian_filter(l, 3))(np.log(np.maximum(a, 1) / np.median(a)))
-    G, gy, gx = P[1]; Gh = hp(G); res = {}
-    for c, name in ((0, 'R'), (2, 'B')):
-        X, dy, dx = P[c]
-        Xh = nd_shift(hp(X), ((dy - gy) / 2, (dx - gx) / 2), order=1, mode='nearest')   # onto G's site grid
-        rs, ds, ws = [], [], []
-        for y0 in range(0, Gh.shape[0] - tile, tile // 2):
-            for x0 in range(0, Gh.shape[1] - tile, tile // 2):
-                g = Gh[y0:y0 + tile, x0:x0 + tile]; x = Xh[y0:y0 + tile, x0:x0 + tile]
-                if g.std() < 0.03 or x.std() < 0.03: continue
-                py, px = (y0 + tile / 2) * 2 + gy - cy, (x0 + tile / 2) * 2 + gx - cx; r = np.hypot(py, px) / rmax
-                if r < 0.35: continue
-                (sy, sx), err, _ = phase_cross_correlation(g, x, upsample_factor=50, normalization=None)
-                if err > 0.9: continue
-                d = -2 * (sy * py + sx * px) / np.hypot(py, px)                         # radial shift of X vs G, full-res px
-                rs.append(r); ds.append(d); ws.append(g.std() * (1 - err))
-        rs, ds, ws = map(np.array, (rs, ds, ws))
-        if len(rs) < 30: res[name] = None; continue
-        A = np.c_[rs, rs ** 3] * ws[:, None]
-        for _ in range(3):                                                             # robust: drop >3 MAD outliers
-            k = np.linalg.lstsq(A, ds * ws, rcond=None)[0]; e = ds - np.c_[rs, rs ** 3] @ k
-            keep = np.abs(e) < 3 * 1.4826 * np.median(np.abs(e)) + 0.05
-            A, ds, rs, ws = A[keep], ds[keep], rs[keep], ws[keep]
-        res[name] = {'k1': float(k[0]), 'k3': float(k[1]), 'n': int(len(rs)), 'corner_px': float(k.sum()),
-                     'rms_px': float(np.sqrt(np.mean((ds - np.c_[rs, rs ** 3] @ k) ** 2)))}
-    res['rmax_px'] = float(rmax)
-    return res
+    P, (h, w) = planes(path); cy, cx = (h - 1) / 2, (w - 1) / 2; T = tile; out = []
+    hp = lambda a: (lambda l: gaussian_filter(l, .7) - gaussian_filter(l, 3))(np.log(np.maximum(a, 20)))
+    G, gy, gx = P[1]; Gh = hp(G); H = {c: hp(P[c][0]) for c in CA_CH}
+    sat = max(p[0].max() for p in P.values()) * .97; win = np.outer(np.hanning(T), np.hanning(T))
+    for y0 in range(0, Gh.shape[0] - T + 1, T // 2):
+        for x0 in range(0, Gh.shape[1] - T + 1, T // 2):
+            q = np.s_[y0:y0 + T, x0:x0 + T]; g = Gh[q]
+            if g.std() < .04 or G[q].max() > sat: continue
+            for c in CA_CH:
+                X, dy, dx = P[c]; x = H[c][q]
+                if x.std() < .04 or X[q].max() > sat: continue
+                (sy, sx), err, _ = phase_cross_correlation(g * win, x * win, upsample_factor=50, normalization=None)
+                if err > .45 or max(abs(sy), abs(sx)) > 3: continue
+                out.append((c, (y0 + T / 2) * 2 + gy - cy, (x0 + T / 2) * 2 + gx - cx, -2 * sy + dy - gy, -2 * sx + dx - gx))
+    return out
+
+
+def _ca_job(a):
+    try: return [(a[1], *r) for r in ca_measure(a[0])]
+    except Exception as e: print(os.path.basename(a[0]), 'skipped:', e); return []
 
 
 def focal(path):
@@ -106,29 +101,34 @@ def focal(path):
     return float(out[0]), float(out[1])
 
 
-def fit_ca(rows):
-    """Per channel: corner shift (in units of rmax) and shape, smoothed: k1, k3 each linear in 1/f, robust."""
-    out = {}
-    for ch in ('R', 'B'):
-        f = np.array([r['focal'] for r in rows if r[ch]]); k1 = np.array([r[ch]['k1'] / r['rmax_px'] for r in rows if r[ch]])
-        k3 = np.array([r[ch]['k3'] / r['rmax_px'] for r in rows if r[ch]]); n = np.array([r[ch]['n'] for r in rows if r[ch]])
-        A = np.c_[np.ones_like(f), 1 / f]; W = np.sqrt(n)
-        c = {}
-        for nm, y in (('k1', k1), ('k3', k3)):
-            keep = np.ones(len(y), bool)
-            for _ in range(3):
-                b = np.linalg.lstsq(A[keep] * W[keep, None], y[keep] * W[keep], rcond=None)[0]
-                e = y - A @ b; s = 1.4826 * np.median(np.abs(e[keep])); keep = np.abs(e) < 3 * s + 1e-6
-            c[nm] = b.tolist()
-        out[ch] = c
-    return out
+def fit_ca(rows, rmax=2051.7):
+    """rows: (focal, plane, y, x, dy, dx). Radial shift d(r) / rmax = k1 r + k3 r^3 + k5 r^5 per plane, fitted on the medians
+    of radius bins, at each node with the photos near that focal length (Gaussian weights in log f)."""
+    A = np.asarray(rows, float); r = np.hypot(A[:, 2], A[:, 3]); d = (A[:, 4] * A[:, 2] + A[:, 5] * A[:, 3]) / r; r = r / rmax
+    edges = np.linspace(.05, 1, 20); k = {}
+    for c, name in CA_CH.items():
+        bins = []
+        for f in np.unique(A[:, 0]):
+            q = (A[:, 1] == c) & (A[:, 0] == f)
+            for lo, hi in zip(edges[:-1], edges[1:]):
+                m = q & (r >= lo) & (r < hi)
+                if m.sum() >= 12:
+                    v = np.median(d[m]); bins.append((f, np.median(r[m]), v, m.sum(), 1.4826 * np.median(np.abs(d[m] - v))))
+        B = np.array(bins); X = B[:, 1:2] ** np.array([1, 3, 5]); k[name] = []
+        for f0 in CA_NODES:
+            w = np.exp(-.5 * (np.log(B[:, 0] / f0) / .12) ** 2) * np.minimum(np.sqrt(B[:, 3]), 30) / (B[:, 4] + .05); u = np.ones(len(B), bool)
+            for _ in range(5):
+                Xw = np.vstack([X[u] * w[u, None], np.diag([0, .5, .5])]); b = np.linalg.lstsq(Xw, np.r_[B[u, 2] * w[u], 0, 0, 0], rcond=None)[0]
+                u = np.abs(B[:, 2] - X @ b) < .35
+            k[name].append((b / rmax).tolist())
+    return {'nodes': list(CA_NODES), 'k': k}
 
 
-def ca_scale(ca, ch, f, r_dng):
-    """Source radius ratio for plane ch (relative to G): 1 + d(r)/r."""
-    if ch == 'G': return np.ones_like(np.asarray(r_dng, float))
-    c = ca[ch]; u = 1 / f; k1 = c['k1'][0] + c['k1'][1] * u; k3 = c['k3'][0] + c['k3'][1] * u
-    return 1 + k1 + k3 * np.asarray(r_dng) ** 2
+def ca_coef(f):
+    """(R,G,B,E) x (k1, k3, k5): plane c shows a point of G's radius r at r (1 + k1 + k3 r^2 + k5 r^4), r = 1 at the corner."""
+    fit = data()['ca']['fit']; lf = np.log(np.clip(f, fit['nodes'][0], fit['nodes'][-1])); ln = np.log(fit['nodes'])
+    get = lambda ch: [float(np.interp(lf, ln, np.array(fit['k'][ch])[:, j])) for j in range(3)]
+    return np.array([get('R'), [0, 0, 0], get('B'), get('E')])
 
 
 # ---------------------------------------------------------------- DNG opcode
@@ -141,70 +141,64 @@ def data():
     return _DATA
 
 
-def warp_coeffs(f, distortion=True, ca=True):
-    """Per plane R,G,B: DNG WarpRectilinear radial k0..k3 (src_r = r (k0 + k1 r^2 + k2 r^4 + k3 r^6)), fitted on RG.
-    Normalised (slight zoom) so every output edge samples inside the source image: no empty borders."""
-    d = data(); ratios = []
-    for ch in 'RGB':
-        m = dist_ratio(np.array(d['distortion']['coef']), f, RG) if distortion else np.ones_like(RG)
-        if ca: m = m * ca_scale(d['ca']['fit'], ch, f, RG)
-        ratios.append(m)
-    s = max(np.max(m[RG >= 0.6]) for m in ratios)    # 4:3 frame edges lie at r 0.6-1: keep every edge sampling inside
-    ks = []
-    for m in ratios:
-        A = np.stack([RG ** (2 * j) for j in range(4)], -1)
-        ks.append(np.linalg.lstsq(A, m / s, rcond=None)[0])
-    return np.array(ks), s
+def warp_coeffs(f):
+    """Distortion as DNG WarpRectilinear radial k0..k3 (src_r = r (k0 + k1 r^2 + k2 r^4 + k3 r^6)), fitted on RG, the same for
+    all planes. Normalised (slight zoom) so every output edge samples inside the source image: no empty borders.
+    Lateral CA is not in here: it differs per sensor colour, so it is corrected before the four are mixed (load4)."""
+    m = dist_ratio(np.array(data()['distortion']['coef']), f, RG)
+    s = np.max(m[RG >= 0.6])                         # 4:3 frame edges lie at r 0.6-1: keep every edge sampling inside
+    A = np.stack([RG ** (2 * j) for j in range(4)], -1)
+    return np.linalg.lstsq(A, m / s, rcond=None)[0], s
 
 
-def opcode_list3(f, distortion=True, ca=True):
+def warp_preview(a, f):
+    """Preview the DNG WarpRectilinear opcode: bilinear resampling on the same fitted radial curve."""
+    from scipy.ndimage import map_coordinates
+    k, _ = warp_coeffs(f)
+    h, w = a.shape[:2]; yy, xx = np.mgrid[0:h, 0:w]
+    cy, cx = (h - 1) / 2, (w - 1) / 2
+    r2 = (np.hypot(yy - cy, xx - cx) / np.hypot(cy, cx)) ** 2; m = k[0] + r2 * (k[1] + r2 * (k[2] + r2 * k[3]))
+    at = [cy + (yy - cy) * m, cx + (xx - cx) * m]
+    return np.stack([map_coordinates(a[..., c], at, order=1, mode='nearest', prefilter=False) for c in range(3)], -1)
+
+
+def opcode_list3(f):
     import struct
-    ks, _ = warp_coeffs(f, distortion, ca)
-    params = struct.pack('>I', 3)
-    for k in ks: params += struct.pack('>6d', *k, 0.0, 0.0)
-    params += struct.pack('>2d', 0.5, 0.5)
+    k, _ = warp_coeffs(f)
+    params = struct.pack('>I', 3) + 3 * struct.pack('>6d', *k, 0.0, 0.0) + struct.pack('>2d', 0.5, 0.5)
     op = struct.pack('>IIII', 1, 0x01030000, 0, len(params)) + params    # WarpRectilinear, DNG 1.3, not optional
     return struct.pack('>I', 1) + op
 
 
 def main(paths):
-    sets = lensfun_sets(); coef = fit_distortion(sets)
-    rows = []
-    for p in paths:
-        try: f, N = focal(p); m = ca_measure(p)
-        except Exception as e: print(os.path.basename(p), 'skipped:', e); continue
-        rows.append({'file': os.path.basename(p), 'focal': f, 'fnumber': N, **m})
-        fmt = lambda x: f"{x['corner_px']:+.2f}px n={x['n']}" if x else '—'
-        print(f"{os.path.basename(p)} {f:5.1f} mm f/{N:<4} R {fmt(m['R'])}  B {fmt(m['B'])}", flush=True)
-    ca = fit_ca(rows)
-    res = {'source_distortion': 'lensfun database (compact-sony.xml, via darktable): "' + '", "'.join(sets) + '" (ptlens); averaged, smoothed over 1/f',
-           'lensfun_data': sets, 'distortion': {'coef': coef.tolist(), 'model': 'ratio-1 = sum_j r_lf^j (c_j0 + c_j1/f + c_j2/f^2), j=1..3 (+const)'},
-           'ca': {'per_raw': rows, 'fit': ca, 'method': 'phase correlation per tile, R/B vs G planes, radial part fitted r(k1+k3 r^2); k linear in 1/f, robust'},
-           'note': 'Vignetting not included: needs flat-field shots (see TODO.md).'}
+    """Refit the lateral CA from raws; the distortion data stays as stored (from lensfun, fit_distortion)."""
+    from concurrent.futures import ProcessPoolExecutor
+    res = json.load(open(OUT)); jobs = [(p, focal(p)[0]) for p in paths]
+    with ProcessPoolExecutor(max(1, (os.cpu_count() or 4) - 2)) as ex: rows = [r for x in ex.map(_ca_job, jobs) for r in x]
+    save_ca(res, rows, len(jobs))
+
+
+def save_ca(res, rows, n):
+    res['ca'] = {'fit': fit_ca(rows), 'n_raws': n, 'n_tiles': len(rows), 'method': 'phase correlation per 64 px tile of the R, B, E sensor planes against G; '
+                 'radial part k1 r + k3 r^3 + k5 r^5 (unit: half diagonal), fitted near each node focal length, interpolated in log f'}
     json.dump(res, open(OUT, 'w'), indent=1); global _DATA; _DATA = res
-    plot(res)
-    for f in (7.1, 10, 15, 25, 41):
-        _, s = warp_coeffs(f)
-        dc = (dist_ratio(np.array(coef), f, 1.0) - 1) * 100
-        cr = [(ca_scale(ca, ch, f, 1.0) - 1) * rows[0]['rmax_px'] for ch in 'RB']
-        print(f'{f:5.1f} mm: distortion at corner {dc:+.2f}%  CA at corner R {cr[0]:+.2f}px B {cr[1]:+.2f}px  crop scale {s:.4f}')
+    plot(res, rows)
+    for f in (7.1, 10, 15, 25, 51): print(f'{f:5.1f} mm: CA at corner (px)', {c: round(float(k.sum() * 2051.7), 2) for c, k in zip('RGBE', ca_coef(f))})
 
 
-def plot(res):
+def plot(res, rows):
     import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(1, 2, figsize=(11, 4))
-    fs = np.linspace(7.1, 51, 100); coef = np.array(res['distortion']['coef'])
-    for nm, pts in res['lensfun_data'].items():
-        ax[0].plot([p[0] for p in pts], [(ptlens_ratio(*p[1:], K_LF) - 1) * 100 for p in pts], 'o', ms=4, label='lensfun ' + nm.split('(')[-1].split(',')[-1].strip(' )'))
-    ax[0].plot(fs, [(dist_ratio(coef, f, 1.0) - 1) * 100 for f in fs], 'k-', label='smoothed (used)')
-    ax[0].set(xlabel='focal length (mm)', ylabel='radius change at corner (%)', title='Distortion (<0 = barrel)'); ax[0].legend(fontsize=7); ax[0].axhline(0, c='#999', lw=.5)
-    rows = res['ca']['per_raw']; rm = rows[0]['rmax_px']
-    for ch, col in (('R', 'C3'), ('B', 'C0')):
-        ff = [r['focal'] for r in rows if r[ch]]; v = [r[ch]['corner_px'] for r in rows if r[ch]]
-        ax[1].plot(ff, v, 'o', c=col, ms=4, alpha=.6, label=ch + ' per raw')
-        ax[1].plot(fs, [(ca_scale(res['ca']['fit'], ch, f, 1.0) - 1) * rm for f in fs], '-', c=col, label=ch + ' smoothed (used)')
-    ax[1].set(xlabel='focal length (mm)', ylabel='shift vs G at corner (full-res px)', title='Lateral CA'); ax[1].legend(fontsize=7); ax[1].axhline(0, c='#999', lw=.5)
-    fig.tight_layout(); fig.savefig(os.path.join(ROOT, 'results', 'lens_ca.png'), dpi=110)
+    A = np.array(rows, float); r = np.hypot(A[:, 2], A[:, 3]); d = (A[:, 4] * A[:, 2] + A[:, 5] * A[:, 3]) / r; r /= 2051.7
+    fig, ax = plt.subplots(1, 3, figsize=(14, 4), sharey=True); x = np.linspace(0, 1, 60)
+    for a, f in zip(ax, (7.1, 13.0, 51.0)):
+        for c, ch, col in ((0, 'R', 'C3'), (2, 'B', 'C0'), (3, 'E', 'C2')):
+            q = (A[:, 1] == c) & (np.abs(np.log(A[:, 0] / f)) < .12)
+            for lo in np.arange(.05, 1, .05):
+                m = q & (r >= lo) & (r < lo + .05)
+                if m.sum() > 11: a.plot(np.median(r[m]), np.median(d[m]), 'o', c=col, ms=4)
+            k = ca_coef(f)['RGBE'.index(ch)]; a.plot(x, 2051.7 * (k[0] * x + k[1] * x ** 3 + k[2] * x ** 5), c=col, label=ch)
+        a.set(title=f'Lateral CA, {f:g} mm', xlabel='radius (1 = corner)', ylabel='shift against G (px)'); a.axhline(0, c='#999', lw=.5); a.legend()
+    fig.tight_layout(); fig.savefig(os.path.join(ROOT, 'results', 'lens_ca.png'), dpi=110); plt.close(fig)
 
 
 if __name__ == '__main__':

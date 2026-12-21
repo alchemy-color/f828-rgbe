@@ -53,7 +53,7 @@ export function readMeta(buf) {
   if (ifd0[0x110] !== 'DSC-F828') throw new Error('not a Sony DSC-F828 raw (' + (ifd0[0x110] || 'unknown camera') + ')');
   const t = exif[0x829a], dto = exif[0x9003] || '';
   return {
-    make: ifd0[0x10f], model: ifd0[0x110], date: dto ? dto.slice(0, 10).replace(/:/g, '-') + dto.slice(10, 16) : '',
+    make: ifd0[0x10f], model: ifd0[0x110], date: dto ? dto.slice(0, 10).replace(/:/g, '-') + dto.slice(10, 16) : '', dateExif: dto || '',
     shutter: t ? (t < 0.5 ? '1/' + Math.round(1 / t) : String(+t.toFixed(2))) : '', f: exif[0x829d] ? +exif[0x829d].toFixed(1) : '',
     iso: exif[0x8827] || '', focal: exif[0x920a] ? +exif[0x920a].toFixed(1) : null,
     ec: exif[0x9204] ? (exif[0x9204] > 0 ? '+' : '') + (+exif[0x9204].toFixed(1)) : '',

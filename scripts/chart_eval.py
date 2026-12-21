@@ -204,7 +204,9 @@ if __name__ == '__main__':
     if '--light' in sys.argv: i = sys.argv.index('--light'); LIGHT = sys.argv[i + 1]; del sys.argv[i:i + 2]
     if "--flare" in sys.argv: FLARE = True; sys.argv.remove("--flare")
     cfgs = json.load(open(os.path.join(ROOT, 'samples', 'charts.json')))
-    out = [evaluate(s, cfgs[s]) for s in (sys.argv[1:] or cfgs)]
+    known = json.load(open(RAW_PATCHES)) if os.path.exists(RAW_PATCHES) else {}
+    have = [s for s in cfgs if s in known or os.path.exists(os.path.join(ROOT, cfgs[s].get('src', f'samples/{s}.SRF')))]   # raw or patch values here
+    out = [evaluate(s, cfgs[s]) for s in (sys.argv[1:] or have)]
     json.dump(out, open(os.path.join(ROOT, 'results', 'chart_eval%s.json' % ('_flare' if FLARE else '')), 'w'), indent=1)
     for r in out:
         print(f"\n== {r['shot']} [{r['light']}, {r['light_CCT']} K] ({r['chart']}, {r['n_patches']} patches, clipped {len(r['clipped'])}) neutral {r['neutral_RGBE']} gains {r['page_gain']} flare% {r['flare_%clip']}")

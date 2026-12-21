@@ -29,7 +29,7 @@ one linear 3×4 matrix, which a 3-channel file can reproduce.
 5. **Write** the DNG: Bayer mode re-mosaics to RGGB (most compatible), linear mode writes 3 samples per pixel.
    IFD0 holds an sRGB preview (thumbnails in Finder / Resolve's browser), the SubIFD the raw;
    BaselineExposure, Orientation (rotation) and the options in ImageDescription. BaselineExposure matches Camera
-   Raw's exposure for the native SRF (−1.28 EV against "raw = output", measured on DSC00297 pixel by pixel) plus the EV option.
+   Raw's exposure for the native SRF (−1.28 EV against "raw = output", measured on DSC00297 pixel by pixel).
 
 ### Projections P
 | `--proj` | What the DNG's 3 channels are | Profile tables |
@@ -56,7 +56,7 @@ No monochromator data exists for this sensor in the usual databases. The curves 
 the figure (`scripts/trace_lelong.py`): peaks R 589, G 519, B 477, E 509 nm. They predict the chart raws as well as
 the estimate (relative rms 7.5–8.1 % vs 7.6–8.1 %), so the shapes agree; their channel heights do not match this
 camera's white balance, and a refit combining both (`ssf_combine.py`) did not improve the charts, so the estimate is
-used. The Tech view shows both.
+used. The Tech page shows both.
 
 ## 5. What the emerald channel is worth
 **How the default uses it.** The Adobe projection P (section 3) maps R,G,B,E to the DNG's three channels. Measured
@@ -70,18 +70,18 @@ on the estimated curves at the 5500 K reference neutral (share of each output's 
 
 ![Each DNG channel split into what each sensor channel adds](../results/emerald_mix.png "Black: the DNG channel's response. Coloured: what each sensor channel adds; below zero = subtracted")
 
-- **Luther condition** (misfit to the CIE colour-matching functions): 4 channels ≈ 22 %, R,G,B only ≈ 32 %. On
+- **Luther condition** (misfit to the CIE colour-matching functions): 4 channels ≈ 23 %, R,G,B only ≈ 33 %. On
   paper, emerald makes the camera a third more colorimetric.
 - **Simulation** (noise-free, the 190 measured chart reflectances, best white-preserving matrix per illuminant),
   ΔE00 mean:
 
   | Illuminant | 4 channels | R,G,B only | optimised 3-D | Adobe projection |
   |---|---|---|---|---|
-  | D65 | 0.82 | 1.36 | 1.31 | 1.63 |
-  | D50 | 0.64 | 1.14 | 1.11 | 1.42 |
-  | A | 0.51 | 1.00 | 1.07 | 1.29 |
-  | F2 | 0.50 | 0.93 | 0.96 | 1.24 |
-  | LED-B3 | 0.22 | 0.71 | 0.74 | 0.98 |
+  | D65 | 0.81 | 1.34 | 1.31 | 1.61 |
+  | D50 | 0.64 | 1.14 | 1.12 | 1.41 |
+  | A | 0.53 | 1.01 | 1.07 | 1.28 |
+  | F2 | 0.51 | 0.94 | 0.95 | 1.23 |
+  | LED-B3 | 0.24 | 0.72 | 0.73 | 0.98 |
 
 - **But only through noisy matrices.** The best 4-channel matrix leans on a large G−E difference: noise gain 3.8
   against 2.4 for Adobe's. Limited to 1.25× Adobe's noise, the best 3-D mix is no better than R,G,B alone.
@@ -194,8 +194,16 @@ true 496), over-subtracting R and G so shadows turn blue. The converter takes th
 ## 9. Known limits
 - Bilinear demosaicing inside the converter (Bayer mode re-mosaics an already interpolated image). `--half` (CLI) is exact.
 - About 1 % of pixels in saturated or deep-shadow colours fall outside the 3-channel space and are clipped at 0
-  (shown as "Negative in 3ch" in the app).
+  (shown as "Negative" under Details in the desktop app).
 - Column noise in deep shadows (in the raw).
+- **Lens corrections.** Lateral CA is corrected per sensor plane (R, B and E against G) in the same bilinear step as the
+  demosaic, before the 4 → 3 mix: afterwards each DNG channel holds all four colours and a per-channel shift can no longer
+  separate them. Model: a point at G radius r is found at r(1 + k1 + k3 r² + k5 r⁴), r = 1 at the half diagonal, fitted on
+  177 raws at six focal lengths and interpolated in log f; on held-out photos at most 0.12 px is left. Emerald needs almost
+  no shift. Distortion (lensfun, smoothed) is a DNG `WarpRectilinear` opcode, the same for all planes. `--no-lens` skips both.
+- **Purple fringing** is blur, not a shift. `--defringe` works on smoothed copies of the white-balanced channels: where
+  blue exceeds green relative to brightness, beyond the wide surroundings and only beside something much brighter, the
+  excess is taken out of B and R. Green is untouched.
 - **Highlights past raw clip.** Raw green clips first. Each DNG channel mixes all four raw channels, so it keeps
   rising on the unclipped ones and reaches white only when they clip too: 0.95 EV later in daylight, 0.41 EV under
   tungsten (the Passport's white patch through each bracket). Detail survives there, but green is low (up to ~40 % at

@@ -1,83 +1,169 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=43';
-import * as K from './convert.js?v=43';
-import * as G from './gpu.js?v=43';
-import * as DN from './denoise.js?v=43';
+import {decode, readMeta, thumbBlob} from './srf.js?v=52';
+import * as K from './convert.js?v=52';
+import * as G from './gpu.js?v=52';
+import * as DN from './denoise.js?v=52';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
+let converting = false, dest = 'download';                // dest: 'beside' (next to the original) | 'download'
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 let C = null, photos = [], cur = -1, wbMode = 'asshot', mode = 'bayer', view = 'photo', infoMode = +(localStorage.getItem('f828info') ?? 1);
-let L = null, Lkey = null, dec = null, Lfull = null;   // current photo's decoded raw, half image, full image (when zoomed)
+let Lca = null, L = null, Lkey = null, dec = null, Lfull = null;   // current photo's decoded raw, half image, full image (when zoomed)
 
 // ---------- loading ----------
+// list: File, or {file, dir} with the folder's handle (Open folder…), which is what lets a DNG be saved next to its raw
 async function addFiles(list) {
-  const start = photos.length;
-  for (const f of list) {
+  const start = photos.length; let first = -1, done = 0;
+  for (const it of list) {
+    const f = it.file || it, dir = it.dir || null, old = photos.findIndex(p => p.name === f.name && p.file.size === f.size && p.file.lastModified === f.lastModified);
+    if (old >= 0) { if (dir) photos[old].dir = dir; if (first < 0) first = old; continue; }      // already open
+    load(done++ / list.length, `Opening ${done} of ${list.length}…`);
     const buf = await f.arrayBuffer(); let meta;
     try { meta = readMeta(buf); } catch (e) { log(`${f.name}: ${e.message}`, 'bad'); continue; }
     const t = thumbBlob(buf, meta);
-    photos.push({name: f.name, buf, meta, thumb: t ? URL.createObjectURL(t) : '', rot: 0, pick: null, tt: null, sel: false, done: false});
+    photos.push({name: f.name, file: f, dir, meta, thumb: t ? URL.createObjectURL(t) : '', rot: 0, pick: null, tt: null, sel: false, done: false});
   }
-  renderStrip(); if (photos.length > start) show(start);
+  loadEnd(); if (list.some(x => x.dir)) setDest('beside'); await markDone();
+  renderStrip(); if (photos.length > start) show(start); else if (first >= 0) show(first);
+}
+// Open folder…: Chrome / Edge give a folder handle (DNGs can go next to the raws); elsewhere the files are only read
+async function* walk(dir) { for await (const h of dir.values()) { if (h.kind === 'directory') yield* walk(h); else if (/\.srf$/i.test(h.name) && !h.name.startsWith('.')) yield {file: await h.getFile(), dir}; } }
+async function addDir(dir) {
+  const l = []; try { for await (const x of walk(dir)) l.push(x); } catch (e) { log(`${dir.name}: ${e.message}`, 'bad'); }
+  l.sort((a, b) => a.file.name.localeCompare(b.file.name));
+  if (l.length) { await addFiles(l); log(`Opened ${dir.name}: ${l.length} photo${l.length > 1 ? 's' : ''}`, 'ok'); } else log(`No .SRF raws in ${dir.name}`, 'bad');
+}
+async function openFolder() {
+  if (!window.showDirectoryPicker) { $('#folder').click(); return; }
+  let dir; try { dir = await window.showDirectoryPicker({mode: 'readwrite', id: 'f828-raws'}); }
+  catch (e) { if (e.name !== 'AbortError') log('Could not open the folder: ' + e.message, 'bad'); return; }
+  await addDir(dir);
+}
+$('#folder').addEventListener('change', async e => { const l = [...e.target.files].filter(f => /\.srf$/i.test(f.name)); e.target.value = '';
+  if (l.length) await addFiles(l); else log('No .SRF raws in that folder', 'bad'); });
+['#addfolder', '#openfolder'].forEach(s => $(s).addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openFolder(); }));
+async function markDone() {        // DNG badge: the folder already holds a DNG of this raw
+  const by = new Map(); for (const p of photos) if (p.dir) by.set(p.dir, [...(by.get(p.dir) || []), p]);
+  for (const [dir, ps] of by) { const names = []; try { for await (const k of dir.keys()) if (/\.dng$/i.test(k)) names.push(k); } catch (e) { continue; }
+    for (const p of ps) if (names.some(k => k.startsWith(p.name.replace(/\.srf$/i, '') + '_'))) p.done = true; }
 }
 $('#files').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
 ['#addbtn', '#openbtn'].forEach(s => $(s).addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); $('#files').click(); }));
 $('#samplebtn').addEventListener('click', async () => {
-  busy('Downloading the sample raw (17 MB)…');
+  load(0, 'Downloading the sample raw…');
   for (const u of SAMPLE) {
-    try { const r = await fetch(u); if (!r.ok) continue; const b = await r.blob(); busy(); await addFiles([new File([b], 'DSC01867.SRF')]); return; } catch (e) { /* next */ }
+    try { const r = await fetch(u); if (!r.ok) continue; const tot = +r.headers.get('Content-Length') || 17393344, rd = r.body.getReader(), parts = []; let n = 0;
+      for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); n += value.length; load(n / tot, `Downloading the sample raw… ${Math.round(n / 1e6)} of ${Math.round(tot / 1e6)} MB`); }
+      const b = new Blob(parts); loadEnd(); await addFiles([new File([b], 'DSC01867.SRF')]); return; } catch (e) { /* next */ }
   }
-  busy(); log('Could not download the sample.', 'bad');
+  loadEnd(); log('Could not download the sample.', 'bad');
 });
 document.addEventListener('dragover', e => { e.preventDefault(); $('#drop').classList.add('over'); });
 document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('#drop').classList.remove('over'); });
-document.addEventListener('drop', e => { e.preventDefault(); $('#drop').classList.remove('over'); addFiles([...e.dataTransfer.files].filter(f => /\.srf$/i.test(f.name))); });
+document.addEventListener('drop', e => { e.preventDefault(); $('#drop').classList.remove('over'); 
+  const its = [...e.dataTransfer.items].filter(i => i.kind === 'file'), files = [...e.dataTransfer.files].filter(f => /\.srf$/i.test(f.name));
+  if (its[0]?.getAsFileSystemHandle) Promise.all(its.map(i => i.getAsFileSystemHandle())).then(async hs => { for (const h of hs) if (h?.kind === 'directory') await addDir(h); if (files.length) addFiles(files); });
+  else addFiles(files); });
 
-function busy(t) { $('#busy').textContent = t || ''; $('#busy').style.display = t ? 'block' : 'none'; }
-const tick = () => new Promise(r => setTimeout(r, 0));
+// ---------- progress and the save card, over the loupe ----------
+const ic = n => `<svg class="i"><use href="#i-${n}"/></svg>`, TICK = ic('check');
+let toastT; function toast(s, cls) { const t = $('#toast'); t.textContent = s; t.className = 'pill on' + (cls === 'bad' ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), cls === 'bad' ? 6000 : 2600); }
+document.addEventListener('click', e => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target) || e.target.closest('.pop button')) m.open = false; }));
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function load(f, text) { const e = $('#load'); e.classList.add('on'); e.querySelector('i').style.width = Math.round(100 * Math.min(1, Math.max(0.03, f))) + '%'; e.querySelector('span').textContent = /^(Reading|Decoding|Rendering|Drawing)/.test(text) ? '' : text; }
+function loadEnd() { $('#load').classList.remove('on'); $('#load i').style.width = '0'; }
+let cardT, stopSaving = false;
+function cardHide() { clearTimeout(cardT); $('#card').className = ''; }
+function cardSaving(k, n, name, f, what) {              // photo k of n; f = how far this one is, 0..1
+  const c = $('#card'); clearTimeout(cardT);
+  if (c.className !== 'on') { c.className = 'on'; c.innerHTML = '<div class="ct"></div><div class="cs"></div><div class="bar"><i></i></div><div class="row"><span class="grow"></span><button class="btn">Stop</button></div>';
+    c.querySelector('.btn').onclick = e => { stopSaving = true; e.target.disabled = true; e.target.textContent = 'Stopping…'; }; }
+  c.querySelector('.ct').textContent = n > 1 ? `Saving ${k} of ${n}` : 'Saving'; c.querySelector('.cs').textContent = name; c.title = what; c.querySelector('i').style.width = Math.round(100 * (k - 1 + f) / n) + '%';
+}
+function cardDone({ok, old, errs, left, where, whereFull, action, onAction, verb = 'saved'}) {
+  const c = $('#card'), bad = errs.length > 0; clearTimeout(cardT); c.className = 'on ' + (bad ? 'bad' : 'ok'); c.title = '';
+  c.innerHTML = `<button class="ib close" title="Close" aria-label="Close">${ic('x')}</button><div class="ct">${ic(bad ? 'x' : 'check')}${ok ? `${plural(ok, 'DNG')} ${verb}` : bad ? 'Not saved' : old ? 'Already saved' : 'Nothing saved'}</div>`
+    + (where && (ok || old) ? `<div class="cs" title="${esc(whereFull || where)}">${esc(where)}</div>` : '') + (old ? `<div class="cs dim">${old} already existed</div>` : '')
+    + (left ? `<div class="cs dim">${left} not saved</div>` : '') + errs.slice(0, 3).map(e => `<div class="cs err">${esc(e)}</div>`).join('') + (errs.length > 3 ? `<div class="cs err">and ${errs.length - 3} more</div>` : '')
+    + (action && (ok || old) ? `<div class="row"><button class="btn">${action}</button></div>` : '');
+  c.querySelector('.close').onclick = cardHide; const a = c.querySelector('.row button'); if (a) a.onclick = onAction;
+  if (!bad) cardT = setTimeout(cardHide, 15000);
+}
+window.addEventListener('beforeunload', e => { if (converting) e.preventDefault(); });
+document.addEventListener('click', e => { if (e.detail) e.target.closest?.('button, summary')?.blur(); });      // after a mouse click, space goes on ticking photos
+$('#list').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); $('#list').scrollLeft += e.deltaY; } }, {passive: false});
+const tick = () => new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(); }, 0)); });   // let the bar paint before heavy work
 
 // ---------- filmstrip ----------
 function renderStrip() {
-  $('#count').textContent = photos.length; $('#nshown').textContent = photos.length + ' photo' + (photos.length === 1 ? '' : 's');
-  $('#drop').style.display = photos.length ? 'none' : 'flex';
+  $('#nshown').textContent = photos.length || '';
+  $('#drop').style.display = photos.length ? 'none' : ''; document.body.classList.toggle('start', !photos.length);
   $('#list').innerHTML = photos.map((p, i) => `<div class="item${i === cur ? ' cur' : ''}${p.sel ? ' sel' : ''}" data-i="${i}" title="${esc(p.name)} · ${esc(p.meta.date)}">
-    <img src="${p.thumb}" style="${p.rot ? `transform:rotate(${p.rot}deg)${p.rot % 180 ? ' scale(.57)' : ''}` : ''}"><input type="checkbox" ${p.sel ? 'checked' : ''} title="Tick for Convert selected">
-    <span class="badges">${p.rot ? '<span class="badge wb">↻</span>' : ''}${p.pick ? '<span class="badge wb">WB</span>' : ''}${p.done ? '<span class="badge">DNG</span>' : ''}</span>
-    <span class="nm">${esc(p.name.replace(/\.srf$/i, ''))}</span></div>`).join('');
-  const n = photos.filter(p => p.sel).length; $('#sel').textContent = `Convert selected (${n})`; $('#nsel').textContent = n ? n + ' ticked' : '';
+    <div class="pic"><img src="${p.thumb}" style="${p.rot ? `transform:rotate(${p.rot}deg)${p.rot % 180 ? ' scale(.57)' : ''}` : ''}"><button class="tick" role="checkbox" aria-checked="${p.sel}" aria-label="Tick ${esc(p.name)}" title="Select (space)">${TICK}</button>
+    <span class="badges">${p.pick ? `<span class="badge" title="Own white balance">${ic('pip')}</span>` : ''}${p.done ? '<span class="badge" title="A DNG of this raw was saved">Saved</span>' : ''}</span>
+    </div><span class="nm">${esc(p.name.replace(/\.srf$/i, ''))}<i>.SRF</i></span></div>`).join('');
+  const n = photos.filter(p => p.sel).length; $('#sel').disabled = !n || converting; $('#sel').textContent = converting ? 'Saving…' : n ? `Save ${plural(n, 'DNG')} to disk` : 'Save DNGs to disk'; saveNote(); $('#nsel').textContent = n ? n + ' selected' : ''; $('#selnone').hidden = !n; $('#selall').hidden = !photos.length;
 }
+function saveNote() {
+  const s = photos.filter(p => p.sel), n = s.length, lone = dest === 'beside' ? s.filter(p => !p.dir).length : 0, el = $('#savenote'); el.classList.toggle('warn', lone > 0);
+  el.textContent = !n ? (photos.length ? 'Select photos below' : '')
+    : lone ? 'Open the folder of these raws, or choose Downloads'
+    : `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') : 'Downloads folder'}`;
+}
+let lastTick = -1;
 $('#list').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; const i = +it.dataset.i;
-  if (e.target.tagName === 'INPUT') { photos[i].sel = e.target.checked; renderStrip(); return; } show(i); });
+  if (e.target.closest('.tick')) { const on = !photos[i].sel, a = lastTick;
+    if (e.shiftKey && a >= 0) for (let j = Math.min(a, i); j <= Math.max(a, i); j++) photos[j].sel = on; else photos[i].sel = on; lastTick = i; renderStrip(); return; } show(i); });
 $('#selall').addEventListener('click', () => { photos.forEach(p => p.sel = true); renderStrip(); });
 $('#selnone').addEventListener('click', () => { photos.forEach(p => p.sel = false); renderStrip(); });
 
 // ---------- loupe ----------
 window.projKey = () => proj();
 function proj() { return 'adobe'; }   // one colour method: Camera Raw's own 4-colour space, so the DNG renders like the SRF
-function wbOf(p) { return wbMode === 'pick' && p.pick ? p.pick : wbMode === 'asshot' || wbMode === 'pick' ? (p.meta.wb || 'daylight') : wbMode; }
+function wbOf(p) { return p.pick && (wbMode === 'pick' || p !== photos[cur]) ? p.pick   // a photo keeps its own white balance unless a preset is chosen while it is on screen
+   : wbMode === 'asshot' || wbMode === 'pick' ? (p.meta.wb || 'daylight') : wbMode; }
 async function show(i) {
   if (i < 0 || i >= photos.length) return; cur = i; const p = photos[i];
   if (p.pick && wbMode !== 'pick') { wbMode = 'pick'; setSeg('#wbseg', 'pick'); } else if (!p.pick && wbMode === 'pick') { wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); }
   renderStrip(); document.querySelector(`.item[data-i="${i}"]`)?.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
-  setPicking(false); $('#capt').textContent = p.name; showInfo(); if (view !== 'photo') setView('photo'); zoom(true); await refresh();
+  setPicking(false); showInfo(); if (view !== 'photo') setView('photo'); zoom(true); await refresh();
 }
 // live slider updates on the graphics card: one render per frame, the latest value wins
 let liveBusy = false, livePending = false;
 function live(ms) { if (!gpuOn) return setTimeout(refresh, ms); livePending = true; if (!liveBusy) liveRun(); }
 async function liveRun() { liveBusy = true; while (livePending) { livePending = false; await new Promise(r => requestAnimationFrame(r)); await refresh(); } liveBusy = false; }
+let refreshN = 0, pfCache = {p: null, key: '', cam: null};   // the last defringed preview image: exposure and profile changes reuse it
 async function refresh() {
-  if (cur < 0) return; const p = photos[cur];
-  if (!gpuOn || Lkey !== p) { $('#spin').textContent = 'rendering…'; await tick(); }
+  if (cur < 0) return; const p = photos[cur], my = ++refreshN;
+  let from = 0; const fresh = Lkey !== p, step = async (f, t) => { from = f; load(f, t); await tick(); };
+  if (fresh) { $('#view').classList.add('stale'); await step(0.08, 'Reading the raw…'); if (photos[cur] !== p) return; }
   try {
-    if (Lkey !== p) { dec = decode(p.buf); dec.focal = p.meta.focal; L = K.load4(dec, true); Lfull = null; Lkey = p; }
-    if (wantFull() && !Lfull) { $('#spin').textContent = 'full resolution…'; await tick(); Lfull = K.load4(dec, false); }
-  } catch (e) { $('#spin').textContent = ''; log(`${p.name}: ${e.message}`, 'bad'); return; }
+    if (Lkey !== p) { const b = await p.file.arrayBuffer(); if (photos[cur] !== p) return; await step(0.3, 'Decoding…'); if (photos[cur] !== p) return; dec = decode(b); dec.focal = p.meta.focal; L = Lfull = null; Lkey = p; }
+    const ca = $('#ca').checked && p.meta.focal ? C : null; if (Lca !== !!ca) { L = Lfull = null; Lca = !!ca; }      // CA is corrected while the raw is read
+    if (!L) { await step(0.6, 'Rendering…'); if (photos[cur] !== p || Lkey !== p) return; L = K.load4(dec, true, ca); }
+    if (wantFull() && !Lfull) { await step(0.7, 'Full resolution…'); if (photos[cur] !== p || Lkey !== p) return; Lfull = K.load4(dec, false, ca); }
+  } catch (e) { loadEnd(); $('#view').classList.remove('stale'); $('#prev').style.display = 'none'; log(`${p.name}: ${e.message}`, 'bad'); return; }
   const full = wantFull(), Lb = full ? Lfull : L;
   const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : (+$('#ev').value);
   let cam = null; const Lr = ednL(p, n, pr, Lb, full);
   if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr, Lr, full); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
-  const aev = $('#autoev').checked, prof = {look: $('#look').value, ev: (+$('#xev').value || 0) + ($('#auto').checked || aev ? 0 : +$('#ev').value), auto: aev};   // as Camera Raw opens the DNG
+  const warp = $('#distort').checked && p.meta.focal;
+  if ($('#pf').checked || warp) {
+    const pf = $('#pf').checked, key = [pr, n.join(), full, Lca, dnAmt(), !!warp].join('|');
+    if (pf && pfCache.p === p && pfCache.key === key) cam = pfCache.cam;
+    else {
+      if (!cam) cam = camOf(Lr, pr, n).cam;
+      if (pf) {
+        const say = async f => { load(from + (1 - from) * f, 'Removing purple fringing…'); await tick(); return refreshN === my && photos[cur] === p; };
+        if (!await say(0)) return;                      // a newer refresh has taken over
+        for (const f of K.defringeSteps(cam, Lr.w, Lr.h, !full)) if (!await say(f)) return;
+      }
+      if (warp) K.lensWarpRGB(cam, Lr.w, Lr.h, p.meta.focal, C);
+      if (pf) pfCache = {p, key, cam};
+    }
+  }
+  const aev = $('#autoev').checked, prof = {look: $('#look').value, ev: ($('#auto').checked || aev ? 0 : +$('#ev').value), auto: aev};   // as Camera Raw opens the DNG
   const cvs = $('#prev'); let e2;
   if (gpuOn) {                                          // graphics card: straight into the preview canvas
     const r = G.render(cvs, C, Lr, pr, n, p.rot, cam, prof); e2 = r.ev; histogram({data: G.pixels(r.w, r.h)});
@@ -88,9 +174,9 @@ async function refresh() {
   }
   if (!full) lastEV = e2;
   cvs.style.display = 'block'; shownFull = full; applyZ();
-  const pe = $('#auto').checked ? 0 : aev ? Math.round((e2 - (+$('#xev').value || 0)) * 10) / 10 : +$('#ev').value; $('#ev').value = pe;
+  const pe = $('#auto').checked ? 0 : aev ? Math.round(e2 * 10) / 10 : +$('#ev').value; $('#ev').value = pe;
   if (document.activeElement !== $('#evout')) $('#evout').value = pe.toFixed(1);
-  stats(p, n, pr); namePreview(); $('#spin').textContent = '';
+  stats(p, n, pr); namePreview(); loadEnd(); $('#view').classList.remove('stale');
 }
 // GPU preview (WebGL2) when the browser has it; ?cpu in the address forces the processor path
 const gpuOn = !/[?&]cpu\b/.test(location.search) && G.init($('#prev'));
@@ -110,13 +196,13 @@ function ednL(p, n, pr, Lb, full) {   // preview image with the emerald directio
   return ednCache.L;
 }
 async function previewDN(p, n, pr, Lr, full) {
-  const key = [p.name, cur, pr, n.join(), full].join('|');
+  const key = [p.name, cur, pr, n.join(), full, Lca].join('|');
   if (dnCache.key !== key) {     // one run per image: refreshes during a run wait for it instead of starting another
     const {cam, M} = camOf(Lr, pr, n);
-    $('#spin').textContent = 'denoising…';
-    const job = DN.denoise(cam, Lr.w, Lr.h, M, 1, (k, m) => { $('#spin').textContent = `denoising ${k}/${m}`; });
+    load(0.05, 'Loading the denoiser…');
+    const job = DN.denoise(cam, Lr.w, Lr.h, M, 1, (k, m) => { if (photos[cur] === p) load(k / m, `Denoising ${k} of ${m}…`); });
     dnCache = {key, cam, job};
-    job.then(() => { $('#dnnote').textContent = `Denoised pixels go into the DNG · ${DN.backendName() === 'webgpu' ? 'graphics card (WebGPU)' : 'processor (no WebGPU: slow)'}`; },
+    job.then(() => { $('#dnnote').title = `Runs on the ${DN.backendName() === 'webgpu' ? 'graphics card' : 'processor (slow)'}`; },
              () => { if (dnCache.job === job) dnCache = {key: null}; });
   }
   const c = dnCache; return blend(c.cam, await c.job, dnAmt());
@@ -128,7 +214,7 @@ function stats(p, n, pr) {
   const P = C.projections[pr], {T} = K.sceneFM(C, P, n), chips = (a, d) => '<span class="chips">' + a.map((v, i) => `<span style="color:var(--c${'RGBE'[i]})">${(+v).toFixed(d)}</span>`).join('') + '</span>';
   syncTT(p, n);
   $('#stats').innerHTML = `<div>White balance</div><div>${esc(Array.isArray(wbOf(p)) ? 'custom' : wbOf(p))} ≈ ${T} K <span class="dim">(camera: ${esc(p.meta.wb || 'auto')})</span></div>
-    <div>Neutral R G B E</div><div>${chips(n, 3)}</div><div>Black level</div><div>${chips(dec.black, 0)}</div>
+    <div>Neutral</div><div>${chips(n, 3)}</div><div>Black level</div><div>${chips(dec.black, 0)}</div>
     <div>Lens</div><div>${p.meta.focal} mm</div><div>DNG camera</div><div class="mono">${esc('Sony ' + P.model)}</div>`;
 }
 function histogram(im) {
@@ -137,25 +223,24 @@ function histogram(im) {
   for (let k = 0; k < d.length; k += 16) { n++; for (let ch = 0; ch < 3; ch++) hs[ch][d[k + ch] >> 1]++; if (d[k] < 2 && d[k + 1] < 2 && d[k + 2] < 2) lo++; if (d[k] > 253 || d[k + 1] > 253 || d[k + 2] > 253) hi++; }
   const mx = Math.max(...hs.flatMap(a => [...a].slice(2, N - 2))) || 1;
   c.width = W * dpr; c.height = H * dpr; const g = c.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
-  g.strokeStyle = '#2a2a2a'; for (let q = 1; q < 4; q++) { g.beginPath(); g.moveTo(W * q / 4, 0); g.lineTo(W * q / 4, H); g.stroke(); }
   g.globalCompositeOperation = 'lighter';
-  ['rgba(200,60,60,.75)', 'rgba(60,180,60,.75)', 'rgba(70,110,220,.8)'].forEach((col, ch) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
+  ['rgb(118,34,34)', 'rgb(32,104,34)', 'rgb(34,46,122)'].forEach((col, ch) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
     for (let b = 0; b < N; b++) g.lineTo(b / (N - 1) * W, H - Math.min(1, Math.sqrt(hs[ch][b] / mx)) * (H - 4)); g.lineTo(W, H); g.fill(); });
   g.globalCompositeOperation = 'source-over';
-  $('#hl').textContent = `shadows clipped ${(100 * lo / n).toFixed(1)} %`; $('#hr').textContent = `highlights ${(100 * hi / n).toFixed(1)} %`;
+  $('#hl').textContent = `${(100 * lo / n).toFixed(1)}%`; $('#hr').textContent = `${(100 * hi / n).toFixed(1)}%`;
 }
 // info overlay, like Lightroom's loupe info: I or the Info button cycles off / basic / full
 function showInfo() {
   const el = $('#info'), p = photos[cur], ib = $('#infobtn');
-  if (ib) { ib.classList.toggle('on', !!infoMode); ib.textContent = ['Info', 'Info 1', 'Info 2'][infoMode]; }
+  if (ib) { ib.style.color = infoMode ? 'var(--hi)' : ''; }
   if (!p || !infoMode || view !== 'photo') { el.style.display = 'none'; return; }
   const m = p.meta, exp = [m.shutter && m.shutter + ' s', m.f && 'ƒ/' + m.f, m.iso && 'ISO ' + m.iso,
     m.focal && m.focal + ' mm' + (m.focal35 ? ` (${m.focal35} mm eq.)` : ''), m.ec && m.ec !== '0' ? m.ec + ' EV' : ''].filter(Boolean).join('   ');
   el.innerHTML = infoMode === 1
     ? `<div class="t">${esc(p.name)}</div><div class="s">${esc(m.date)}</div><div class="s">${esc(exp)}</div>`
-    : `<div class="t">${esc(p.name)}</div><div class="s">${esc(m.make)} ${esc(m.model)} · ${esc(m.size)} · ${(p.buf.byteLength / 1e6).toFixed(1)} MB</div><div class="s">${esc(exp)}</div>
+    : `<div class="t">${esc(p.name)}</div><div class="s">${esc(m.make)} ${esc(m.model)} · ${esc(m.size)} · ${(p.file.size / 1e6).toFixed(1)} MB</div><div class="s">${esc(exp)}</div>
        <div class="s">${esc([m.program, m.metering, 'WB ' + (m.wb || 'auto'), m.flash].filter(Boolean).join(' · '))}</div><div class="s">${esc(m.date)}</div>`;
-  el.style.display = 'block';
+  el.style.display = 'flex';
 }
 $('#infobtn').addEventListener('click', () => { infoMode = (infoMode + 1) % 3; localStorage.setItem('f828info', infoMode); showInfo(); });
 
@@ -204,8 +289,7 @@ window.addEventListener('mouseup', () => { drag = null; $('#view').classList.rem
 window.addEventListener('resize', () => applyZ());
 // white-balance picker: an explicit tool (button / W); clicks on the photo pick only while it is on
 let picking = false;
-function setPicking(on) { picking = !!on && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking);
-  $('#capt').textContent = picking ? 'Click a grey or white area · Esc cancels' : (photos[cur] ? photos[cur].name : ''); }
+function setPicking(on) { picking = !!on && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking); }
 $('#pickbtn').addEventListener('click', () => setPicking(!picking));
 $('#prev').addEventListener('click', e => {
   if (moved) { moved = false; return; }
@@ -222,32 +306,37 @@ function rotate(d) { if (cur < 0) return; const p = photos[cur]; p.rot = (p.rot 
 $('#rotl').addEventListener('click', () => rotate(-90)); $('#rotr').addEventListener('click', () => rotate(90));
 
 // ---------- controls ----------
-function seg(id, cb) { $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; setSeg(id, b.dataset.v); cb(b.dataset.v); }); }
-function setSeg(id, v) { $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); }
+function seg(id, cb) { $(id).addEventListener($(id).tagName === 'SELECT' ? 'change' : 'click', e => { const b = $(id).tagName === 'SELECT' ? {dataset: {v: $(id).value}} : e.target.closest('button'); if (!b) return; setSeg(id, b.dataset.v); cb(b.dataset.v); }); }
+function setSeg(id, v) { if ($(id).tagName === 'SELECT') { $(id).value = v; return; } $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); }
 seg('#wbseg', v => { if (v === 'pick' && !(photos[cur] && photos[cur].pick)) { setSeg('#wbseg', wbMode); setPicking(true); return; } setPicking(false); wbMode = v; $('#mark').style.display = 'none'; refresh(); });
-seg('#modeseg', v => { mode = v; comboNote(); namePreview(); });
+seg('#modeseg', v => { mode = v; saveNote(); comboNote(); namePreview(); });
 seg('#viewseg', v => setView(v));
-function setView(v) { view = v; setSeg('#viewseg', v); $('#help').style.display = v === 'help' ? 'block' : 'none'; $('#tech').style.display = v === 'tech' ? 'block' : 'none'; if (v === 'tech') drawTech(); $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); }
+function setView(v) { view = v; document.body.classList.toggle('page', v !== 'photo'); if (v === 'photo') requestAnimationFrame(applyZ); setSeg('#viewseg', v); $('#help').style.display = v === 'help' ? 'block' : 'none'; $('#tech').style.display = v === 'tech' ? 'block' : 'none'; if (v === 'tech') drawTech(); $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); }
 $('#auto').addEventListener('change', () => { if ($('#auto').checked) $('#autoev').checked = false; refresh(); });
 $('#autoev').addEventListener('change', () => { if ($('#autoev').checked) $('#auto').checked = false; refresh(); });
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#autoev').checked = false; clearTimeout(evT); evT = live(120); });
 $('#ev').addEventListener('dblclick', () => $('#evreset').click());
-['#half', '#xev', '#lens'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
-let xevT; $('#xev').addEventListener('input', () => { clearTimeout(xevT); xevT = live(200); });
-function comboNote() { $('#combonote').textContent = $('#half').checked && mode === 'bayer' ? 'Half size + Bayer keeps 1 of 3 exact values per pixel: use Linear 3ch with Half size.' : ''; }
+['#half', '#distort', '#ca', '#pf'].forEach(s => $(s).addEventListener('input', () => { comboNote(); namePreview(); }));
+$('#pf').addEventListener('change', () => live(0));
+$('#distort').addEventListener('change', () => live(0));
+$('#ca').addEventListener('change', () => live(0));
+function comboNote() {  }
 function opts(p) {
-  const ev = +$('#xev').value || 0, wb = wbOf(p);
+  const wb = wbOf(p);
   const lk = $('#look').value, lkName = lk === '' ? 'calibrated' : lk === 'lin' ? 'calibrated-linear' : C.looks[+lk].label.toLowerCase().replace(/ /g, '-');
-  return {mode, proj: proj(), wb, half: $('#half').checked, ev, lens: $('#lens').checked, rotate: p.rot, name: p.name, look: lk,
-    tokens: [mode, Array.isArray(wb) ? (p.tt ? p.tt.T + 'K' + (p.tt.tint ? (p.tt.tint > 0 ? '+' : '') + p.tt.tint : '') : 'grey') : wb, lkName, $('#lens').checked ? 'lens' : '', dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : ''].filter(Boolean)};
+  return {mode, proj: proj(), wb, half: $('#half').checked, distortion: $('#distort').checked, ca: $('#ca').checked,
+    defringe: $('#pf').checked, date: p.meta.dateExif || '', rotate: p.rot, name: p.name, look: lk,
+    tokens: [mode, Array.isArray(wb) ? (p.tt ? p.tt.T + 'K' + (p.tt.tint ? (p.tt.tint > 0 ? '+' : '') + p.tt.tint : '') : 'grey') : wb, lkName,
+      $('#distort').checked ? 'distort' : '', $('#ca').checked ? 'ca' : '', $('#pf').checked ? 'defringe' : '',
+      dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : ''].filter(Boolean)};
 }
-const fileName = p => p.name.replace(/\.srf$/i, '') + '_' + opts(p).tokens.join('_') + '.dng';
-function namePreview() { $('#namePreview').textContent = cur >= 0 ? '→ ' + fileName(photos[cur]) : ''; }
+const fileName = (p, o = opts(p)) => p.name.replace(/\.srf$/i, '') + '_' + o.tokens.join('_') + '.dng';
+function namePreview() { $('#sel').title = cur >= 0 ? fileName(photos[cur]) : ''; }
 document.addEventListener('keydown', e => {
   if (['INPUT', 'SELECT'].includes(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); show(Math.min(photos.length - 1, cur + 1)); }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); show(Math.max(0, cur - 1)); }
-  if (e.key === ' ' && cur >= 0) { e.preventDefault(); photos[cur].sel = !photos[cur].sel; renderStrip(); }
+  if (e.key === ' ' && cur >= 0 && !e.target.closest?.('button, summary, a')) { e.preventDefault(); photos[cur].sel = !photos[cur].sel; renderStrip(); }
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); wbCopy(); return; }
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); wbPaste(); return; }
   if (e.key === 'w' || e.key === 'W') setPicking(!picking);
@@ -259,132 +348,76 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- convert + save ----------
-async function convertOne(p, dir) {
-  busy(`Converting ${p.name}…`); await tick();
-  const d = p === Lkey ? dec : Object.assign(decode(p.buf), {focal: p.meta.focal});
-  const t = performance.now(), o = opts(p), name = fileName(p);
-  if (dnAmt() > 0) {
-    const n = K.neutral(C, o.wb); o.denoise = dnAmt();
-    o.L = K.emeraldDN(C, K.load4(d, o.half), o.proj, n, o.half);
-    const {cam, M, a} = camOf(o.L, o.proj, n);
-    const dd = await DN.denoise(cam, o.L.w, o.L.h, M, o.denoise, (k, m) => busy(`Denoising ${p.name}: tile ${k} of ${m}…`));
-    for (let i = 0; i < dd.length; i++) dd[i] *= a[i % 3]; o.out3 = dd; busy(`Writing ${name}…`); await tick();
+function setDest(v) { dest = v; setSeg('#destseg', v); saveNote(); }
+$('#destseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setDest(b.dataset.v); });
+const got = new Set();             // downloads of this session: name + white balance + rotation (a page cannot look into Downloads)
+// Never an existing file: made with the same settings -> null (skip), else the first free name with a number
+async function freeName(dir, name, n, rot) {
+  for (let i = 1; ; i++) {
+    const nm = i > 1 ? name.replace(/\.dng$/, `-${i}.dng`) : name; let h;
+    try { h = await dir.getFileHandle(nm); } catch (e) { if (e.name === 'NotFoundError') return nm; throw e; }
+    if (K.sameSettings(await (await h.getFile()).slice(0, 4 << 20).arrayBuffer(), n, rot)) return null;
   }
-  const r = K.convert(C, d, o);
-  if (dir) { const fh = await dir.getFileHandle(name, {create: true}), w = await fh.createWritable(); await w.write(r.blob); await w.close(); }
-  else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-  p.done = true; log(`${p.name} → ${name}  ${r.wb_K} K  ${r.w}×${r.h}  ${((performance.now() - t) / 1000).toFixed(1)}s`, 'ok');
 }
-$('#one').addEventListener('click', async () => { if (cur < 0) return; try { await convertOne(photos[cur]); } catch (e) { log(e.message, 'bad'); } busy(); renderStrip(); });
-$('#sel').addEventListener('click', async () => {
-  const list = photos.filter(p => p.sel); if (!list.length) return;
-  let dir = null;
-  // a folder for the batch; Chrome refuses some (Downloads and the home folder themselves, anything in ~/Library such as
-  // iCloud Drive), and its refusal looks like a cancel: then save as ordinary downloads instead of nothing
-  if (window.showDirectoryPicker && list.length > 1) {
-    try { dir = await window.showDirectoryPicker({mode: 'readwrite', startIn: 'downloads', id: 'f828-out'}); }
-    catch (e) { log('No folder chosen, so the DNGs are saved as downloads. To save into a folder, pick a subfolder (e.g. one inside Downloads): the browser does not allow Downloads itself, your home folder or iCloud Drive.'); }
+async function convertOne(p, o, dn, beside, say) {     // o, dn: the options when Save was pressed; say(fraction, what) -> 'ok' | 'exists'
+  const n0 = K.neutral(C, o.wb); let name = fileName(p, o); const id = [name, n0.join(), o.rotate, p.file.lastModified].join('|');
+  if (beside && !p.dir) throw new Error('open its folder first, or choose Downloads');
+  if (beside) { const nm = await freeName(p.dir, name, n0, o.rotate); if (!nm) { p.done = true; log(`${p.name}: already saved with these settings`); return 'exists'; } name = nm; }
+  else if (got.has(id)) { log(`${p.name}: already downloaded with these settings, skipped`); return 'exists'; }
+  say(0.05, 'reading the raw'); await tick();
+  const d = p === Lkey ? dec : Object.assign(decode(await p.file.arrayBuffer()), {focal: p.meta.focal});
+  const t = performance.now(); say(0.3, dn ? 'preparing the denoise' : 'converting'); await tick();
+  if (dn > 0) {
+    const n = n0; o.denoise = dn;
+    o.L = K.emeraldDN(C, K.load4(d, o.half, o.ca ? C : null), o.proj, n, o.half);
+    const {cam, M, a} = camOf(o.L, o.proj, n);
+    const dd = await DN.denoise(cam, o.L.w, o.L.h, M, o.denoise, (k, m) => say(0.3 + 0.5 * k / m, `denoising ${k} of ${m}`));
+    for (let i = 0; i < dd.length; i++) dd[i] *= a[i % 3]; o.out3 = dd; await tick();
   }
-  for (const p of list) { try { await convertOne(p, dir); } catch (e) { log(`${p.name}: ${e.message}`, 'bad'); } }
-  busy(); renderStrip();
+  const at = dn > 0 ? 0.8 : 0.35, g = K.convertSteps(C, d, o); let s;
+  while (!(s = g.next()).done) { say(at + (0.85 - at) * s.value[0], s.value[1]); await tick(); }
+  const r = s.value; say(0.85, 'writing the file'); await tick();
+  if (beside) { const fh = await p.dir.getFileHandle(name, {create: true}); try { const w = await fh.createWritable(); await w.write(r.blob); await w.close(); } catch (e) { await p.dir.removeEntry(name).catch(() => {}); throw e; } }
+  else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); got.add(id); }
+  p.done = true; log(`Saved ${name} (${((performance.now() - t) / 1000).toFixed(1)} s)`, 'ok'); return 'ok';
+}
+$('#sel').addEventListener('click', async () => {
+  const beside = dest === 'beside', dn = dnAmt(), jobs = photos.filter(p => p.sel).map(p => [p, opts(p)]), N = jobs.length, errs = []; if (!N || converting) return;
+  converting = true; stopSaving = false; renderStrip(); let ok = 0, old = 0, k = 0;
+  try {
+    if (beside) for (const d of new Set(jobs.map(([p]) => p.dir).filter(Boolean)))
+      if (await d.requestPermission({mode: 'readwrite'}) !== 'granted') { errs.push(`${d.name}: the browser was not allowed to save there`); log(errs[0], 'bad'); return; }
+    for (const [p, o] of jobs) {
+      if (stopSaving) break; k++; const say = (f, what) => cardSaving(k, N, p.name, f, what); say(0, 'starting');
+      try { await convertOne(p, o, dn, beside, say) === 'ok' ? ok++ : old++; } catch (e) { errs.push(`${p.name}: ${e.message}`); log(`${p.name}: not saved, ${e.message}`, 'bad'); }
+      renderStrip();
+    }
+  } finally {
+    converting = false; renderStrip(); const dirs = [...new Set(jobs.map(([p]) => p.dir && p.dir.name).filter(Boolean))];
+    cardDone({ok, old, errs, left: errs.length && !k ? 0 : N - ok - old - errs.length, where: beside ? dirs.length > 1 ? dirs.length + ' folders' : dirs[0] : 'Downloads folder', verb: beside ? 'saved' : 'sent to Downloads'});
+  }
 });
-function log(s, cls) { const ph = $('#log .dim'); if (ph) ph.remove(); const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = s; $('#log').prepend(d); }
+function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim'); if (ph) ph.remove(); const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = s; $('#log').prepend(d); }
 
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-const COLS = {R: '#e0564a', G: '#5cc45c', B: '#4f86e8', E: '#2fc6b0'};
-function plot(canvas, series, opt = {}) {
-  const dpr = devicePixelRatio || 1, W = canvas.clientWidth, H = opt.h || 240;
-  canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.height = H + 'px';
-  const g = canvas.getContext('2d'); g.scale(dpr, dpr);
-  const pad = {l: 34, r: 10, t: 8, b: 22}, x0 = opt.x0 || 380, x1 = opt.x1 || 730;
-  let y0 = opt.y0 ?? Math.min(0, ...series.flatMap(s => s.y)), y1 = opt.y1 ?? Math.max(...series.flatMap(s => s.y)) * 1.05;
-  const X = x => pad.l + (x - x0) / (x1 - x0) * (W - pad.l - pad.r), Y = y => H - pad.b - (y - y0) / (y1 - y0) * (H - pad.t - pad.b);
-  g.strokeStyle = '#2a2a2a'; g.fillStyle = '#777'; g.font = '10px -apple-system, sans-serif'; g.lineWidth = 1;
-  for (let x = Math.ceil(x0 / 50) * 50; x <= x1; x += 50) { g.beginPath(); g.moveTo(X(x), pad.t); g.lineTo(X(x), H - pad.b); g.stroke(); g.fillText(x, X(x) - 9, H - 7); }
-  const step = (y1 - y0) > 1.5 ? 0.5 : 0.2;
-  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) { g.beginPath(); g.moveTo(pad.l, Y(y)); g.lineTo(W - pad.r, Y(y)); g.stroke(); g.fillText(y.toFixed(1), 4, Y(y) + 3); }
-  if (y0 < 0) { g.strokeStyle = '#555'; g.beginPath(); g.moveTo(pad.l, Y(0)); g.lineTo(W - pad.r, Y(0)); g.stroke(); }
-  if (opt.band) { g.fillStyle = 'rgba(47,198,176,.08)'; g.fillRect(X(opt.band[0]), pad.t, X(opt.band[1]) - X(opt.band[0]), H - pad.t - pad.b); }
-  for (const s of series) {
-    g.strokeStyle = s.c; g.lineWidth = s.w || 2; g.setLineDash(s.dash || []); g.beginPath();
-    s.y.forEach((v, i) => { const xx = X(s.x[i]), yy = Y(v); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke();
-  }
-  g.setLineDash([]);
-}
-function legend(items) { return '<div class="legend">' + items.map(([c, t, dash]) => `<span><i style="background:${dash ? 'repeating-linear-gradient(90deg,' + c + ' 0 4px,transparent 4px 7px)' : c}"></i>${t}</span>`).join('') + '</div>'; }
-function mtable(m, rows, cols, hl) {
-  const mx = Math.max(...m.flat().map(Math.abs));
-  return `<table class="t"><tr><th></th>${cols.map(c => `<th>${c}</th>`).join('')}</tr>` + m.map((r, i) => `<tr><td>${rows[i]}</td>${r.map(v => {
-    const a = Math.min(1, Math.abs(v) / mx) * .55; const bg = v >= 0 ? `rgba(63,181,138,${a})` : `rgba(217,83,79,${a})`;
-    return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
-}
-async function drawTech() {
-  if (!tech) tech = await (await fetch('tech.json?v=43')).json();
-  const T = $('#tech'), s = tech.ssf, proj = window.projKey(), pj = tech.projections[proj] || tech.projections.adobe;
-  if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
-  const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
-  const sim = s.simulation, simCols = Object.keys(sim[0]).filter(k => !['light', 'CCT'].includes(k));
-  const charts = tech.charts || [];
-  const cmfFits = s.luther_fit, lr = s['luther_residual_%'];
-  T.innerHTML = `
-  <h2>How the 4 sensor channels become 3</h2>
-  <p class="note">${esc(s.note)} Peaks ${Object.entries(s.peaks_nm).map(([k, v]) => k + ' ' + v + ' nm').join(', ')}; UV cut ≈ ${s.envelope_nm.uv_cut} nm, IR cut ≈ ${s.envelope_nm.ir_cut} nm. Shaded band = Sony's patent range for the emerald peak (480–570 nm).</p>
-  <div class="cards">
-    <div class="card"><h3>1 · F828 sensitivities: estimated (solid) vs measured, Lelong 2008 (dashed)</h3><canvas id="c1"></canvas>
-      ${legend([...ch.map(c => [COLS[c], c === 'E' ? 'E (emerald)' : c]), ['#999', 'measured at ONERA (Lelong et al. 2008, Sensors 8:3557, Fig. 3b), traced; each scaled to the estimate', 1]])}
-      <p class="note">Both predict the chart raws equally well (rel. rms 7.5–8.1 %), so the shapes agree; the measured curves' channel heights do not match this camera's white balance, so they are shown scaled.</p></div>
-    <div class="card"><h3>2 · The DNG's 3 channels: P × (white-balanced 4ch) · ${esc(tech.labels[proj] || proj)}</h3><canvas id="c2"></canvas>
-      ${legend([[COLS.R, 'virtual R'], [COLS.G, 'virtual G'], [COLS.B, 'virtual B'], ['#666', 'original 4ch (faint)']])}</div>
-    <div class="card"><h3>3 · 4 → 3 projection matrix P (rows = DNG channels)</h3>${mtable(pj.P, ['R′', 'G′', 'B′'], ch, true)}
-      <p class="note">Each DNG channel is a weighted sum of the white-balanced R, G, B, E. Green = adds, red = subtracts. The one direction P discards is its null space.</p>
-      <h3 style="margin-top:10px">DNG matrix M (ForwardMatrix, 3ch → XYZ D50) · noise gain ${pj.noise_gain}</h3>${mtable(pj.M, ['X', 'Y', 'Z'], ['R′', 'G′', 'B′'], false)}
-      <p class="note">M·P = the 3×4 matrix Camera Raw would use on the 4 channels (Adobe projection: exactly Adobe's ForwardMatrix).</p></div>
-    <div class="card"><h3>4 · Luther condition: best fit to the CIE colour-matching functions</h3><canvas id="c4"></canvas>
-      ${legend([['#ddd', 'CIE x̄ ȳ z̄'], [COLS.E, '4 channels', 1], ['#d9a441', 'DNG 3ch (Adobe)', 1], ['#c77dff', 'DNG 3ch (optimised, daylight)', 1]])}
-      <table class="t" style="margin-top:8px"><tr><th>Curves</th><th>misfit to x̄ȳz̄ (%)</th></tr>
-      ${Object.entries(lr).map(([k, v]) => `<tr${v === Math.min(...Object.values(lr)) ? ' class="best"' : ''}><td>${esc(k)}</td><td>${v.toFixed(1)}</td></tr>`).join('')}</table>
-      <p class="note">0 % = a perfect colorimeter. The emerald channel lowers the misfit by about a third, but only a high-gain (noisy) matrix uses all of it.</p></div>
-  </div>
-
-  <h2>Simulated colour error (ΔE00 mean / p90)</h2>
-  <p class="note">${s.n_reflectances} reflectances under each light, using the estimated curves. Each variant gets its own best white-preserving matrix for that light. The "optimised" projection here is the daylight one, scored under every light. Noise-free: real photos add noise.</p>
-  <div class="card"><table class="t"><tr><th>Light</th><th>CCT</th>${simCols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>
-    ${sim.map(r => { const best = Math.min(...simCols.map(c => r[c].mean)); return `<tr><td>${esc(r.light)}</td><td>${r.CCT} K</td>${simCols.map(c => `<td${r[c].mean === best ? ' style="color:var(--acc)"' : ''}>${r[c].mean.toFixed(2)} / ${r[c].p90.toFixed(2)}</td>`).join('')}</tr>`; }).join('')}
-  </table></div>
-
-  <h2>Measured on the test charts (ΔE00 mean / p90, leave-one-out fits)</h2>
-  <p class="note">Real raws, reference = i1Pro 3 readings of the charts under the daylight measured at the shoot (296, 297). Includes the shots' own errors (uneven light, gloss).</p>
-  <div class="card"><table class="t"><tr><th>Shot</th>${charts.length ? Object.keys(charts[0]).filter(k => charts[0][k] && charts[0][k].mean !== undefined).map(k => `<th>${esc(k)}</th>`).join('') : ''}</tr>
-    ${charts.map(r => `<tr><td>${esc(r.shot)} · ${esc(r.chart)} · ${r.n_patches}</td>${Object.keys(r).filter(k => r[k] && r[k].mean !== undefined).map(k => `<td>${r[k].mean.toFixed(2)} / ${r[k].p90.toFixed(2)}</td>`).join('')}</tr>`).join('')}
-  </table></div>
-
-  <h2>Fit quality of the estimate</h2>
-  <div class="card"><table class="t"><tr><th>Channel</th><th>peak nm</th><th>fit error (rel. rms %)</th><th>Passport predicted from SG (%)</th></tr>
-    ${ch.map(c => `<tr><td style="color:${COLS[c]}">${c}</td><td>${s.peaks_nm[c]}</td><td>${s.fit[c]['fit_rel_rms_%']}</td><td>${s.fit[c]['passport_predicted_from_SG_rel_rms_%']}</td></tr>`).join('')}
-  </table><p class="note">Model: two Gaussians per channel × a shared UV/IR-cut edge, fitted to ${s.n_patches} chart patches. An estimate, not a monochromator measurement: treat shapes beyond the main peaks as uncertain.</p></div>`;
-  const S4 = s.S4, xs = wl;
-  const meas = tech.measured ? tech.measured.S4.map((y, i) => { const k = Math.max(...S4[i]) / Math.max(...y); return {x: xs, y: y.map(v => v * k), c: COLS[ch[i]], dash: [5, 3], w: 1.5}; }) : [];
-  plot($('#c1'), [...S4.map((y, i) => ({x: xs, y, c: COLS[ch[i]]})), ...meas], {y0: 0, band: [480, 570]});
-  const S3 = pj.S3 || s.S3_virtual;
-  plot($('#c2'), [...S4.map((y, i) => ({x: xs, y: y.map(v => v / Math.max(...S4.flat())), c: '#3a3a3a', w: 1})),
-                   ...S3.map((y, i) => ({x: xs, y, c: COLS[ch[i]]}))]);
-  const cmf = s.cmf, mxc = Math.max(...cmf.flat());
-  const n = a => a.map(r => r.map(v => v / mxc));
-  plot($('#c4'), [...n(cmf).map(y => ({x: xs, y, c: '#ddd', w: 2})),
-                   ...n(cmfFits['4 channels']).map(y => ({x: xs, y, c: COLS.E, dash: [5, 3], w: 1.5})),
-                   ...n(cmfFits['DNG 3ch, Adobe projection']).map(y => ({x: xs, y, c: '#d9a441', dash: [5, 3], w: 1.5})),
-                   ...n(cmfFits['DNG 3ch, optimised projection']).map(y => ({x: xs, y, c: '#c77dff', dash: [2, 3], w: 1.5}))]);
-}
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=52')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=43')).json();
+  C = await (await fetch('calib.json?v=52')).json();
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC
+  const saveDCP = o => {                                 // a profile (an option of the menu) as a .dcp file
+    const v = o.value, nm = o.textContent, sel = v === '' || v === 'lin' ? v : +v;
+    if (C.looks[sel]?.user) { log(`${nm} is not ours to share. Pick another profile`, 'bad'); return; }
+    const a = document.createElement('a'), name = `Sony DSC-F828 3ch - ${nm}.dcp`; a.href = URL.createObjectURL(K.makeDCP(C, sel)); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000); log(`Downloaded ${name}`, 'ok'); };
+  $('#dcpdl').addEventListener('click', () => saveDCP($('#look').selectedOptions[0]));
+  F828Pages.help($('#help'), {web: true, dcp: nm => saveDCP([...$('#look').options].find(o => o.textContent === nm))});
   let lastLook = $('#look').value;
   $('#look').addEventListener('change', () => {
     if ($('#look').value === 'load') { $('#look').value = lastLook; $('#dcpfile').value = ''; $('#dcpfile').click(); return; }
@@ -400,11 +433,10 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
   renderStrip();
 })();
 
-// reset buttons: preview exposure, denoise, DNG exposure (EV)
+// reset buttons: preview exposure, denoise
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
 $('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = false; $('#autoev').checked = true; fire('#autoev', 'change'); });   // back to the default: Auto
 $('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
-$('#xevreset').addEventListener('click', () => { $('#xev').value = 0; fire('#xev', 'input'); });
 
 // ---------- Temp / Tint (Lightroom-style), typed values, double-click resets, copy / paste white balance ----------
 const M0 = 500, M1 = 1e6 / 12000;                                  // the Temp slider is even in mired, like Lightroom's feel
@@ -412,7 +444,6 @@ const tempToS = T => Math.round((M0 - 1e6 / T) / (M0 - M1) * 1000), sToTemp = s 
 let ttKey = '';
 function syncTT(p, n) {                                            // sliders follow the white balance in use
   const t = (wbMode === 'pick' && p.tt) || (() => { const k = n.join(); if (k !== ttKey) { ttKey = k; syncTT.v = K.ttOf(C, n); } return syncTT.v; })();
-  $('#wbnote').textContent = `${t.T} K · tint ${t.tint > 0 ? '+' : ''}${t.tint}`;
   if (document.activeElement !== $('#temp')) $('#temp').value = tempToS(t.T);
   if (document.activeElement !== $('#tint')) $('#tint').value = t.tint;
   if (document.activeElement !== $('#tempnum')) $('#tempnum').value = t.T;
@@ -445,7 +476,7 @@ $('#wbcopy').addEventListener('click', wbCopy); $('#wbpaste').addEventListener('
 // typed values (Enter or leaving the field applies; ↑ ↓ step)
 $('#evout').addEventListener('change', () => { const v = Math.min(6, Math.max(-4, +$('#evout').value || 0)); $('#ev').value = v; $('#auto').checked = false; $('#autoev').checked = false; refresh(); });
 $('#dnout').addEventListener('change', () => { const v = Math.min(100, Math.max(5, Math.round((+$('#dnout').value || 50) / 5) * 5)); $('#dnamt').value = v; fire('#dnamt', 'input'); });
-document.querySelectorAll('.slider .num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') { el.blur(); } }));
+document.querySelectorAll('.num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') { el.blur(); } }));
 // double-click a slider's name to reset it (Lightroom)
 document.querySelectorAll('.slider > span').forEach(sp => sp.addEventListener('dblclick', () => {
   const id = sp.parentElement.querySelector('input[type=range]').id;

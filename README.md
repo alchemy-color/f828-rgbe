@@ -23,6 +23,8 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
 |---|---|---|---|
 | ![Real SOOC](docs/img/DSC01867_dng_real.jpg "Real SOOC: the F828's own JPEG in Real colour mode") | ![Standard SOOC](docs/img/DSC01867_dng_standard.jpg "Standard SOOC: the F828's own JPEG in Standard mode, more contrast") | ![Calibrated](docs/img/DSC01867_dng_calibrated.jpg "Calibrated: measured colour, Camera Raw's default tone curve") | ![Calibrated linear](docs/img/DSC01867_dng_linear.jpg "Calibrated linear: measured colour, no tone curve (scene-linear, for grading)") |
 
+<p align="center"><img src="docs/img/app.jpg" width="900" alt="The converter: photo, histogram, white balance, profile and lens settings, filmstrip" title="The online converter with the sample raw. The desktop app looks the same, with your folders on the left"></p>
+
 ## Features
 - **Any raw app.** Bayer (RGGB) DNGs for Resolve, darktable and nearly everything else, or linear 3-channel DNGs for
   Camera Raw, Lightroom and LibRaw. Apps other than Camera Raw and Lightroom read the colour matrices, not the looks.
@@ -33,6 +35,10 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   ColorChecker shots under daylight, a D50 LED and tungsten: ΔE00 1.5–2.7), *Calibrated linear* (scene-linear, for
   grading), and *Real* / *Standard SOOC*, fitted to the F828's own JPEG in those colour modes, with a colour table per
   light. The online preview shows the DNG through the chosen profile.
+- **The profiles as files.** All four can be downloaded from the apps as `.dcp`, to switch between them in Camera Raw or
+  Lightroom after converting ([how](#profiles-as-dcp-files)).
+- **Lens fixes.** Chromatic aberration is corrected per sensor colour, purple fringing (optional) in the pixels, and
+  distortion with a DNG instruction.
 - **More highlight range than the SRF.** About 1 EV more before clipping in daylight, 0.4 EV under tungsten, where
   Camera Raw on the SRF flattens and fringes; shadows are the same ([Dynamic range](#dynamic-range)).
 - **Real white balance.** The data is not white-balanced. Each DNG carries As Shot white balance and the dual-illuminant
@@ -42,9 +48,9 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   is clean in every app. Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
   AI **Denoise** (Enhance) on them, which Camera Raw greys out for the SRF (not on Linear 3ch DNGs either, which are
   already demosaiced).
-- **A Lightroom-style app.** The preview runs on the graphics card, so sliders follow at once. Folders, filmstrip, loupe with zoom, info overlay, histogram, sliders with typed values and
-  double-click reset, rotation, batch conversion, file names that record every option, a Tech view of the sensor's spectral curves, and
-  Camera Raw profiles to install as well as embed.
+- **A simple app.** The preview runs on the graphics card, so sliders follow at once. Filmstrip, zoom, histogram, white
+  balance picker, rotation, batch saving with progress, and file names that record every option. A visual **Help** page,
+  and a **Tech** page with the sensor's curves, colour accuracy, dynamic range and lens measurements.
 
 ## Dynamic range
 
@@ -94,12 +100,12 @@ The default keeps Camera Raw's mix so the DNGs look like the SRFs; `--proj rgb-�
 Figures: `scripts/emerald_figs.py`.
 
 ## Quick start
-**Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, press **Convert**. The DNGs are
-the desktop app's (identical tags, pixels within 1/65535), neural denoise included (WebGPU, about 4 s a photo).
+**Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, select photos and press
+**Save**. The DNGs are the desktop app's (identical tags, pixels within 1/65535), neural denoise included (WebGPU, about 4 s a photo).
 - Defaults: **Real SOOC** profile (the camera's own JPEG look) and Auto exposure in the preview.
 - The preview shows the DNG through the chosen profile, as Camera Raw opens it. Its Exposure slider is preview only;
   white balance goes into the DNG as its As Shot (starting) value.
-- **Adobe Standard** is Adobe's and can't be shipped: choose *load yours* and pick `Sony DSC-F828 Adobe Standard.dcp`
+- **Adobe Standard** is Adobe's and can't be shipped: choose *Adobe Standard: load yours* and pick `Sony DSC-F828 Adobe Standard.dcp`
   from Camera Raw's `CameraProfiles/Adobe Standard` folder. It is read in the page, never uploaded. The desktop app
   finds it by itself.
 
@@ -112,7 +118,19 @@ python gui/server.py          # then open http://127.0.0.1:8795
 ```
 The app opens on the sample raws in `samples/`. Add your own folders with **+** in **Folders**.
 
-Command line:
+### Profiles as DCP files
+Each DNG already carries the profile you chose. To switch between Calibrated, Calibrated linear, Real SOOC and Standard
+SOOC later, install them in Camera Raw / Lightroom:
+1. Download them: the button next to **Profile**, or the **Help** page. On the desktop, **⋯ › Install in Camera Raw** does
+   steps 1 and 2.
+2. Put them in Camera Raw's profile folder:
+   - Mac: `~/Library/Application Support/Adobe/CameraRaw/CameraProfiles`
+   - Windows: `%APPDATA%\Adobe\CameraRaw\CameraProfiles`
+3. Restart Lightroom or Photoshop.
+
+They apply to the converted DNGs, not to the original SRFs.
+
+### Command line
 ```bash
 python scripts/f828_to_3ch.py samples/DSC01867.SRF out.dng --mode bayer --wb asshot
 python scripts/f828_to_3ch.py in.SRF out.dng --mode linear --denoise 0.5 --rotate 90
@@ -128,8 +146,10 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | Path | What |
 |---|---|
 | `gui/` | the desktop app: `server.py` (local web server) + `index.html` |
-| `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `denoise.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, neural denoise (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
+| `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `gpu.js`, `denoise.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, graphics-card preview, neural denoise (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
+| `docs/pages.js`, `docs/style.css`, `docs/help/` | Help, Tech and the design, shared by both apps |
 | `scripts/f828_to_3ch.py` | the converter (CLI and module) |
+| `scripts/lens.py` | distortion and chromatic aberration → `results/lens_f828.json` |
 | `scripts/wbcal.py` | white balance presets and the dual-illuminant calibration |
 | `scripts/ssf_estimate.py` | spectral sensitivities estimated from the chart shots; optimised matrices per illuminant |
 | `scripts/chart_eval.py` | colour error on the charts (ΔE00) |
@@ -138,7 +158,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `scripts/emerald_figs.py` | the emerald figures above |
 | `scripts/trace_lelong.py` | traces the only published F828 sensitivity curves (Lelong et al. 2008) |
 | `scripts/make_profiles.py` | Camera Raw profiles for the converted DNGs → `profiles/` |
-| `samples/` | DSC01867 (sunlit white walls, with a Lightroom-edited JPEG), two daylight ColorChecker Passport shots and the light's measurement (`chart_shoot_daylight.csv`), chart positions (`charts.json`), and `chart_raw_patches.json`: the raw patch values of a ColorChecker SG shot (the photo itself is not published) |
+| `samples/` | DSC01867 (sunlit white walls, with a Lightroom-edited JPEG), the light measured at the chart shoot (`chart_shoot_daylight.csv`), chart positions (`charts.json`), and `chart_raw_patches.json`: the raw patch values of the ColorChecker Passport and SG shots (photos of the charts are not published) |
 | `reference/` | i1Pro 3 spectral measurements of the X-Rite ColorChecker Passport and ColorChecker SG used in the shots |
 | `results/` | sensitivities, chart scores, figures |
 | `docs/` | [TECHNICAL.md](docs/TECHNICAL.md) (method and results), [SOURCES.md](docs/SOURCES.md) |
@@ -152,7 +172,15 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
   3-channel space and are clipped.
 - **Highlights past raw clip** (up to 1 EV in daylight, see [Dynamic range](#dynamic-range)) keep their detail, but
   green there is estimated low, so the brightest neutrals can lean magenta.
-- **No lens corrections** (distortion, colour fringes, vignetting): use your raw app's.
+- **Lens corrections:** lateral CA is corrected in the pixels (red, blue and emerald realigned to green before the four
+  colours are mixed), so it works in every app. Distortion is a WarpRectilinear opcode: Camera Raw / Lightroom and Apple
+  RAW apply it, Resolve is untested. Vignetting still needs flat fields.
+- **Shoot date:** copied from the source EXIF into the exported DNG.
+- **Purple fringing:** a toggle in the apps and `--defringe` in the CLI, off by default; it takes blue-violet halos next
+  to much brighter areas out of the DNG's red and blue.
+- **Saving:** the apps convert the selected photos, next to the raws or to Downloads. Existing files are never
+  overwritten: same settings = skipped, different ones get a number. Online, saving next to the originals needs
+  Chrome or Edge and raws opened with *Folder*; downloads are numbered by the browser.
 - **Noise:** deep shadows show the sensor's column noise (faint vertical lines); it is in the raw. Denoised DNGs hold
   processed pixels.
 - **Comparing with the SRF in Camera Raw:** its As Shot white balance on SRFs is off, and its SRF shadows are a little

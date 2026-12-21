@@ -4,332 +4,73 @@
 <meta charset="utf-8">
 <title>F828 RGBE</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
 <style>
-  /* Lightroom-like: neutral greys, no colour in the chrome; colour only where it means data */
-  :root { --top:#1b1b1b; --panel:#262626; --panel2:#2e2e2e; --line:#141414; --sep:#3a3a3a; --loupe:#1f1f1f; --strip:#181818;
-          --text:#c9c9c9; --hi:#f0f0f0; --dim:#8a8a8a; --acc:#6fb7ff; --ok:#7ccf9c; --warn:#e3b45c; --bad:#e56b6b;
-          --cR:#e0564a; --cG:#5cc45c; --cB:#4f86e8; --cE:#2fc6b0; }
-  * { box-sizing:border-box; }
-  body { margin:0; font:12px/1.4 -apple-system, "Helvetica Neue", system-ui, sans-serif; background:var(--line); color:var(--text); height:100vh;
-         display:grid; grid-template-columns: clamp(180px, 19vw, 240px) 1fr clamp(250px, 25vw, 310px); grid-template-rows: 38px 1fr clamp(96px, 17vh, 140px); gap:0 1px; overflow:hidden; user-select:none; }
-  input, select, textarea { user-select:text; }
-  .dim { color:var(--dim); }
-  /* top bar: identity plate left, module picker right */
-  header { grid-column:1/4; display:flex; align-items:center; padding:0 18px; background:var(--top); border-bottom:1px solid #000; }
-  .plate { display:flex; align-items:center; gap:10px; } .plate img { width:24px; height:24px; }
-  .plate b { font-size:15px; font-weight:500; color:var(--hi); letter-spacing:.2px; } .plate b span { color:var(--dim); font-weight:300; }
-  .plate small { color:var(--dim); font-size:11px; }
-  .modules { margin-left:auto; display:flex; align-items:center; gap:4px; }
-  .modules button { background:none; border:0; color:#6d6d6d; font:300 16px -apple-system, "Helvetica Neue", sans-serif; cursor:pointer; padding:2px 6px; }
-  .modules button:hover { color:var(--text); } .modules button.on { color:var(--hi); font-weight:400; } .modules span { color:#444; font-weight:200; font-size:16px; }
-  /* side panels */
-  nav#left, aside { background:var(--panel); overflow-y:auto; display:flex; flex-direction:column; }
-  details.panel { border-bottom:1px solid var(--line); background:var(--panel); }
-  details.panel > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:6px; padding:7px 12px; background:var(--panel2);
-     font-size:12.5px; color:#bdbdbd; border-bottom:1px solid var(--line); }
-  aside details.panel > summary { justify-content:flex-end; }
-  details.panel > summary::-webkit-details-marker { display:none; }
-  details.panel > summary::after { content:'◀'; font-size:8px; color:#777; margin-left:6px; } details.panel[open] > summary::after { content:'▼'; }
-  nav#left details.panel > summary::after { margin-left:auto; }
-  .pbody { padding:8px 12px 10px; }
-  summary .add { margin-left:auto; background:none; border:0; color:#aaa; font-size:17px; line-height:1; cursor:pointer; padding:0 2px; }
-  summary .add:hover { color:var(--hi); } nav#left summary .add + * { display:none; }
-  /* folders */
-  .fold { display:flex; align-items:center; gap:6px; padding:3px 6px; border-radius:2px; cursor:pointer; white-space:nowrap; }
-  .fold:hover { background:#303030; } .fold.on { background:#4a4a4a; color:var(--hi); }
-  .fold .n { margin-left:auto; color:var(--dim); font-size:11px; } .fold .nm { overflow:hidden; text-overflow:ellipsis; }
-  .fold.sub { padding-left:22px; } .fold.missing .nm { color:var(--bad); }
-  .fold .x { display:none; background:none; border:0; color:#999; cursor:pointer; padding:0 2px; } .fold:hover .x { display:inline; }
-  .fold .ic { width:13px; height:10px; border:1px solid #888; border-radius:1px 1px 2px 2px; position:relative; flex:none; }
-  #log { font:10.5px/1.45 ui-monospace, Menlo, monospace; color:var(--dim); white-space:pre-wrap; max-height:260px; overflow-y:auto; }
-  #log .ok { color:var(--ok); } #log .bad { color:var(--bad); } #log a { color:var(--text); cursor:pointer; text-decoration:underline; }
-  .foot { margin-top:auto; display:flex; gap:6px; padding:10px 12px; background:var(--panel); border-top:1px solid var(--line); position:sticky; bottom:0; }
-  /* loupe */
-  main { position:relative; overflow:hidden; background:var(--loupe); display:flex; flex-direction:column; }
-  #stage { position:relative; flex:1; }
-  #view { position:absolute; inset:18px; display:flex; align-items:center; justify-content:center; }
-  #view { overflow:hidden; }
-  #view #prev { max-width:100%; max-height:100%; cursor:crosshair; display:block; box-shadow:0 0 0 1px #000, 0 6px 22px rgba(0,0,0,.5);
-     transform-origin:0 0; will-change:transform; }
-  #view.zoomed #prev { cursor:grab; } #view.drag #prev { cursor:grabbing; } #view #prev { cursor:default; } #view.zoomed #prev { cursor:grab; } #view.picking #prev { cursor:crosshair; }
-  #pickbtn { display:flex; align-items:center; gap:4px; } #pickbtn.on { background:#3d6fb6; border-color:#5a8bd6; color:#fff; }
-  .zoomctl { display:flex; gap:3px; align-items:center; } .zoomctl svg { display:block; } .zoomctl button { background:none; border:1px solid #3c3c3c; color:var(--dim); font:inherit; font-size:12px;
-     padding:3px 9px; min-width:30px; cursor:pointer; border-radius:2px; } .zoomctl button:hover { color:var(--hi); } .zoomctl button.on { background:#505050; color:var(--hi); }
-  #info { position:absolute; top:12px; left:14px; z-index:3; pointer-events:none; font-size:13px; line-height:1.35; color:#eee;
-     text-shadow:0 1px 2px #000, 0 0 6px rgba(0,0,0,.8); display:none; }
-  #info .t { font-size:16px; font-weight:500; } #info .s { color:#cfcfcf; font-size:12px; }
-  #view .msg { position:absolute; color:var(--dim); font-size:14px; font-weight:300; }
-  #mark { position:absolute; width:16px; height:16px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 0 1px #000; pointer-events:none; display:none; transform:translate(-50%,-50%); }
-  .toolbar { height:34px; white-space:nowrap; overflow:hidden; display:flex; align-items:center; gap:12px; padding:0 12px; background:#232323; border-top:1px solid var(--line); color:var(--dim); font-size:12px; }
-  .toolbar .hint { color:#6a6a6a; } @container (max-width: 640px) { .toolbar .hint { display:none; } }
-  main { container-type:inline-size; }
-  #spin { margin-left:auto; } #capt { color:var(--text); overflow:hidden; text-overflow:ellipsis; min-width:0; } .toolbar > span:not(#capt) { flex:none; }
-  #tech, #help { position:absolute; inset:0; overflow-y:auto; display:none; background:var(--loupe); }
-  #tech { padding:18px 22px 40px; }
-  #help { padding:22px 34px 40px; line-height:1.6; font-size:13px; }
-  #help > * { max-width:820px; } #help h2 { font-size:16px; font-weight:400; color:var(--hi); margin:22px 0 6px; } #help h2:first-child { margin-top:0; }
-  #help code { font:12px ui-monospace, Menlo, monospace; background:#2a2a2a; padding:0 4px; border-radius:3px; }
-  #help li { margin:4px 0; } #help ul ul { margin-top:4px; }
-  #tech h2 { font-size:15px; margin:22px 0 4px; font-weight:400; color:var(--hi); } #tech h2:first-child { margin-top:0; }
-  #tech p.note { color:var(--dim); margin:2px 0 8px; max-width:900px; }
-  .cards { display:grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap:14px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:12px 14px; }
-  .card h3 { margin:0 0 6px; font-size:11px; text-transform:uppercase; letter-spacing:.5px; color:var(--dim); font-weight:600; }
-  canvas { width:100%; display:block; }
-  table.t { border-collapse:collapse; font:11.5px ui-monospace, Menlo, monospace; width:100%; }
-  table.t th, table.t td { padding:3px 6px; text-align:right; border-bottom:1px solid #303030; }
-  table.t th { color:var(--dim); font-weight:500; } table.t td:first-child, table.t th:first-child { text-align:left; font-family:-apple-system, system-ui, sans-serif; }
-  table.t tr.best td { color:var(--ok); }
-  .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:11px; color:var(--dim); margin-top:6px; } .legend i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:4px; }
-  /* right panels */
-  #histo { height:92px; background:#1a1a1a; border:1px solid #111; border-radius:2px; }
-  .hinfo { display:flex; justify-content:space-between; color:var(--dim); font-size:11px; margin-top:5px; }
-  label { display:block; margin:6px 0; color:var(--text); }
-  label.l { display:grid; grid-template-columns: 92px 1fr; align-items:center; gap:8px; color:var(--dim); }
-  select, input[type=text], input[type=number] { width:100%; background:#1c1c1c; color:var(--text); border:1px solid #3c3c3c; border-radius:3px; padding:4px 6px; font:inherit; }
-  select:focus, input:focus { outline:1px solid #5a5a5a; }
-  .seg { display:flex; border:1px solid #3c3c3c; border-radius:3px; overflow:hidden; background:#1c1c1c; }
-  .seg button { flex:1; background:none; color:var(--dim); border:0; border-right:1px solid #3c3c3c; padding:5px 4px; font:inherit; cursor:pointer; }
-  .seg button:last-child { border-right:0; } .seg button:hover { color:var(--text); } .seg button.on { background:#505050; color:var(--hi); }
-  #wbseg { flex-wrap:wrap; } #wbseg button { flex:1 0 33%; border-bottom:1px solid #3c3c3c; } #wbseg button:nth-child(3n) { border-right:0; }
-  #wbseg button:nth-child(n+4) { border-bottom:0; }
-  .row { display:flex; gap:6px; align-items:center; } .row > .grow { flex:1; }
-  .mini { background:#383838; color:var(--dim); border:1px solid #111; border-radius:3px; padding:2px 9px; font:inherit; font-size:11.5px; cursor:pointer; } .mini:hover { color:var(--hi); background:#444; }
-  .slider .num { width:100%; padding:2px 4px; text-align:right; font-variant-numeric:tabular-nums; -moz-appearance:textfield; }
-  .slider .num::-webkit-inner-spin-button { display:none; }
-  .slider > span { cursor:default; user-select:none; }
-  .slider.wbs { grid-template-columns: 60px 1fr 54px; }
-  input[type=range].temp::-webkit-slider-runnable-track { height:4px; background:linear-gradient(90deg, #4f7fd6, #d8d8d8 50%, #e0a23a); }
-  input[type=range].tint::-webkit-slider-runnable-track { height:4px; background:linear-gradient(90deg, #4fb04f, #d8d8d8 50%, #c050c0); }
-  input[type=range].temp::-webkit-slider-thumb, input[type=range].tint::-webkit-slider-thumb { margin-top:-6px; }
-  .slider { display:grid; grid-template-columns: 60px 1fr 44px; align-items:center; gap:8px; color:var(--dim); margin:6px 0; }
-  .slider output { text-align:right; color:var(--text); font-variant-numeric:tabular-nums; }
-  input[type=range] { -webkit-appearance:none; appearance:none; width:100%; height:14px; background:none; }
-  input[type=range]::-webkit-slider-runnable-track { height:2px; background:#5a5a5a; border-radius:1px; }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:0; height:0; border-left:5px solid transparent; border-right:5px solid transparent;
-     border-top:8px solid #cfcfcf; margin-top:-7px; cursor:pointer; }
-  input[type=checkbox] { accent-color:#9a9a9a; }
-  button.sm { background:linear-gradient(#3b3b3b, #303030); color:var(--text); border:1px solid #151515; border-radius:3px; padding:3px 9px; font:inherit; cursor:pointer; white-space:nowrap; }
-  button.sm:hover { background:linear-gradient(#454545, #383838); }
-  .lrbtn { flex:1; background:linear-gradient(#4a4a4a, #3a3a3a); color:var(--hi); border:1px solid #111; border-radius:3px; padding:7px 6px; font-size:12.5px; white-space:nowrap; font:inherit; cursor:pointer; }
-  .lrbtn:hover { background:linear-gradient(#555, #444); } .lrbtn.prim { background:linear-gradient(#5d6f80, #4b5a69); }
-  button:disabled { opacity:.45; cursor:default; }
-  .note { color:var(--dim); font-size:11.5px; margin-top:5px; line-height:1.4; }
-  .kv { display:grid; grid-template-columns: auto 1fr; gap:3px 10px; font-size:11.5px; } .kv div:nth-child(odd) { color:var(--dim); }
-  .kv .mono { font:10.5px ui-monospace, Menlo, monospace; }
-  .chips { display:flex; gap:4px; } .chips span { font:10.5px ui-monospace, Menlo, monospace; padding:0 3px; border-radius:2px; background:#1c1c1c; }
-  /* filmstrip */
-  footer { grid-column:1/4; background:var(--strip); display:flex; flex-direction:column; border-top:1px solid #000; min-width:0; }
-  .stripbar { height:24px; flex:none; display:flex; align-items:center; gap:10px; padding:0 12px; font-size:11px; color:var(--dim); border-bottom:1px solid #0c0c0c; }
-  .stripbar b { color:var(--text); font-weight:500; } .stripbar .sp { flex:1; }
-  .stripbar button { background:none; border:0; color:var(--dim); cursor:pointer; font:inherit; } .stripbar button:hover { color:var(--hi); }
-  #list { flex:1; min-height:0; display:flex; gap:4px; overflow-x:auto; overflow-y:hidden; padding:5px 8px 7px; align-items:stretch; }
-  .item { position:relative; flex:none; aspect-ratio:4/3.3; height:100%; background:#2c2c2c; border:1px solid #0e0e0e; border-radius:2px; padding:5px 5px 3px; cursor:pointer;
-     display:flex; flex-direction:column; align-items:center; }
-  .item:hover { background:#363636; } .item.sel { background:#3c3c3c; } .item.cur { background:#5a5a5a; }
-  .item img { width:100%; flex:1; min-height:0; object-fit:contain; background:#111; }
-  .item .nm { font-size:11.5px; color:#bbb; margin-top:3px; white-space:nowrap; } .item.cur .nm { color:#fff; }
-  .item input { position:absolute; top:6px; left:6px; margin:0; opacity:.0; } .item:hover input, .item input:checked { opacity:1; }
-  .badges { position:absolute; top:6px; right:6px; display:flex; gap:2px; }
-  .badge { font-size:10px; padding:0 4px; border-radius:2px; background:rgba(20,20,20,.85); color:var(--ok); }
-  .badge.wb { color:var(--warn); }
-  .item.hide { display:none; }
-  ::-webkit-scrollbar { width:9px; height:9px; } ::-webkit-scrollbar-thumb { background:#444; border-radius:5px; border:2px solid transparent; background-clip:padding-box; }
-  ::-webkit-scrollbar-track { background:transparent; }
+  #view { display:flex; align-items:center; justify-content:center; } #view #prev { max-width:100%; max-height:100%; display:block; flex:none; transform-origin:0 0; will-change:transform; }
+  #view.zoomed #prev { position:absolute; left:0; top:0; }   /* fixed origin: the view must not move when the full-size image arrives */
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 4.5c0-.8.5-1.3 1.3-1.3h2.9l1.5 1.7h5c.8 0 1.3.5 1.3 1.3v5.3c0 .8-.5 1.3-1.3 1.3H3.3c-.8 0-1.3-.5-1.3-1.3z"/></symbol><symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol><symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol><symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></symbol><symbol id="i-photos" viewBox="0 0 16 16"><path d="M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 1.8-1.8 3.2 3.2M10.5 6.2v.01"/></symbol><symbol id="i-rotl" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2v3.5h3.5"/></symbol><symbol id="i-rotr" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2v3.5H9.5"/></symbol><symbol id="i-pip" viewBox="0 0 16 16"><path d="M10.5 2.5l3 3-1.6 1.6-3-3zM8.9 4.1l3 3-6.4 6.4H2.5v-3z"/></symbol><symbol id="i-info" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2M8 7.3v3.7M8 5v.01"/></symbol><symbol id="i-copy" viewBox="0 0 16 16"><path d="M6 6h7.5v7.5H6zM10 6V2.5H2.5V10H6"/></symbol><symbol id="i-paste" viewBox="0 0 16 16"><path d="M5.5 3.5h-2v10h9v-10h-2M5.5 2h5v3h-5z"/></symbol><symbol id="i-reset" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2v3.5h3.5"/></symbol><symbol id="i-dl" viewBox="0 0 16 16"><path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13.5h10"/></symbol><symbol id="i-dots" viewBox="0 0 16 16"><path d="M3.5 8v.01M8 8v.01M12.5 8v.01"/></symbol><symbol id="i-list" viewBox="0 0 16 16"><path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2M8 4.8V8l2.3 1.5"/></symbol><symbol id="i-code" viewBox="0 0 16 16"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/></symbol><symbol id="i-install" viewBox="0 0 16 16"><path d="M2.5 9v4h11V9M8 2.5V9M5.2 6.5L8 9.3l2.8-2.8"/></symbol><symbol id="i-go" viewBox="0 0 16 16"><path d="M3 8h10M9.500 4.500L13 8l-3.500 3.500"/></symbol><symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.500 5h6M12 5h1.500M2.500 11H4M7.500 11h6M10.200 3.300v3.400M5.800 9.300v3.400"/></symbol><symbol id="i-grid" viewBox="0 0 16 16"><path d="M2.500 2.500h11v11h-11zM8 2.500v11M2.500 8h11"/></symbol><symbol id="i-target" viewBox="0 0 16 16"><path d="M8 3.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9M8 1.500v3M8 11.500v3M1.500 8h3M11.500 8h3"/></symbol><symbol id="i-mix" viewBox="0 0 16 16"><path d="M2.500 3h2c4 0 3 5 6 5h3M2.500 13h2c4 0 3-5 6-5M2.500 8h8"/></symbol><symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 2.500L9.400 6.600 13.500 8 9.400 9.400 8 13.500 6.600 9.400 2.500 8l4.100-1.400z"/></symbol></svg>
 <header>
-  <div class="plate"><img src="/icon.svg" alt=""><b>F828 <span>RGBE</span></b><small>four-colour raws → 3-channel DNG</small></div>
-  <nav class="modules" id="viewseg"><button data-v="photo" title="Develop: browse, preview and convert photos" class="on">Develop</button><span>|</span><button data-v="tech" title="Tech: the F828's 4 colour sensitivities and how they become the DNG's 3 channels">Tech</button><span>|</span><button data-v="help" title="Help: what the app does and what every option means">Help</button></nav>
+  <div class="plate"><img src="/icon.svg" alt="">F828 <span>RGBE</span></div>
+  <div class="seg" id="viewseg"><button data-v="photo" class="on">Convert</button><button data-v="tech">Tech</button><button data-v="help">Help</button></div>
+  <span class="grow"></span>
+  <details class="menu" id="act"><summary class="ib" title="Activity" aria-label="Activity"><svg class="i"><use href="#i-list"/></svg></summary><div class="pop"><div id="log"><span class="dim">Nothing yet</span></div></div></details>
 </header>
 
-<nav id="left">
-  <details class="panel" open><summary title="Your raw folders: click to filter, + to add">Folders<button class="add" id="addsrc" title="Add a folder of F828 raws (.SRF)">+</button></summary>
-    <div class="pbody"><div class="fold on" id="allph" title="Show the photos of every folder"><span class="nm">All photographs</span><span class="n" id="count"></span></div><div id="srcs"></div>
-    <div class="note" title="Subfolders are included. Hover a folder and press × to remove it from the list (no files are touched).">+ adds a raw folder · hover › × removes it</div></div>
-  </details>
-  <details class="panel" open><summary title="What was converted and where it went">Activity</summary><div class="pbody"><div id="log"><span class="dim">Conversions appear here.</span></div></div></details>
-</nav>
+<nav id="left"><h3>Folders<button class="ib" id="addsrc" title="Add a folder" aria-label="Add a folder"><svg class="i"><use href="#i-plus"/></svg></button></h3>
+  <div class="fold on" id="allph"><svg class="i"><use href="#i-photos"/></svg><span class="nm">All photos</span><span class="n" id="count"></span></div><div id="srcs"></div></nav>
 
 <main>
   <div id="stage">
-    <div id="view">
-      <span class="msg" id="vmsg">Pick a photo in the filmstrip</span>
-      <img id="prev" alt="" style="display:none">
-      <div id="mark"></div>
-    </div>
+    <div id="view"><div class="msg" id="vmsg"></div><img id="prev" alt="" style="display:none"><div id="mark"></div></div>
+    <div id="capt" class="pill">Click something grey or white</div>
     <div id="info"></div>
+    <div id="load" aria-hidden="true"><div class="tr"><i></i></div><span></span></div>
+    <div id="toast" class="pill" role="status"></div>
+    <div id="card" role="status" aria-live="polite"></div>
     <div id="tech"></div>
-  <div id="help">
-  <h2>What this app does</h2>
-  <p>The Sony DSC-F828 has a four-colour sensor: red, green, blue and <b>emerald</b> (a blue-green). Most raw software
-  — DaVinci Resolve, most raw libraries — only understands three-colour cameras, so F828 raws open badly or not at all.
-  This app converts each F828 raw (<code>.SRF</code>) into a standard <b>3-channel DNG</b> that opens anywhere, with
-  colour calibrated for this camera.</p>
-
-  <h2>Quick start</h2>
-  <ol>
-    <li>Add your raw folders with <b>+</b> in <b>Folders</b> (top left), then pick a photo in the filmstrip (arrow keys browse; space ticks it for batch conversion).</li>
-    <li>Leave the settings as they are: the app always starts with the best options.</li>
-    <li>Press <b>Convert photo</b> or <b>Convert selected</b> (bottom right). <b>Activity</b> shows where each DNG went; <i>show</i> opens it in Finder.</li>
-  </ol>
-
-  <h2>White balance</h2>
-  <p>The DNG keeps the raw colour <i>not</i> white-balanced, plus an <b>As Shot</b> white balance and a two-light
-  calibration (tungsten and daylight). So in Resolve, Camera Raw or Lightroom the temperature slider and presets
-  work as with any camera. The buttons only choose the As Shot setting written into the file:</p>
-  <ul>
-    <li><b>As shot</b> (default): the camera's setting, read from the photo's metadata. If the camera was on Auto
-    (no setting stored) it falls back to Daylight.</li>
-    <li><b>Daylight, Cloudy, Shade, Tungsten</b>: matched to the F828's own presets. Daylight renders sunlit white
-    walls white, like the camera's JPEG.</li>
-    <li><b>Temp</b> (orange ↔ blue) and <b>Tint</b> (magenta ↔ green), like Lightroom's: they set a <b>Custom</b> white balance for the photo. <b>Copy</b> / <b>Paste</b> (⌘ ⇧ C / V) carry it to the ticked photos.</li>
-    <li><b>Graphics card</b>: Exposure and the denoise Amount redraw on the GPU (WebGL2), so they follow the slider at once.</li>
-    <li><b>Sliders</b>: type a value in the box beside a slider (↑ ↓ step it); double-click a slider or its name to reset it.</li>
-    <li><b>Custom</b> from a grey: turn on the <b>WB picker</b> (eyedropper button under the photo, or W), then click a grey or white area in the image; clicks on the photo do nothing otherwise (for a chart: the Passport neutral 8 patch). Picks are
-    kept per photo (WB badge in the list).</li>
-  </ul>
-
-  <h2>Conversion</h2>
-  <ul>
-    <li><b>Bayer (RGGB)</b> (default): a normal mosaic DNG; Resolve, darktable and most apps open it.
-    <b>Linear 3ch</b>: already demosaiced; Camera Raw, Lightroom and LibRaw.</li>
-    <li><b>Colour</b>: the four channels are mixed into Camera Raw's own four-colour space, so the DNG renders like the SRF
-    in Camera Raw and looks the same in other apps. (Other mixes, such as R,G,B only, remain available from the command line:
-    <code>--proj</code>.)</li>
-    <li><b>Rotate</b> (⟲ ⟳ under the photo, or [ and ]): per photo, written into the DNG as its orientation, so every app shows it upright; the pixels are untouched.</li>
-    <li><b>Neural denoise</b> (Detail, off by default): a neural network trained on real raw noise (RawNIND, the model darktable uses)
-    cleans the image before it is written, at the chosen amount. The DNG then holds denoised pixels, so it opens clean in every app,
-    Resolve included; the alternative is Lightroom's own Denoise on a normal DNG. Adds <code>nr50</code> etc. to the file name.</li>
-    <li><b>Adobe AI Denoise</b>: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop (Camera Raw) can run their AI
-    <i>Denoise</i> (Enhance) on them. Linear 3ch DNGs are already demosaiced and are not eligible.</li>
-    <li><b>EV</b>: extra exposure written into the DNG (no clipping).</li>
-  </ul>
-
-  <h2>Output</h2>
-  <ul>
-    <li>Output folder (<b>Choose…</b>, <b>Show</b>) or <b>Save next to each raw</b>.</li>
-    <li>File names carry every option, e.g. <code>DSC01867_bayer_adobe_daylight_real-sooc.dng</code>:
-    output type, white balance, profile, extra EV. Each DNG also stores these options inside it,
-    and a small preview so file browsers show a thumbnail.</li>
-    <li><b>If the file exists</b>: add a number, overwrite, or skip.</li>
-  </ul>
-
-  <h2>Profile (embedded look)</h2>
-  <ul>
-    <li><b>Calibrated</b>: colour matrices only, no look table, corrected on chart shots under daylight, a D50 LED and tungsten (ΔE00 1.5–2.7). Dual illuminant: tungsten (Std. A) and daylight slots.</li>
-    <li><b>Calibrated linear</b>: the same matrices with a straight tone curve: scene-linear, flat-looking, for grading.</li>
-    <li><b>Real SOOC</b> / <b>Standard SOOC</b>: the F828's own JPEG in that colour mode, fitted from raw + JPEG pairs of
-    Passport and SG charts under tungsten and a D50 LED (tone curve from exposure brackets plus smooth colour tables; ΔE00 about 1.5–2 to the camera JPEG).
-    Brighter than Calibrated, like the camera's JPEG. Dual illuminant: matrices and a colour table per light.</li>
-    <li><b>Adobe Standard</b>: Adobe's F828 profile, as on the SRF.</li>
-  </ul>
-  <p>The look is embedded in the DNG for Camera Raw and Lightroom; Resolve and darktable read only the matrices.</p>
-
-  <h2>Camera Raw profiles</h2>
-  <p><b>Install into Camera Raw</b> copies them into a separate <code>F828 RGBE 3ch</code> profile
-  folder (your existing F828 folder is untouched); restart Lightroom / Photoshop to see them.</p>
-
-  <h2>Photo stats and Tech</h2>
-  <ul>
-    <li><b>Photo stats</b>: white balance used, levels and clipping per channel, pixels that would go negative,
-    <i>dropped colour</i> (how much of the photo's 4-colour variation the 3-channel DNG cannot hold) and noise gain.</li>
-    <li><b>Tech</b>: the F828's four spectral sensitivities (estimated from chart shots, and the lab measurement by
-    Lelong et al. 2008), how the four become three, how close the camera is to human colour vision, and the colour
-    errors measured on the test charts.</li>
-  </ul>
-
-  <h2>Limits</h2>
-  <ul>
-    <li>The sensitivities are estimated from two chart shots; the lab curves confirm their shapes. Accuracy figures
-    come from those charts and a simulation.</li>
-    <li>The camera Daylight preset comes from one photo (DSC01867); a grey-card shot would confirm it.</li>
-    <li>Vertical stripes in some images are the F828 sensor's own column noise, present in the raw.</li>
-  </ul>
-  <p class="dim">Project: Coding/F828 RGBE (README has the full method and numbers). Raws stay on the SSD; DNGs go to the output folder.</p>
+    <div id="help"></div>
   </div>
+  <div class="toolbar">
+    <div class="seg" id="zoomctl"><button data-z="fit" class="on" title="Fit (Z)">Fit</button><button data-z="0.5" title="50 %">50</button><button data-z="1" title="100 % (Z)">100</button><button data-z="2" title="200 %">200</button></div><span id="zpct"></span>
+    <button class="ib" id="rotl" title="Rotate left ([)" aria-label="Rotate left ([)"><svg class="i"><use href="#i-rotl"/></svg></button><button class="ib" id="rotr" title="Rotate right (])" aria-label="Rotate right (])"><svg class="i"><use href="#i-rotr"/></svg></button><button class="ib" id="infobtn" title="Photo info (I)" aria-label="Photo info (I)"><svg class="i"><use href="#i-info"/></svg></button>
+    <div class="expo" title="Screen brightness only. The DNG is not changed"><span>Preview</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" aria-label="Preview exposure"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" aria-label="Preview exposure in EV"><label class="auto"><input type="checkbox" id="auto" checked><span>Auto</span></label></div>
   </div>
-  <div class="toolbar"><span class="zoomctl" id="zoomctl" title="Z = Fit / 1:1 · + / − · pinch or ctrl+scroll zooms at the pointer (scroll zooms in from Fit) · drag or scroll moves">
-    <button data-z="fit" title="Fit the whole photo in the view (Z)" class="on">Fit</button><button data-z="0.5" title="Half size: one screen pixel = 2 sensor pixels">50%</button><button data-z="1" title="1:1: one screen pixel = one sensor pixel (Z)">1:1</button><button data-z="2" title="2:1: magnified, for checking fine detail and noise">2:1</button><span id="zpct" style="margin-left:6px"></span></span>
-    <span class="zoomctl"><button id="pickbtn" title="White-balance picker (W): click it, then click a grey or white area of the photo (for a chart: the Passport neutral 8 patch). Esc cancels"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10.5 2.5l3 3-1.6 1.6-3-3z"/><path d="M8.9 4.1l3 3-6.4 6.4H2.5v-3z"/></svg> WB</button></span>
-    <span class="zoomctl"><button id="rotl" title="Rotate left 90° ([). Written into the DNG as its orientation; the pixels are not resampled"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3 2v3.5h3.5"/></svg></button><button id="rotr" title="Rotate right 90° (]). Written into the DNG as its orientation; the pixels are not resampled"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 8a5 5 0 1 1-1.6-3.7"/><path d="M13 2v3.5H9.5"/></svg></button></span>
-    <span id="capt"></span><span class="hint">W = WB picker · drag = move · I = info · ←/→ · space = tick</span><span id="spin"></span></div>
 </main>
 
 <aside>
-  <details class="panel" open><summary title="Brightness distribution of the preview, with clipped shadows and highlights">Histogram</summary>
-    <div class="pbody"><canvas id="histo" title="Histogram of the preview: red, green, blue; grey where they overlap"></canvas><div class="hinfo"><span id="hl"></span><span id="hr"></span></div></div>
-  </details>
-
-  <details class="panel" open><summary title="White balance and preview exposure">Basic</summary><div class="pbody">
-    <label class="l" title="The white balance stored in the DNG as its As Shot value, and its colour temperature">WB <span class="dim" id="wbnote"></span></label>
-    <div class="seg" id="wbseg"><button data-v="asshot" title="The camera's own white balance setting, read from the photo (Auto → Daylight)" class="on">As Shot</button><button data-v="daylight" title="F828 Daylight preset: sunlit white walls render white">Daylight</button><button data-v="cloudy" title="F828 Cloudy preset (warmer than Daylight)">Cloudy</button><button data-v="shade" title="F828 Shade preset (warmer still)">Shade</button><button data-v="tungsten" title="F828 Tungsten preset, for incandescent light">Tungsten</button><button data-v="pick" title="Your own: from a grey you pick with the WB picker (W) or the Temp / Tint sliders">Custom</button></div>
-    <div class="slider wbs"><span title="Colour temperature of the light, in kelvin. Left = bluer photo, right = warmer. Double-click to reset to As Shot">Temp</span><input type="range" id="temp" class="temp" min="0" max="1000" step="1" value="500" title="Colour temperature (orange ↔ blue). Moving it sets a Custom white balance for this photo"><input type="number" class="num" id="tempnum" step="50" min="2000" max="12000" title="Kelvin: type a value (Enter), or ↑ ↓ for ±50"></div>
-    <div class="slider wbs"><span title="Green ↔ magenta. Left = greener photo, right = more magenta. Double-click to reset to As Shot">Tint</span><input type="range" id="tint" class="tint" min="-150" max="150" step="1" value="0" title="Tint (magenta ↔ green). Moving it sets a Custom white balance for this photo"><input type="number" class="num" id="tintnum" step="1" min="-150" max="150" title="Type a value (Enter), or ↑ ↓ for ±1"></div>
-    <div class="row"><span class="grow"></span><button class="mini" id="wbcopy" title="Copy this photo's white balance (⌘ + Shift + C)">Copy</button><button class="mini" id="wbpaste" title="Paste the copied white balance onto the ticked photos, or this one if none is ticked (⌘ + Shift + V)">Paste</button><button class="mini" id="wbreset" title="Back to As Shot">Reset</button></div>
-    <div class="note" title="The data stays un-balanced, so Resolve and Camera Raw presets and the Temp slider still work.">Sets the DNG's As Shot white. Custom: the WB picker (W) under the photo, or Temp / Tint.</div>
-    <div class="slider"><span title="Double-click to reset">Exposure</span><input type="range" id="ev" title="Preview brightness only; does not change the DNG. Double-click = auto" min="-4" max="6" step="0.1" value="0"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" title="Type a value (Enter), or ↑ ↓ for ±0.1"></div>
-    <label style="margin-top:0" title="Preview brightness only. For the DNG, use Export › EV."><input type="checkbox" id="auto" checked> Auto exposure (preview only)</label>
-    <div class="row"><span class="grow"></span><button class="mini" id="evreset" title="Preview exposure back to auto">Reset</button></div>
-
-  </div></details>
-
-  <details class="panel" open><summary title="How the four sensor colours become the DNG's three">Color</summary><div class="pbody">
-    <input type="hidden" id="proj" value="adobe">
-    <div hidden>   <!-- one colour method (Adobe: renders like the SRF); the other mixes stay in scripts/ -->
-    <label><input type="checkbox" id="emerald" title="Use the 4th (emerald) sensor channel too. On + Adobe (default) = renders like Camera Raw on the SRF; off = sensor R,G,B only, closest to the measured chart colours" checked> Include the emerald channel</label>
-    <label class="l" id="methodrow">Method <select id="method" title="How the 4 channels are mixed into 3">
-      <option value="adobe">Adobe matrix space (calibrated profiles)</option>
-      <option value="opt">Optimised for the light</option>
-      <option value="edn">Emerald denoise (experimental)</option></select></label>
-    <label class="l" id="lightrow">Tuned for <select id="light" title="The light the colour matrix is optimised for. Daylight suits most photos"></select></label>
-    <div class="note" id="projnote"></div>
-    </div>
-    <label class="l">Profile <select id="dcp" title="The look embedded in the DNG, used by Camera Raw / Lightroom (Resolve reads the matrices only). Calibrated: the measured colour matrices, no look table. Calibrated linear: the same with a straight tone curve (scene-linear, for grading). Real / Standard SOOC: fitted to the F828's own JPEG in that colour mode. Adobe Standard: Adobe's look, as on the SRF"><option value="">Calibrated</option><option value="linear">Calibrated linear</option></select></label>
-  </div></details>
-
-  <details class="panel" open><summary title="Noise reduction">Detail</summary><div class="pbody">
-    <label><input type="checkbox" id="dn" title="Clean noise with a neural network before the DNG is written (RawNIND model). Slower: about 10 s a photo"> Neural denoise</label>
-    <div class="slider"><span title="Double-click to reset">Amount</span><input type="range" id="dnamt" title="How much of the denoised image to use: 100 = full, 50 = half-way between original and denoised" min="0" max="100" step="5" value="50"><input type="number" class="num" id="dnout" step="5" min="0" max="100" value="50" title="Type a value (Enter), or ↑ ↓ for ±5"></div>
-    <div class="note" id="dnnote" title="RawNIND model (darktable's raw denoiser, GPL-3.0), run on the 3-channel image before it is written: the DNG holds denoised data and opens clean in every app, Resolve included.">Denoised pixels go into the DNG (~10 s a photo).</div>
-    <div class="row"><span class="grow"></span><button class="mini" id="dnreset" title="Denoise off, amount 50">Reset</button></div>
-  </div></details>
-
-  <details class="panel"><summary title="Measured facts about this photo: white balance, levels, clipping, noise">Metadata</summary><div class="pbody"><div class="kv" id="stats"><div>—</div><div></div></div></div></details>
-
-  <details class="panel" open><summary title="DNG type, size, folder and file name">Export</summary><div class="pbody">
-    <div class="seg" id="modeseg"><button data-v="bayer" title="Re-mosaicked RGGB raw: opens in Resolve and nearly every raw app" class="on">Bayer (RGGB)</button><button data-v="linear" title="Already demosaiced 3-channel raw: Camera Raw, Lightroom, LibRaw">Linear 3ch</button></div>
-    <div class="note">Bayer: Resolve, darktable, most apps. Linear: Camera Raw, Lightroom.</div>
-    <div class="row"><input type="checkbox" id="half" hidden><input type="checkbox" id="lens" hidden><span class="grow"></span><label class="l" style="grid-template-columns:24px 64px">EV <input type="number" id="xev" title="Extra exposure stored in the DNG (BaselineExposure), in stops. No clipping" step="0.1" value="0"></label><button class="mini" id="xevreset" title="EV stored in the DNG back to 0">Reset</button></div>
-    <div class="note" id="combonote" style="color:var(--warn)"></div>
-    <label><input type="checkbox" id="beside" title="Write each DNG in the folder of its raw instead of the output folder"> Save next to each raw</label>
-    <div class="row" id="outrow"><input class="grow" type="text" id="out" title="Folder the DNGs are written to (created on the first conversion)"><button class="sm" id="choose" title="Choose the output folder">Choose…</button><button class="sm" id="revealOut" title="Open the output folder in Finder">Show</button></div>
-    <label class="l">File name <select id="naming" title="How converted files are named">
-      <option value="{stem}_{opts}">Name + all options</option>
-      <option value="{date}_{stem}_{opts}">Date + name + all options</option>
-      <option value="{stem}">Name only</option>
-      <option value="custom">Custom…</option></select></label>
-    <input type="text" id="namingCustom" title="Your own name pattern using the {tokens}" placeholder="{stem} {opts} {mode} {proj} {wb} {profile} {size} {lens} {dn} {ev} {date}" style="display:none">
-    <div class="note mono" id="namePreview" style="word-break:break-all;font-family:ui-monospace,Menlo,monospace"></div>
-    <label class="l">If it exists <select id="exists" title="What to do when a DNG with the same name already exists"><option value="number">Add a number</option><option value="overwrite">Overwrite</option><option value="skip">Skip</option></select></label>
-  </div></details>
-
-  <details class="panel"><summary title="Profiles for the converted DNGs in Lightroom / Camera Raw">Camera Raw Profiles</summary><div class="pbody">
-    <div class="note" id="profnote"></div>
-    <div class="row" style="margin-top:6px"><button class="sm" id="install" title="Copy the F828 3ch profiles into Camera Raw / Lightroom (own subfolder; restart them afterwards)">Install into Camera Raw</button><button class="sm" id="revealProf" title="Open the installed profile folder in Finder">Show folder</button></div>
-  </div></details>
-  <div class="foot"><button class="lrbtn prim" id="one" title="Convert the photo in the loupe">Convert photo</button><button class="lrbtn" id="sel" title="Convert the ticked photos in the filmstrip">Convert selected (0)</button></div>
+  <div class="scroll">
+  <div class="histo"><canvas id="histo"></canvas><span id="hl" title="Shadows clipped"></span><span id="hr" title="Highlights clipped"></span></div>
+  <section class="grp"><h3>White balance<span class="acts"><button class="ib" id="wbcopy" title="Copy white balance (⌘ ⇧ C)" aria-label="Copy white balance (⌘ ⇧ C)"><svg class="i"><use href="#i-copy"/></svg></button><button class="ib" id="wbpaste" title="Paste onto the selected photos (⌘ ⇧ V)" aria-label="Paste onto the selected photos (⌘ ⇧ V)"><svg class="i"><use href="#i-paste"/></svg></button><button class="ib" id="wbreset" title="Reset to As shot" aria-label="Reset to As shot"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
+    <div class="row" style="margin:3px 0 6px"><select id="wbseg" aria-label="White balance"><option value="asshot">As shot</option><option value="daylight">Daylight</option><option value="cloudy">Cloudy</option><option value="shade">Shade</option><option value="tungsten">Tungsten</option><option value="pick">Custom</option></select><button class="ib" id="pickbtn" title="Pick a grey in the photo (W)" aria-label="Pick a grey in the photo (W)"><svg class="i"><use href="#i-pip"/></svg></button></div>
+    <div class="slider"><span>Temp</span><input type="range" id="temp" class="temp" min="0" max="1000" step="1" value="500" aria-label="Temperature"><input type="number" class="num" id="tempnum" step="50" min="2000" max="12000" aria-label="Temperature in kelvin"></div>
+    <div class="slider"><span>Tint</span><input type="range" id="tint" class="tint" min="-150" max="150" step="1" value="0" aria-label="Tint"><input type="number" class="num" id="tintnum" step="1" min="-150" max="150" aria-label="Tint value"></div></section>
+  <section class="grp"><h3>Profile</h3>
+    <div class="row" style="margin:3px 0 4px"><select id="dcp" aria-label="Profile" title="The look Camera Raw and Lightroom open the DNG with"><option value="">Calibrated</option><option value="linear">Calibrated linear</option></select><details class="menu"><summary class="ib" title="Profile files" aria-label="Profile files"><svg class="i"><use href="#i-dots"/></svg></summary><div class="pop"><button id="dcpdl"><svg class="i"><use href="#i-dl"/></svg>Download as DCP</button><button id="install"><svg class="i"><use href="#i-install"/></svg>Install in Camera Raw</button><button id="revealProf"><svg class="i"><use href="#i-folder"/></svg>Show installed</button></div></details></div></section>
+  <section class="grp"><label class="sw h" title="Neural denoise, written into the DNG">Denoise<input type="checkbox" id="dn"></label>
+    <div class="slider dnrow"><span>Amount</span><input type="range" id="dnamt" min="0" max="100" step="5" value="50" aria-label="Denoise amount"><input type="number" class="num" id="dnout" step="5" min="0" max="100" value="50" aria-label="Denoise amount value"></div><div class="note" id="dnnote"></div></section>
+  <section class="grp"><h3>Lens</h3>
+    <label class="sw">Distortion<input type="checkbox" id="distort" checked></label><label class="sw">Chromatic aberration<input type="checkbox" id="ca" checked></label><label class="sw">Purple fringing<input type="checkbox" id="pf"></label></section>
+  <section class="grp"><h3>Output</h3>
+    <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Opens in Resolve and nearly every raw app">Bayer</button><button data-v="linear" title="Already demosaiced: Camera Raw, Lightroom">Linear</button></div>
+    <div class="seg" id="destseg"><button data-v="beside">Next to raw</button><button data-v="download">Downloads</button></div></section>
+  <section class="grp"><details class="more"><summary>Details</summary><div class="kv" id="stats"></div></details></section>
+  </div>
+  <div class="foot"><button class="btn prim big" id="sel" disabled>Save DNGs to disk</button><div class="note" id="savenote"></div></div>
+  <div hidden><input type="checkbox" id="half"><button id="evreset"></button><button id="dnreset"></button><input id="proj" value="adobe"><input type="checkbox" id="emerald" checked><select id="method"><option value="adobe"><option value="opt"><option value="edn"></select><select id="light"></select><span id="methodrow"></span><span id="lightrow"></span><span id="projnote"></span></div>
 </aside>
 
 <footer>
-  <div class="stripbar"><b id="where">All photographs</b><span id="nshown"></span><span class="sp"></span><span id="nsel"></span>
-    <button id="selall" title="Tick every photo shown in the filmstrip">Select all</button><button id="selnone" title="Untick all photos">Select none</button></div>
+  <div class="stripbar"><b id="where">All photos</b><span class="dim" id="nshown"></span><span class="grow"></span><span id="nsel"></span><button class="link" id="selall">Select all</button><button class="link" id="selnone">Clear</button><button class="link" id="remsel" title="Takes the selected photos off this list. No files are touched">Remove</button><button class="link" id="unhide"></button></div>
   <div id="list"></div>
 </footer>
 
+<script src="/pages.js"></script>
 <script>
 const $ = s => document.querySelector(s);
+let converting = false;
 let files = [], cur = -1, cfg = {}, wbMode = 'asshot', mode = 'bayer', view = 'photo', tech = null;
 const picks = JSON.parse(localStorage.getItem('f828picks') || '{}');   // path -> neutral (4)
 const tts = JSON.parse(localStorage.getItem('f828tt') || '{}');        // path -> {T, tint} when set with the sliders
@@ -341,6 +82,8 @@ function rotate(d) { if (cur < 0) return; const p = files[cur].path, r = (rotOf(
   if (r) rots[p] = r; else delete rots[p]; localStorage.setItem('f828rots', JSON.stringify(rots)); thumbRot(cur); badges(cur); Z.fit = true; refresh(); }
 function thumbRot(i) { const el = document.querySelector(`.item[data-i="${i}"] img`); if (el) { const r = rotOf(files[i].path); el.style.transform = r ? `rotate(${r}deg)` + (r % 180 ? ' scale(.57)' : '') : ''; } }
 const selected = new Set();
+const hidden = new Set(JSON.parse(localStorage.getItem('f828hidden') || '[]'));  // removed from the list; files untouched
+function saveHidden() { localStorage.setItem('f828hidden', JSON.stringify([...hidden])); }
 let reqId = 0;
 // ---------- GPU preview (WebGL2) ----------
 // The server sends the linear preview once (float16, plus the denoised version when Neural denoise is on); exposure,
@@ -385,49 +128,71 @@ let lin = null;                                          // what the GPU holds: 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const post = (u, b) => fetch(u, {method: 'POST', body: JSON.stringify(b || {})}).then(r => r.json());
 
-function seg(id, cb) {
-  $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
-    $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); cb(b.dataset.v); });
+// ---------- progress and the save card, over the loupe ----------
+const ic = n => `<svg class="i"><use href="#i-${n}"/></svg>`, TICK = ic('check');
+let toastT; function toast(s, cls) { const t = $('#toast'); t.textContent = s; t.className = 'pill on' + (cls === 'bad' ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), cls === 'bad' ? 6000 : 2600); }
+document.addEventListener('click', e => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target) || e.target.closest('.pop button')) m.open = false; }));
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function load(f, text) { const e = $('#load'); e.classList.add('on'); e.querySelector('i').style.width = Math.round(100 * Math.min(1, Math.max(0.03, f))) + '%'; e.querySelector('span').textContent = /^(Reading|Decoding|Rendering|Drawing)/.test(text) ? '' : text; }
+function loadEnd() { $('#load').classList.remove('on'); $('#load i').style.width = '0'; }
+let cardT, stopSaving = false;
+function cardHide() { clearTimeout(cardT); $('#card').className = ''; }
+function cardSaving(k, n, name, f, what) {              // photo k of n; f = how far this one is, 0..1
+  const c = $('#card'); clearTimeout(cardT);
+  if (c.className !== 'on') { c.className = 'on'; c.innerHTML = '<div class="ct"></div><div class="cs"></div><div class="bar"><i></i></div><div class="row"><span class="grow"></span><button class="btn">Stop</button></div>';
+    c.querySelector('.btn').onclick = e => { stopSaving = true; e.target.disabled = true; e.target.textContent = 'Stopping…'; }; }
+  c.querySelector('.ct').textContent = n > 1 ? `Saving ${k} of ${n}` : 'Saving'; c.querySelector('.cs').textContent = name; c.title = what; c.querySelector('i').style.width = Math.round(100 * (k - 1 + f) / n) + '%';
 }
-function setSeg(id, v) { $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); }
+function cardDone({ok, old, errs, left, where, whereFull, action, onAction, verb = 'saved'}) {
+  const c = $('#card'), bad = errs.length > 0; clearTimeout(cardT); c.className = 'on ' + (bad ? 'bad' : 'ok'); c.title = '';
+  c.innerHTML = `<button class="ib close" title="Close" aria-label="Close">${ic('x')}</button><div class="ct">${ic(bad ? 'x' : 'check')}${ok ? `${plural(ok, 'DNG')} ${verb}` : bad ? 'Not saved' : old ? 'Already saved' : 'Nothing saved'}</div>`
+    + (where && (ok || old) ? `<div class="cs" title="${esc(whereFull || where)}">${esc(where)}</div>` : '') + (old ? `<div class="cs dim">${old} already existed</div>` : '')
+    + (left ? `<div class="cs dim">${left} not saved</div>` : '') + errs.slice(0, 3).map(e => `<div class="cs err">${esc(e)}</div>`).join('') + (errs.length > 3 ? `<div class="cs err">and ${errs.length - 3} more</div>` : '')
+    + (action && (ok || old) ? `<div class="row"><button class="btn">${action}</button></div>` : '');
+  c.querySelector('.close').onclick = cardHide; const a = c.querySelector('.row button'); if (a) a.onclick = onAction;
+  if (!bad) cardT = setTimeout(cardHide, 15000);
+}
+window.addEventListener('beforeunload', e => { if (converting) e.preventDefault(); });
+document.addEventListener('click', e => { if (e.detail) e.target.closest?.('button, summary')?.blur(); });      // after a mouse click, space goes on ticking photos
+$('#list').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); $('#list').scrollLeft += e.deltaY; } }, {passive: false});
+function seg(id, cb) { $(id).addEventListener($(id).tagName === 'SELECT' ? 'change' : 'click', e => { const b = $(id).tagName === 'SELECT' ? {dataset: {v: $(id).value}} : e.target.closest('button'); if (!b) return; setSeg(id, b.dataset.v); cb(b.dataset.v); }); }
+function setSeg(id, v) { if ($(id).tagName === 'SELECT') { $(id).value = v; return; } $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); }
 
 async function init() {
   cfg = await (await fetch('/api/config')).json();
-  $('#out').value = cfg.out; $('#beside').checked = !!cfg.beside_raw; $('#exists').value = cfg.exists || 'number';
-  const known = [...$('#naming').options].map(o => o.value);
-  if (known.includes(cfg.naming)) $('#naming').value = cfg.naming; else { $('#naming').value = 'custom'; $('#namingCustom').value = cfg.naming; $('#namingCustom').style.display = ''; }
-  outState();
+  setSeg('#destseg', cfg.dest);
   for (const d of cfg.dcps) { const o = new Option(d.label + (d.ok ? '' : ' (missing)'), d.path); o.disabled = !d.ok; $('#dcp').add(o); }
   for (const p of cfg.projections) if (p.key.startsWith('rgb-')) $('#light').add(new Option(p.label.replace(/^R,G,B only, fitted for /, ''), p.key.slice(4)));
   setDefaults();
-  $('#profnote').textContent = `${cfg.n_profiles} profiles for the converted DNGs (camera "Sony DSC-F828 3ch…"). Installs into ${cfg.acr_profiles.replace(/^.*CameraProfiles/, '…/CameraProfiles')}${cfg.acr_installed ? ' (installed)' : ''}.`;
-  if (!cfg.denoise_ok) { $('#dn').disabled = true; $('#dnnote').textContent = 'Model not installed (see README: Neural denoise).'; }
+  if (!cfg.denoise_ok) { $('#dn').disabled = true; $('#dnnote').textContent = 'Model not installed'; $('#dnnote').title = 'See README: Neural denoise'; }
   await loadList(); namePreview();
   const v = visible(); if (v.length) show(v[0]);
 }
 let filt = null;            // null = all photographs; {root, folder|null}
 const base = p => p.replace(/\/+$/, '').split('/').pop();
+let lastMiss = '';
 function renderSources() {
   const H = [];
   cfg.folders.forEach((f, i) => {
-    const r = base(f), fs = files.filter(x => x.root === r), subs = [...new Set(fs.map(x => x.folder))].filter(x => x !== '.').sort();
+    const r = f, fs = files.filter(x => x.root === r), subs = [...new Set(fs.map(x => x.folder))].filter(x => x !== '.').sort();
     const on = filt && filt.root === r && filt.folder === null;
-    H.push(`<div class="fold ${on ? 'on' : ''} ${cfg.folders_ok[i] ? '' : 'missing'}" data-root="${esc(r)}" title="${esc(f)}"><span class="ic"></span><span class="nm">${esc(r)}</span><span class="n">${fs.length}</span><button class="x" data-i="${i}" title="Remove from the list (files untouched)">×</button></div>`);
+    H.push(`<div class="fold ${on ? 'on' : ''} ${cfg.folders_ok[i] ? '' : 'missing'}" data-root="${esc(r)}" title="${esc(f)}">${ic('folder')}<span class="nm">${esc(base(r))}</span><span class="n">${fs.length}</span><button class="x" data-i="${i}" title="Remove from the list. No files are touched">${ic('x')}</button></div>`);
     for (const sub of subs) {
       const n = fs.filter(x => x.folder === sub).length, on2 = filt && filt.root === r && filt.folder === sub;
-      H.push(`<div class="fold sub ${on2 ? 'on' : ''}" data-root="${esc(r)}" data-folder="${esc(sub)}" title="${esc(f + '/' + sub)}"><span class="nm">${esc(sub)}</span><span class="n">${n}</span></div>`);
+      H.push(`<div class="fold sub ${on2 ? 'on' : ''}" data-root="${esc(r)}" data-folder="${esc(sub)}" title="${esc(f + '/' + sub)}"><span class="nm">${esc(base(sub))}</span><span class="n">${n}</span></div>`);
     }
   });
   $('#srcs').innerHTML = H.join('');
   $('#allph').classList.toggle('on', !filt);
-  if (cfg.folders_ok.some(x => !x)) log('A raw folder is missing: is its drive connected?', 'bad');
+  const miss = cfg.folders.filter((x, i) => !cfg.folders_ok[i]).join(', ');
+  if (miss && miss !== lastMiss) log(`Folder not found: ${miss}. Is its drive connected?`, 'bad'); lastMiss = miss;
 }
 function applyFilter() {
   let n = 0;
   files.forEach((f, i) => { const vis = !filt || (f.root === filt.root && (filt.folder === null || f.folder === filt.folder));
     const el = document.querySelector(`.item[data-i="${i}"]`); if (el) el.classList.toggle('hide', !vis); n += vis; });
-  $('#where').textContent = !filt ? 'All photographs' : filt.root + (filt.folder ? ' / ' + filt.folder : '');
-  $('#nshown').textContent = `${n} photo${n === 1 ? '' : 's'}`; renderSources();
+  $('#where').textContent = !filt ? 'All photos' : base(filt.root) + (filt.folder ? ' / ' + filt.folder : '');
+  $('#nshown').textContent = n; renderSources(); selCount();
 }
 const visible = () => files.map((f, i) => i).filter(i => !document.querySelector(`.item[data-i="${i}"]`).classList.contains('hide'));
 $('#allph').addEventListener('click', () => { filt = null; applyFilter(); });
@@ -441,35 +206,64 @@ $('#srcs').addEventListener('click', async e => {
 });
 $('#addsrc').addEventListener('click', async e => {
   e.preventDefault(); e.stopPropagation();
-  const r = await post('/api/choose_folder', {prompt: 'Folder with F828 raws (.SRF)'}); if (!r.path) return;
+  $('#addsrc').disabled = true; let r;
+  try { r = await post('/api/choose_folder', {prompt: 'Folder with F828 raws (.SRF)'}); }
+  catch (err) { r = {error: 'the app\'s server does not answer: is it still running?'}; } finally { $('#addsrc').disabled = false; }
+  if (r.error) { log('Could not add a folder: ' + r.error, 'bad'); return; }
+  if (!r.path) return;
   if (!cfg.folders.includes(r.path)) cfg.folders.push(r.path);
-  await post('/api/config', {folders: cfg.folders}); cfg = {...cfg, ...(await (await fetch('/api/config')).json())};
-  filt = {root: base(r.path), folder: null}; await loadList(); log('Added ' + r.path, 'ok'); });
+  for (const p of [...hidden]) if (p.startsWith(r.path + '/')) hidden.delete(p);      // adding a folder brings back photos removed from the list
+  saveHidden(); await post('/api/config', {folders: cfg.folders}); cfg = {...cfg, ...(await (await fetch('/api/config')).json())};
+  filt = {root: r.path, folder: null}; await loadList();
+  const v = visible(); log(v.length ? `Added ${r.path}: ${v.length} photo${v.length > 1 ? 's' : ''}` : `Added ${r.path}, but it holds no .SRF raws of its own`, v.length ? 'ok' : 'bad');
+  if (v.length) show(v[0]); });
 
 async function loadList() {
-  files = await (await fetch('/api/list')).json();
+  const all = await (await fetch('/api/list')).json();
+  const known = new Set(all.map(f => f.path));
+  for (const p of selected) if (hidden.has(p) || !known.has(p)) selected.delete(p);
+  files = all.filter(f => !hidden.has(f.path));
   $('#count').textContent = files.length;
   const L = $('#list'); L.innerHTML = '';
   files.forEach((f, i) => {
     const d = document.createElement('div'); d.className = 'item' + (selected.has(f.path) ? ' sel' : ''); d.dataset.i = i;
-    d.title = `${f.root}${f.folder !== '.' ? ' / ' + f.folder : ''} / ${f.name} · ${new Date(f.mtime*1000).toLocaleDateString()} · ${(f.size/1e6).toFixed(1)} MB`;
-    d.innerHTML = `<img loading="lazy" src="/api/thumb?path=${encodeURIComponent(f.path)}" onerror="this.style.visibility='hidden'"><input type="checkbox" ${selected.has(f.path) ? 'checked' : ''} title="Tick for Convert selected"><span class="badges"></span><span class="nm">${esc(f.name.replace(/\.srf$/i, ''))}</span>`;
-    d.addEventListener('click', e => { if (e.target.tagName === 'INPUT') { toggleSel(i, e.target.checked); return; } show(i); });
+    d.title = `${base(f.root)}${f.folder !== '.' ? ' / ' + f.folder : ''} / ${f.name} · ${new Date(f.mtime*1000).toLocaleDateString()} · ${(f.size/1e6).toFixed(1)} MB`;
+    d.innerHTML = `<div class="pic"><img loading="lazy" src="/api/thumb?path=${encodeURIComponent(f.path)}" onerror="this.style.visibility='hidden'"><button class="tick" role="checkbox" aria-checked="${selected.has(f.path)}" aria-label="Tick ${esc(f.name)}" title="Select (space)">${TICK}</button><span class="badges"></span></div><span class="nm">${esc(f.name.replace(/\.srf$/i, ''))}<i>.SRF</i></span>`;
+    d.addEventListener('click', e => { if (e.target.closest('.tick')) { const on = !selected.has(f.path), v = visible(), a = v.indexOf(lastTick), b = v.indexOf(i);
+      if (e.shiftKey && a >= 0) v.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(j => toggleSel(j, on)); else toggleSel(i, on); lastTick = i; return; } show(i); });
     L.appendChild(d); badges(i); thumbRot(i);
   });
-  if (cur >= 0) { const i = files.findIndex(f => f.path === curPath); cur = i; if (i >= 0) document.querySelector(`.item[data-i="${i}"]`).classList.add('cur'); }
-  applyFilter(); selCount();
+  if (cur >= 0) { const i = files.findIndex(f => f.path === curPath); cur = i;
+    if (i >= 0) document.querySelector(`.item[data-i="${i}"]`).classList.add('cur'); else { cur = -1; curPath = null; } }
+  applyFilter(); lastTick = -1; $('#unhide').hidden = !all.some(f => hidden.has(f.path)); $('#unhide').textContent = `Restore ${all.filter(f => hidden.has(f.path)).length} removed`;
+  if (!files.length) { $('#prev').style.display = 'none'; lin = null; $('#vmsg').innerHTML = `<div class="empty">${ic('photos')}<b>${hidden.size && all.length ? 'All photos removed' : 'No raws yet'}</b><button class="btn prim" onclick="document.querySelector('${hidden.size && all.length ? '#unhide' : '#addsrc'}').click()">${hidden.size && all.length ? 'Restore them' : 'Add a folder'}</button></div>`; }
+  else if (cur < 0) $('#vmsg').textContent = '';
 }
-let curPath = null;
+let curPath = null, lastTick = -1;
 function badges(i) {
   const f = files[i], el = document.querySelector(`.item[data-i="${i}"] .badges`); if (!el) return;
-  el.innerHTML = (rotOf(f.path) ? `<span class="badge wb" title="Rotated ${rotOf(f.path)}°">↻</span>` : '') + (picks[f.path] ? '<span class="badge wb">WB</span>' : '') + (f.done ? '<span class="badge">DNG</span>' : '');
+  el.innerHTML = (picks[f.path] ? `<span class="badge" title="Own white balance">${ic('pip')}</span>` : '') + (f.done ? '<span class="badge" title="A DNG of this raw is on disk">Saved</span>' : '');
 }
 function toggleSel(i, on) { const p = files[i].path; on ? selected.add(p) : selected.delete(p);
-  const el = document.querySelector(`.item[data-i="${i}"]`); el.querySelector('input').checked = on; el.classList.toggle('sel', on); selCount(); }
-function selCount() { $('#sel').textContent = `Convert selected (${selected.size})`; $('#nsel').textContent = selected.size ? `${selected.size} ticked` : ''; }
+  const el = document.querySelector(`.item[data-i="${i}"]`); el.querySelector('.tick').setAttribute('aria-checked', on); el.classList.toggle('sel', on); selCount(); }
+function saveNote() {
+  const n = selected.size; $('#savenote').textContent = n ? `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${cfg.dest === 'download' ? 'Downloads folder' : 'next to the raw' + (n > 1 ? 's' : '')}` : 'Select photos below';
+}
+let scQ = false;
+function selCount() { if (scQ) return; scQ = true; queueMicrotask(() => { scQ = false; selCountNow(); }); }   // once per change, also for Tick all
+function selCountNow() { const n = selected.size; $('#sel').disabled = !n || converting; $('#sel').textContent = converting ? 'Saving…' : n ? `Save ${plural(n, 'DNG')} to disk` : 'Save DNGs to disk'; saveNote();
+  const seen = new Set(visible().map(i => files[i].path)), off = [...selected].filter(p => !seen.has(p)).length; $('#nsel').textContent = n ? `${n} selected${off ? `, ${off} in other folders` : ''}` : ''; $('#remsel').hidden = $('#selnone').hidden = !n; }
 $('#selall').addEventListener('click', () => visible().forEach(i => toggleSel(i, true)));
 $('#selnone').addEventListener('click', () => files.forEach((f, i) => selected.has(f.path) && toggleSel(i, false)));
+
+function removeFromList(paths) {
+  if (!paths.length) return;
+  const wasCur = cur >= 0 && paths.includes(files[cur].path), set = new Set(paths);
+  paths.forEach(p => { hidden.add(p); selected.delete(p); }); saveHidden();
+  loadList().then(() => { if (wasCur && files.length) show(0); log(`Removed ${set.size} photo${set.size > 1 ? 's' : ''} from the list (files untouched)`, 'ok'); });
+}
+$('#remsel').addEventListener('click', () => removeFromList([...selected]));
+$('#unhide').addEventListener('click', () => { hidden.clear(); saveHidden(); loadList(); log('Restored all hidden photos', 'ok'); });
 
 function wbParams(path) {
   if (wbMode === 'pick' && picks[path]) return 'n=' + picks[path].join(',');
@@ -480,29 +274,37 @@ async function show(i) {
   if (i < 0 || i >= files.length) return;
   cur = i; curPath = files[i].path; document.querySelectorAll('.item').forEach(x => x.classList.toggle('cur', +x.dataset.i === i));
   document.querySelector(`.item[data-i="${i}"]`).scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
-  const f = files[i]; $('#capt').textContent = `${f.name} · ${f.root}${f.folder !== '.' ? ' / ' + f.folder : ''}`;
+  const f = files[i]; 
   if (picks[f.path] && wbMode !== 'pick') { wbMode = 'pick'; setSeg('#wbseg', 'pick'); }
   else if (!picks[f.path] && wbMode === 'pick') { wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); }
   $('#mark').style.display = 'none'; Z.fit = true; loadInfo(f.path);
   if (view !== 'photo') setView('photo');
   await refresh();
 }
+let jobN = 0;
+function watch(cb) {                                    // follow a server job: cb(fraction, what)
+  const job = `${Date.now()}-${++jobN}`, t = setInterval(async () => { try { const [f, what] = await (await fetch('/api/progress?job=' + job)).json(); if (what) cb(f, what); } catch (e) { /* the job itself reports */ } }, 180);
+  return {job, stop: () => clearInterval(t)};
+}
 async function refresh(_) {
   if (!GPU) return refreshImg();
   if (cur < 0) return;
   const f = files[cur], proj = $('#proj').value, want = dnAmt() > 0;
-  const key = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}&w=${Z.fit ? 1400 : 4000}&rot=${rotOf(f.path)}`;
+  const pf = $('#pf').checked, key = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}&w=${Z.fit ? 1400 : 4000}&rot=${rotOf(f.path)}&distort=${$('#distort').checked ? 1 : 0}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}`;
   if (!lin || lin.key !== key || (want && !lin.dn)) {
-    const id = ++reqId; $('#spin').textContent = want ? 'denoising…' : 'rendering…'; $('#vmsg').textContent = '';
+    const id = ++reqId, fresh = !lin || lin.path !== f.path; $('#vmsg').textContent = ''; $('#view').classList.toggle('stale', fresh);
+    const w = watch((p, what) => { if (id === reqId) load(p, what + '…'); }); if (fresh || want || pf) load(0.03, 'Reading the raw…');
+    try {
     const qs = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}`;
-    const [r, st] = await Promise.all([fetch(`/api/linear?${key}&dn=${want ? 1 : 0}`), fetch(`/api/photostats?${qs}`).then(x => x.json())]);
+    const [r, st] = await Promise.all([fetch(`/api/linear?${key}&dn=${want ? 1 : 0}&job=${w.job}`), fetch(`/api/photostats?${qs}`).then(x => x.json())]);
     if (id !== reqId) return;
-    $('#spin').textContent = '';
     if (!r.ok) { $('#prev').style.display = 'none'; $('#vmsg').textContent = (await r.json()).error; lin = null; return; }
     const buf = await r.arrayBuffer(); if (id !== reqId) return;
     const dn = r.headers.get('X-DN') === '1'; GPU.upload(buf, +r.headers.get('X-W'), +r.headers.get('X-H'), dn);
-    lin = {key, dn, med: +r.headers.get('X-Med'), hi: +r.headers.get('X-Hi')}; fullW = +r.headers.get('X-Full-W') || 0;
+    lin = {key, path: f.path, dn, med: +r.headers.get('X-Med'), hi: +r.headers.get('X-Hi')}; fullW = +r.headers.get('X-Full-W') || 0;
     syncTT(f.path, r.headers.get('X-Neutral')); showStats(st);
+    } catch (e) { if (id === reqId) { $('#prev').style.display = 'none'; lin = null; $('#vmsg').textContent = "The app's server does not answer. Is it still running?"; } return; }
+    finally { w.stop(); if (id === reqId) { loadEnd(); $('#view').classList.remove('stale'); } }
   }
   if ($('#auto').checked) $('#ev').value = Math.log2(Math.min(0.18 / Math.max(lin.med, 1e-4), 0.98 / Math.max(lin.hi, 1e-4))).toFixed(2);
   GPU.draw(+$('#ev').value, lin.dn ? dnAmt() : 0); histogram(); applyZ();
@@ -513,12 +315,10 @@ async function refreshImg() {
   if (cur < 0) return;
   const f = files[cur], id = ++reqId, proj = $('#proj').value;
   const ev = $('#auto').checked ? 'auto' : $('#ev').value;
-  $('#spin').textContent = 'rendering…'; $('#vmsg').textContent = '';
+  $('#vmsg').textContent = '';
   const qs = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}`;
-  if (dnAmt()) $('#spin').textContent = 'denoising…';
   const [r, st] = await Promise.all([fetch(`/api/preview?${qs}&ev=${ev}&dn=${dnAmt()}&w=${Z.fit ? 1400 : 4000}&rot=${rotOf(f.path)}`), fetch(`/api/photostats?${qs}`).then(x => x.json())]);
   if (id !== reqId) return;
-  $('#spin').textContent = '';
   if (!r.ok) { $('#prev').style.display = 'none'; $('#vmsg').textContent = (await r.json()).error; return; }
   const b = await r.blob(); const img = $('#prev'); fullW = +r.headers.get('X-Full-W') || 0; img.onload = () => { histogram(); applyZ(); }; img.src = URL.createObjectURL(b); img.style.display = 'block';
   if ($('#auto').checked) $('#ev').value = r.headers.get('X-EV');
@@ -535,14 +335,13 @@ function histogram() {
     if (d[k] < 2 && d[k+1] < 2 && d[k+2] < 2) lo++; if (d[k] > 253 || d[k+1] > 253 || d[k+2] > 253) hi++; }
   const mx = Math.max(...hs.flatMap(a => [...a].slice(2, N - 2))) || 1;
   c.width = W * dpr; c.height = H * dpr; const g = c.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
-  g.strokeStyle = '#2a2a2a'; for (let q = 1; q < 4; q++) { g.beginPath(); g.moveTo(W * q / 4, 0); g.lineTo(W * q / 4, H); g.stroke(); }
   g.globalCompositeOperation = 'lighter';
-  ['rgba(200,60,60,.75)', 'rgba(60,180,60,.75)', 'rgba(70,110,220,.8)'].forEach((col, ch) => {
+  ['rgb(118,34,34)', 'rgb(32,104,34)', 'rgb(34,46,122)'].forEach((col, ch) => {
     g.fillStyle = col; g.beginPath(); g.moveTo(0, H);
     for (let b = 0; b < N; b++) g.lineTo(b / (N - 1) * W, H - Math.min(1, Math.sqrt(hs[ch][b] / mx)) * (H - 4));
     g.lineTo(W, H); g.closePath(); g.fill(); });
   g.globalCompositeOperation = 'source-over';
-  const n = w * h; $('#hl').textContent = `shadows clipped ${(100 * lo / n).toFixed(1)} %`; $('#hr').textContent = `highlights ${(100 * hi / n).toFixed(1)} %`;
+  const n = w * h; $('#hl').textContent = `${(100 * lo / n).toFixed(1)}%`; $('#hr').textContent = `${(100 * hi / n).toFixed(1)}%`;
 }
 function chips(a, d = 3) { return '<span class="chips">' + a.map((v, i) => `<span style="color:var(--c${'RGBE'[i]})">${(+v).toFixed(d)}</span>`).join('') + '</span>'; }
 let lastStats = {};
@@ -551,27 +350,27 @@ function showStats(s) { lastStats = s || {};
   const warn = (v, lim) => v > lim ? ' style="color:var(--warn)"' : '';
   $('#stats').innerHTML = `
     <div>White balance</div><div>${esc(wbMode === 'asshot' ? 'As shot: ' : '')}${esc(s.wb_setting)} ≈ ${s.wb_K} K <span class="dim">(camera: ${esc(s.camera_wb)})</span></div>
-    <div>Neutral R G B E</div><div>${chips(s.neutral)}</div>
+    <div>Neutral</div><div>${chips(s.neutral)}</div>
     <div>WB gains</div><div>${chips(s.wb_gains, 2)}</div>
     <div>Mean level %</div><div>${chips(s['mean_level_%'], 1)}</div>
-    <div>99th pct %</div><div>${chips(s['p99_level_%'], 0)}</div>
+    <div>Peak %</div><div>${chips(s['p99_level_%'], 0)}</div>
     <div>Clipped %</div><div>${chips(s['clip_%'], 2)}</div>
-    <div>Negative in 3ch</div><div${warn(s['negative_%'], 2)}>${s['negative_%']} % of pixels (stored as 0)</div>
-    <div>Dropped colour</div><div title="Share of this photo's 4-channel colour variation (brightness removed) along the one direction the 3-channel DNG cannot hold. Includes noise.">${s['dropped_variance_%']} % of variation</div>
-    <div>Noise gain</div><div>${s.noise_gain} (‖M·P‖)</div>
+    <div title="Pixels below zero in the DNG, stored as 0">Negative</div><div${warn(s['negative_%'], 2)}>${s['negative_%']} %</div>
+    <div>Colour lost</div><div title="Share of this photo's 4-channel colour variation (brightness removed) along the one direction the 3-channel DNG cannot hold. Includes noise.">${s['dropped_variance_%']} %</div>
+    <div>Noise gain</div><div>${s.noise_gain}×</div>
     <div>DNG camera</div><div class="mono">${esc(s.model)}</div>`;
 }
 // ---- Info overlay (Lightroom's loupe info): I cycles Info 1 / Info 2 / off
 let infoMode = +(localStorage.getItem('f828info') ?? 1), info = {};
 async function loadInfo(path) { info = await (await fetch('/api/info?path=' + encodeURIComponent(path))).json(); showInfo(); }
 function showInfo() {
-  const el = $('#info'), x = info; if (!infoMode || !x.name || view !== 'photo') { el.style.display = 'none'; return; }
+  const el = $('#info'), x = info; $('#infobtn').style.color = infoMode ? 'var(--hi)' : ''; if (!infoMode || !x.name || view !== 'photo') { el.style.display = 'none'; return; }
   const exp = [x.shutter && x.shutter + ' s', x.f && 'ƒ/' + x.f, x.iso && 'ISO ' + x.iso, x.focal && x.focal + ' mm' + (x.focal35 ? ` (${x.focal35} mm eq.)` : ''), x.ec && x.ec !== '0' ? x.ec + ' EV' : ''].filter(Boolean).join('   ');
   el.innerHTML = infoMode === 1
     ? `<div class="t">${esc(x.name)}</div><div class="s">${esc(x.date || '')}</div><div class="s">${esc(exp)}</div>`
     : `<div class="t">${esc(x.name)}</div><div class="s">${esc(x.camera || '')} · ${esc(x.size || '')} · ${esc(x.mb)} MB</div><div class="s">${esc(exp)}</div>
        <div class="s">${esc([x.program, x.metering, x.wb && 'WB ' + x.wb, x.flash].filter(Boolean).join(' · '))}</div><div class="s">${esc(x.date || '')}</div>`;
-  el.style.display = 'block';
+  el.style.display = 'flex';
 }
 
 // ---- Zoom & move. Z.r = zoom in sensor pixels (1 = 1:1, one sensor pixel per screen pixel); fit = whole photo
@@ -600,7 +399,7 @@ function zoomTo(r, cx, cy) {
   const R = img.getBoundingClientRect(), px = (cx - R.left) / R.width * img.naturalWidth, py = (cy - R.top) / R.height * img.naturalHeight;
   const fitR = Z.fit ? Z.r : null;
   Z.fit = false; Z.r = Math.max(0.05, Math.min(8, r));
-  img.style.maxWidth = img.style.maxHeight = 'none'; img.style.transform = 'none';
+  img.style.maxWidth = img.style.maxHeight = 'none'; img.style.transform = 'none'; $('#view').classList.add('zoomed');
   const b = img.getBoundingClientRect(), s = imgScale();
   Z.tx = cx - b.left - px * s; Z.ty = cy - b.top - py * s;
   img.style.maxWidth = img.style.maxHeight = ''; const fr = img.clientWidth * devicePixelRatio / (fullW || 2 * img.naturalWidth);
@@ -620,9 +419,8 @@ window.addEventListener('mousemove', e => { if (!drag) return; const dx = e.clie
 window.addEventListener('mouseup', () => { if (drag) { drag = null; $('#view').classList.remove('drag'); } });
 window.addEventListener('resize', () => view === 'photo' && applyZ());
 // white-balance picker: an explicit tool (button / W); clicks on the photo pick only while it is on
-let picking = false, capt0 = '';
-function setPicking(on) { picking = !!on && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking);
-  if (picking) { capt0 = $('#capt').textContent; $('#capt').textContent = 'Click a grey or white area · Esc cancels'; } else if (capt0) { $('#capt').textContent = capt0; capt0 = ''; } }
+let picking = false;
+function setPicking(on) { picking = !!on && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking); }
 $('#pickbtn').addEventListener('click', () => setPicking(!picking));
 $('#prev').addEventListener('click', async e => {
   if (moved) { moved = false; e.stopImmediatePropagation(); return; }
@@ -641,25 +439,24 @@ $('#prev').addEventListener('click', async e => {
   refresh();
 });
 seg('#wbseg', v => { if (v === 'pick' && !(files[cur] && picks[files[cur].path])) { setSeg('#wbseg', wbMode); setPicking(true); return; } setPicking(false); wbMode = v; refresh(); });
-seg('#modeseg', v => mode = v);
+seg('#modeseg', v => { mode = v; saveNote(); });
 seg('#viewseg', v => setView(v));
-function setView(v) { view = v; setSeg('#viewseg', v); $('#tech').style.display = v === 'tech' ? 'block' : 'none'; $('#help').style.display = v === 'help' ? 'block' : 'none';
+$('#infobtn').addEventListener('click', () => { infoMode = (infoMode + 1) % 3; localStorage.setItem('f828info', infoMode); showInfo(); });
+function setView(v) { view = v; document.body.classList.toggle('page', v !== 'photo'); if (v === 'photo') requestAnimationFrame(applyZ); setSeg('#viewseg', v); $('#tech').style.display = v === 'tech' ? 'block' : 'none'; $('#help').style.display = v === 'help' ? 'block' : 'none';
   $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); if (v === 'tech') drawTech(); }
 $('#auto').addEventListener('change', refresh);
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#evout').value = (+$('#ev').value).toFixed(1);
   clearTimeout(evT); evT = setTimeout(refresh, GPU ? 0 : 120); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
-// reset buttons: preview exposure, denoise, DNG exposure (EV)
+// reset buttons: preview exposure, denoise
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
 $('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = true; fire('#auto', 'change'); });
 $('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
-$('#xevreset').addEventListener('click', () => { $('#xev').value = 0; fire('#xev', 'input'); });
 
 // ---- Temp / Tint (Lightroom-style), typed values, double-click resets, copy / paste white balance ----
 const M0 = 500, M1 = 1e6 / 12000;                                  // the Temp slider is even in mired
 const tempToS = T => Math.round((M0 - 1e6 / T) / (M0 - M1) * 1000), sToTemp = s => Math.round(1e6 / (M0 - s / 1000 * (M0 - M1)) / 10) * 10;
 function showTT(t) {
-  $('#wbnote').textContent = `${t.T} K · tint ${t.tint > 0 ? '+' : ''}${t.tint}`;
   if (document.activeElement !== $('#temp')) $('#temp').value = tempToS(t.T);
   if (document.activeElement !== $('#tint')) $('#tint').value = t.tint;
   if (document.activeElement !== $('#tempnum')) $('#tempnum').value = t.T;
@@ -698,7 +495,7 @@ function wbPaste() {
 $('#wbcopy').addEventListener('click', wbCopy); $('#wbpaste').addEventListener('click', wbPaste);
 $('#evout').addEventListener('change', () => { $('#ev').value = Math.min(6, Math.max(-4, +$('#evout').value || 0)); $('#auto').checked = false; refresh(); });
 $('#dnout').addEventListener('change', () => { $('#dnamt').value = Math.min(100, Math.max(0, Math.round((+$('#dnout').value || 50) / 5) * 5)); fire('#dnamt', 'input'); });
-document.querySelectorAll('.slider .num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); }));
+document.querySelectorAll('.num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); }));
 document.querySelectorAll('.slider > span').forEach(sp => sp.addEventListener('dblclick', () => {
   const id = sp.parentElement.querySelector('input[type=range]').id;
   if (id === 'ev') $('#evreset').click(); else if (id === 'dnamt') { $('#dnamt').value = 50; fire('#dnamt', 'input'); } else wbReset();
@@ -709,13 +506,16 @@ $('#dnamt').addEventListener('dblclick', () => { $('#dnamt').value = 50; fire('#
 // Best options, applied on every launch (conversion settings are not remembered between launches).
 const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
 $('#dn').addEventListener('change', () => { refresh(); namePreview(); });
+$('#pf').addEventListener('change', () => { refresh(); namePreview(); });
+$('#distort').addEventListener('change', () => { refresh(); namePreview(); });
+$('#ca').addEventListener('change', () => { refresh(); namePreview(); });
 let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').value = $('#dnamt').value; namePreview();
   if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, GPU && lin && lin.dn ? 0 : 200); } });
 function setDefaults() {
   wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); mode = 'bayer'; setSeg('#modeseg', 'bayer');
   $('#emerald').checked = true; $('#method').value = 'adobe'; $('#light').value = 'daylight';
   { const real = [...$('#dcp').options].find(o => /^Real/.test(o.textContent) && !o.disabled); $('#dcp').value = real ? real.value : ''; }   // default look: Real SOOC
-  $('#half').checked = false; $('#lens').checked = false; $('#xev').value = 0;
+  $('#half').checked = false; $('#distort').checked = true; $('#ca').checked = true; $('#pf').checked = false;
   $('#dn').checked = false; $('#dnamt').value = 50; $('#dnout').value = 50; setProj();
 }
 function setProj() {
@@ -735,73 +535,66 @@ function projState() {
 }
 
 
-// Warn about option combinations that waste quality
-function comboNote() {
-  const w = [];
-  if ($('#half').checked && mode === 'bayer') w.push('Half size + Bayer: the exact half-size colour is re-mosaicked, keeping 1 of 3 values per pixel. Use Linear 3ch with Half size (Resolve: use full size).');
-  if (dnAmt() && mode === 'bayer') w.push('Denoise + Bayer works everywhere; Linear 3ch keeps all the denoised detail (Camera Raw / Lightroom).');
-  $('#combonote').textContent = w.join(' ');
-}
-['#half', '#dn'].forEach(s => $(s).addEventListener('change', comboNote)); $('#modeseg').addEventListener('click', () => setTimeout(comboNote, 0));
-
 // File-name preview (mirrors server options_of)
 function namePreview() {
   const f = cur >= 0 ? files[cur] : null, stem = f ? f.name.replace(/\.srf$/i, '') : 'DSC00123';
-  const ev = +$('#xev').value || 0, dcpOpt = $('#dcp').selectedOptions[0];
+  const dcpOpt = $('#dcp').selectedOptions[0];
   const o = {mode, proj: $('#proj').value, wb: (wbMode === 'pick' && f && picks[f.path]) ? wbName(f.path) : (wbMode === 'pick' || wbMode === 'asshot' ? (lastStats.wb_setting || 'daylight') : wbMode),
              profile: $('#dcp').value ? dcpOpt.textContent.split(' (')[0].toLowerCase().replace(/ /g, '-') : 'calibrated',
-             size: $('#half').checked ? 'half' : '', lens: $('#lens').checked ? 'lens' : '', dn: dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', ev: ev ? (ev > 0 ? '+' : '') + ev.toFixed(1) + 'EV' : '',
+             size: $('#half').checked ? 'half' : '', distort: $('#distort').checked ? 'distort' : '', ca: $('#ca').checked ? 'ca' : '',
+             pf: $('#pf').checked ? 'defringe' : '', dn: dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '',
              date: f ? new Date(f.mtime * 1000).toISOString().slice(0, 10).replace(/-/g, '') : 'YYYYMMDD', stem};
-  o.opts = [o.mode, o.proj, o.wb, o.profile, o.size, o.lens, o.dn, o.ev].filter(Boolean).join('_');
-  const pat = $('#naming').value === 'custom' ? ($('#namingCustom').value || '{stem}_{opts}') : $('#naming').value;
-  $('#namePreview').textContent = '→ ' + pat.replace(/\{(\w+)\}/g, (m, k) => o[k] ?? m) + '.dng';
+  o.opts = [o.mode, o.proj === 'adobe' ? '' : o.proj, o.wb, o.profile, o.size, o.distort, o.ca, o.pf, o.dn].filter(Boolean).join('_');
+  $('#sel').title = o.stem + '_' + o.opts + '.dng';
 }
-['#dcp', '#half', '#lens', '#xev', '#naming', '#namingCustom'].forEach(s => $(s).addEventListener('input', namePreview));
+['#dcp', '#half', '#distort', '#ca', '#pf'].forEach(s => $(s).addEventListener('input', namePreview));
 ['#modeseg', '#wbseg', '#list'].forEach(s => $(s).addEventListener('click', () => setTimeout(namePreview, 0)));
 document.addEventListener('keydown', () => setTimeout(namePreview, 0));
 $('#prev').addEventListener('click', () => setTimeout(namePreview, 300));
 
-// Output options
-function outState() { $('#outrow').style.opacity = $('#beside').checked ? .4 : 1; $('#out').disabled = $('#beside').checked; }
-$('#beside').addEventListener('change', async () => { outState(); await post('/api/config', {beside_raw: $('#beside').checked}); loadList(); });
-$('#out').addEventListener('change', async () => { const r = await post('/api/config', {out: $('#out').value});
-  if (r.error) { log(r.error, 'bad'); $('#out').value = (await (await fetch('/api/config')).json()).out; return; } loadList(); });
-$('#choose').addEventListener('click', async () => { const r = await post('/api/choose_folder', {prompt: 'Output folder for the DNGs'});
-  if (r.path) { $('#out').value = r.path; await post('/api/config', {out: r.path}); loadList(); } });
-$('#revealOut').addEventListener('click', async () => { const r = await post('/api/reveal', {path: $('#out').value}); if (r.error) log('Output folder does not exist yet (it is created on the first conversion).', 'bad'); });
-$('#naming').addEventListener('change', () => { const c = $('#naming').value === 'custom'; $('#namingCustom').style.display = c ? '' : 'none';
-  if (!c) post('/api/config', {naming: $('#naming').value}); });
-$('#namingCustom').addEventListener('change', () => post('/api/config', {naming: $('#namingCustom').value || '{stem}_{opts}'}));
-$('#exists').addEventListener('change', () => post('/api/config', {exists: $('#exists').value}));
+// Where the DNGs go
+$('#destseg').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b) return;
+  cfg.dest = b.dataset.v; setSeg('#destseg', cfg.dest); await post('/api/config', {dest: cfg.dest}); await loadList(); });
+async function saveDCP(nm) {                             // a profile as a .dcp file
+  const r = await fetch('/api/dcp?name=' + encodeURIComponent(nm));
+  if (!r.ok) { log(`${nm} is not ours to share. Pick another profile`, 'bad'); return; }
+  const a = document.createElement('a'), name = `Sony DSC-F828 3ch - ${nm}.dcp`;
+  a.href = URL.createObjectURL(await r.blob()); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  log(`Downloaded ${name}`, 'ok'); }
+$('#dcpdl').addEventListener('click', () => saveDCP($('#dcp').selectedOptions[0].textContent.split(' (')[0]));
+F828Pages.help($('#help'), {web: false, base: '/', dcp: saveDCP});
 $('#install').addEventListener('click', async () => {
   if (!confirm('Copy the F828 3ch profiles into Camera Raw\'s profile folder (own subfolder "F828 RGBE 3ch")? Restart Lightroom / Photoshop afterwards.')) return;
   const r = await post('/api/install_profiles'); log(r.error ? r.error : `Installed ${r.installed.length} profiles → ${r.folder}`, r.error ? 'bad' : 'ok'); });
 $('#revealProf').addEventListener('click', () => post('/api/reveal', {path: cfg.acr_profiles}).then(r => r.error && log('Not installed yet.', 'bad')));
 
-async function convert(paths) {
-  if (!paths.length) return;
-  const items = paths.map(p => ({...(picks[p] && (wbMode === 'pick' || paths.length > 1) ? {path: p, n: picks[p], wbname: wbName(p)} : {path: p}), rot: rotOf(p)}));
-  const wb = wbMode === 'pick' ? 'asshot' : wbMode;
-  $('#one').disabled = $('#sel').disabled = true;
-  const proj = $('#proj').value, ev = +$('#xev').value || 0;
-  log(`Converting ${paths.length} → ${mode}, ${proj}${$('#half').checked ? ', half' : ''}${ev ? `, ${ev > 0 ? '+' : ''}${ev} EV` : ''}…`);
+async function convert(paths) {                          // one photo per request, so the card shows real progress and Stop works
+  if (!paths.length || converting) return;
+  const own = p => picks[p] && (wbMode === 'pick' || curPath !== p);      // a photo's own white balance, unless a preset is chosen for the one on screen
+  const items = paths.map(p => ({...(own(p) ? {path: p, n: picks[p], wbname: wbName(p)} : {path: p}), rot: rotOf(p)}));
+  const set = {wb: wbMode === 'pick' ? 'asshot' : wbMode, mode, proj: $('#proj').value, dcp: $('#dcp').value, half: $('#half').checked,
+    distortion: $('#distort').checked, ca: $('#ca').checked, defringe: $('#pf').checked, denoise: dnAmt()};
+  const N = items.length, errs = [], dsts = []; let ok = 0, old = 0, k = 0; converting = true; stopSaving = false; selCount();
   try {
-    const j = await post('/api/convert', {items, wb, mode, proj, ev, dcp: $('#dcp').value, half: $('#half').checked, lens: $('#lens').checked, denoise: dnAmt()});
-    if (j.error) { log(j.error, 'bad'); return; }
-    for (const x of j.results) {
-      const nm = x.path.split('/').pop();
-      if (x.error) log(`${nm}: ${x.error}`, 'bad');
-      else if (x.skipped) log(`${nm}: skipped, ${x.dst.split('/').pop()} exists`);
-      else { logLink(`${nm} → ${x.dst.split('/').pop()}  ${x.wb_K} K  ${x.shape[1]}×${x.shape[0]}  ${x.sec}s  neg ${x.neg}%  clip ${x.clip}%  dropped ${x.dropped}%`, x.dst);
-             const i = files.findIndex(f => f.path === x.path); if (i >= 0) { files[i].done = true; badges(i); } }
+    for (const it of items) {
+      if (stopSaving) break; k++; const nm = base(it.path), at = k;
+      cardSaving(k, N, nm, 0, 'starting'); const w = watch((f, what) => { if (converting && at === k) cardSaving(at, N, nm, f, what); }); let x;
+      try { const j = await post('/api/convert', {...set, items: [it], job: w.job}); x = j.error ? {error: j.error} : j.results[0]; } catch (e) { x = {error: "the app's server does not answer"}; } finally { w.stop(); }
+      if (x.error) { errs.push(`${nm}: ${x.error}`); log(`${nm}: not saved, ${x.error}`, 'bad'); continue; }
+      dsts.push(x.dst); const i = files.findIndex(f => f.path === it.path); if (i >= 0) { files[i].done = true; badges(i); }
+      if (x.skipped) { old++; logLink(`${nm}: already saved with these settings`, x.dst); }
+      else { ok++; logLink(`Saved ${base(x.dst)} (${x.sec} s)`, x.dst, `${x.wb_K} K · ${x.shape[1]}×${x.shape[0]} · negative ${x.neg} % · clipped ${x.clip} % · dropped colour ${x.dropped} %`); }
     }
-  } finally { $('#one').disabled = $('#sel').disabled = false; }
+  } finally {
+    converting = false; selCount(); const dirs = [...new Set(dsts.map(d => d.replace(/\/[^/]*$/, '')))];
+    cardDone({ok, old, errs, left: N - ok - old - errs.length, where: dirs.length > 1 ? `${dirs.length} folders` : dirs.length ? dirs[0].split('/').slice(-2).join(' / ') : '', whereFull: dirs.join('\n'),
+      action: 'Show in Finder', onAction: () => post('/api/reveal', {path: dsts[0]})});
+  }
 }
-$('#one').addEventListener('click', () => cur >= 0 && convert([files[cur].path]));
 $('#sel').addEventListener('click', () => convert([...selected]));
-function log(s, cls) { const ph = $('#log .dim'); if (ph) ph.remove(); const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = s; $('#log').prepend(d); }
-function logLink(s, path) { const ph = $('#log .dim'); if (ph) ph.remove(); const d = document.createElement('div'); d.className = 'ok'; d.textContent = s + '  ';
-  const a = document.createElement('a'); a.textContent = 'show'; a.onclick = () => post('/api/reveal', {path}); d.appendChild(a); $('#log').prepend(d); }
+function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim'); if (ph) ph.remove(); const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = s; $('#log').prepend(d); }
+function logLink(s, path, title = '') { const ph = $('#log .dim'); if (ph) ph.remove(); const d = document.createElement('div'); d.className = 'ok'; d.title = title; d.textContent = s + '  ';
+  const a = document.createElement('a'); a.textContent = 'Show'; a.onclick = () => post('/api/reveal', {path}); d.appendChild(a); $('#log').prepend(d); }
 document.addEventListener('keydown', e => {
   if (['INPUT', 'SELECT'].includes(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
   if (view !== 'photo') return;
@@ -818,94 +611,11 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'z' || e.key === 'Z') && $('#prev').naturalWidth) { e.preventDefault(); if (Z.fit) zoomTo(1); else { Z.fit = true; applyZ(); } }
   if ((e.key === '+' || e.key === '=') && $('#prev').naturalWidth) { e.preventDefault(); zoomTo(Z.r * 1.5); }
   if (e.key === '-' && $('#prev').naturalWidth) { e.preventDefault(); zoomTo(Z.r / 1.5); }
-  if (e.key === ' ' && cur >= 0) { e.preventDefault(); toggleSel(cur, !selected.has(files[cur].path)); }
+  if (e.key === ' ' && cur >= 0 && !e.target.closest?.('button, summary, a')) { e.preventDefault(); toggleSel(cur, !selected.has(files[cur].path)); }
 });
 
 // ---------------- Tech view ----------------
-const COLS = {R: '#e0564a', G: '#5cc45c', B: '#4f86e8', E: '#2fc6b0'};
-function plot(canvas, series, opt = {}) {
-  const dpr = devicePixelRatio || 1, W = canvas.clientWidth, H = opt.h || 240;
-  canvas.width = W * dpr; canvas.height = H * dpr; canvas.style.height = H + 'px';
-  const g = canvas.getContext('2d'); g.scale(dpr, dpr);
-  const pad = {l: 34, r: 10, t: 8, b: 22}, x0 = opt.x0 || 380, x1 = opt.x1 || 730;
-  let y0 = opt.y0 ?? Math.min(0, ...series.flatMap(s => s.y)), y1 = opt.y1 ?? Math.max(...series.flatMap(s => s.y)) * 1.05;
-  const X = x => pad.l + (x - x0) / (x1 - x0) * (W - pad.l - pad.r), Y = y => H - pad.b - (y - y0) / (y1 - y0) * (H - pad.t - pad.b);
-  g.strokeStyle = '#2a2a2a'; g.fillStyle = '#777'; g.font = '10px -apple-system, sans-serif'; g.lineWidth = 1;
-  for (let x = Math.ceil(x0 / 50) * 50; x <= x1; x += 50) { g.beginPath(); g.moveTo(X(x), pad.t); g.lineTo(X(x), H - pad.b); g.stroke(); g.fillText(x, X(x) - 9, H - 7); }
-  const step = (y1 - y0) > 1.5 ? 0.5 : 0.2;
-  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) { g.beginPath(); g.moveTo(pad.l, Y(y)); g.lineTo(W - pad.r, Y(y)); g.stroke(); g.fillText(y.toFixed(1), 4, Y(y) + 3); }
-  if (y0 < 0) { g.strokeStyle = '#555'; g.beginPath(); g.moveTo(pad.l, Y(0)); g.lineTo(W - pad.r, Y(0)); g.stroke(); }
-  if (opt.band) { g.fillStyle = 'rgba(47,198,176,.08)'; g.fillRect(X(opt.band[0]), pad.t, X(opt.band[1]) - X(opt.band[0]), H - pad.t - pad.b); }
-  for (const s of series) {
-    g.strokeStyle = s.c; g.lineWidth = s.w || 2; g.setLineDash(s.dash || []); g.beginPath();
-    s.y.forEach((v, i) => { const xx = X(s.x[i]), yy = Y(v); i ? g.lineTo(xx, yy) : g.moveTo(xx, yy); }); g.stroke();
-  }
-  g.setLineDash([]);
-}
-function legend(items) { return '<div class="legend">' + items.map(([c, t, dash]) => `<span><i style="background:${dash ? 'repeating-linear-gradient(90deg,' + c + ' 0 4px,transparent 4px 7px)' : c}"></i>${t}</span>`).join('') + '</div>'; }
-function mtable(m, rows, cols, hl) {
-  const mx = Math.max(...m.flat().map(Math.abs));
-  return `<table class="t"><tr><th></th>${cols.map(c => `<th>${c}</th>`).join('')}</tr>` + m.map((r, i) => `<tr><td>${rows[i]}</td>${r.map(v => {
-    const a = Math.min(1, Math.abs(v) / mx) * .55; const bg = v >= 0 ? `rgba(63,181,138,${a})` : `rgba(217,83,79,${a})`;
-    return `<td style="background:${hl ? bg : 'none'}">${(+v).toFixed(3)}</td>`; }).join('')}</tr>`).join('') + '</table>';
-}
-async function drawTech() {
-  if (!tech) tech = await (await fetch('/api/tech')).json();
-  const T = $('#tech'), s = tech.ssf, proj = $('#proj').value, pj = tech.projections[proj] || tech.projections.adobe;
-  if (!s) { T.innerHTML = '<p class="note">No sensitivity estimate yet: run scripts/ssf_estimate.py.</p>'; return; }
-  const wl = s.wl, ch = ['R', 'G', 'B', 'E'];
-  const sim = s.simulation, simCols = Object.keys(sim[0]).filter(k => !['light', 'CCT'].includes(k));
-  const charts = tech.charts || [];
-  const cmfFits = s.luther_fit, lr = s['luther_residual_%'];
-  T.innerHTML = `
-  <h2>How the 4 sensor channels become 3</h2>
-  <p class="note">${esc(s.note)} Peaks ${Object.entries(s.peaks_nm).map(([k, v]) => k + ' ' + v + ' nm').join(', ')}; UV cut ≈ ${s.envelope_nm.uv_cut} nm, IR cut ≈ ${s.envelope_nm.ir_cut} nm. Shaded band = Sony's patent range for the emerald peak (480–570 nm).</p>
-  <div class="cards">
-    <div class="card"><h3>1 · F828 sensitivities: estimated (solid) vs measured, Lelong 2008 (dashed)</h3><canvas id="c1"></canvas>
-      ${legend([...ch.map(c => [COLS[c], c === 'E' ? 'E (emerald)' : c]), ['#999', 'measured at ONERA (Lelong et al. 2008, Sensors 8:3557, Fig. 3b), traced; each scaled to the estimate', 1]])}
-      <p class="note">Both predict your chart raws equally well (rel. rms 7.5–8.1 %), so the shapes agree; the measured curves' channel heights do not match this camera's white balance, so they are shown scaled.</p></div>
-    <div class="card"><h3>2 · The DNG's 3 channels: P × (white-balanced 4ch) · ${esc(tech.labels[proj] || proj)}</h3><canvas id="c2"></canvas>
-      ${legend([[COLS.R, 'virtual R'], [COLS.G, 'virtual G'], [COLS.B, 'virtual B'], ['#666', 'original 4ch (faint)']])}</div>
-    <div class="card"><h3>3 · 4 → 3 projection matrix P (rows = DNG channels)</h3>${mtable(pj.P, ['R′', 'G′', 'B′'], ch, true)}
-      <p class="note">Each DNG channel is a weighted sum of the white-balanced R, G, B, E. Green = adds, red = subtracts. The one direction P discards is its null space.</p>
-      <h3 style="margin-top:10px">DNG matrix M (ForwardMatrix, 3ch → XYZ D50) · noise gain ${pj.noise_gain}</h3>${mtable(pj.M, ['X', 'Y', 'Z'], ['R′', 'G′', 'B′'], false)}
-      <p class="note">M·P = the 3×4 matrix Camera Raw would use on the 4 channels (Adobe projection: exactly Adobe's ForwardMatrix).</p></div>
-    <div class="card"><h3>4 · Luther condition: best fit to the CIE colour-matching functions</h3><canvas id="c4"></canvas>
-      ${legend([['#ddd', 'CIE x̄ ȳ z̄'], [COLS.E, '4 channels', 1], ['#d9a441', 'DNG 3ch (Adobe)', 1], ['#c77dff', 'DNG 3ch (optimised, daylight)', 1]])}
-      <table class="t" style="margin-top:8px"><tr><th>Curves</th><th>misfit to x̄ȳz̄ (%)</th></tr>
-      ${Object.entries(lr).map(([k, v]) => `<tr${v === Math.min(...Object.values(lr)) ? ' class="best"' : ''}><td>${esc(k)}</td><td>${v.toFixed(1)}</td></tr>`).join('')}</table>
-      <p class="note">0 % = a perfect colorimeter. The emerald channel lowers the misfit by about a third, but only a high-gain (noisy) matrix uses all of it.</p></div>
-  </div>
-
-  <h2>Simulated colour error (ΔE00 mean / p90)</h2>
-  <p class="note">${s.n_reflectances} reflectances under each light, using the estimated curves. Each variant gets its own best white-preserving matrix for that light. The "optimised" projection here is the daylight one, scored under every light. Noise-free: real photos add noise.</p>
-  <div class="card"><table class="t"><tr><th>Light</th><th>CCT</th>${simCols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>
-    ${sim.map(r => { const best = Math.min(...simCols.map(c => r[c].mean)); return `<tr><td>${esc(r.light)}</td><td>${r.CCT} K</td>${simCols.map(c => `<td${r[c].mean === best ? ' style="color:var(--acc)"' : ''}>${r[c].mean.toFixed(2)} / ${r[c].p90.toFixed(2)}</td>`).join('')}</tr>`; }).join('')}
-  </table></div>
-
-  <h2>Measured on the test charts (ΔE00 mean / p90, leave-one-out fits)</h2>
-  <p class="note">Real raws, reference = i1Pro 3 readings of the charts under the daylight measured at the shoot (296, 297). Includes the shots' own errors (uneven light, gloss).</p>
-  <div class="card"><table class="t"><tr><th>Shot</th>${charts.length ? Object.keys(charts[0]).filter(k => charts[0][k] && charts[0][k].mean !== undefined).map(k => `<th>${esc(k)}</th>`).join('') : ''}</tr>
-    ${charts.map(r => `<tr><td>${esc(r.shot)} · ${esc(r.chart)} · ${r.n_patches}</td>${Object.keys(r).filter(k => r[k] && r[k].mean !== undefined).map(k => `<td>${r[k].mean.toFixed(2)} / ${r[k].p90.toFixed(2)}</td>`).join('')}</tr>`).join('')}
-  </table></div>
-
-  <h2>Fit quality of the estimate</h2>
-  <div class="card"><table class="t"><tr><th>Channel</th><th>peak nm</th><th>fit error (rel. rms %)</th><th>Passport predicted from SG (%)</th></tr>
-    ${ch.map(c => `<tr><td style="color:${COLS[c]}">${c}</td><td>${s.peaks_nm[c]}</td><td>${s.fit[c]['fit_rel_rms_%']}</td><td>${s.fit[c]['passport_predicted_from_SG_rel_rms_%']}</td></tr>`).join('')}
-  </table><p class="note">Model: two Gaussians per channel × a shared UV/IR-cut edge, fitted to ${s.n_patches} chart patches. An estimate, not a monochromator measurement: treat shapes beyond the main peaks as uncertain.</p></div>`;
-  const S4 = s.S4, xs = wl;
-  const meas = tech.measured ? tech.measured.S4.map((y, i) => { const k = Math.max(...S4[i]) / Math.max(...y); return {x: xs, y: y.map(v => v * k), c: COLS[ch[i]], dash: [5, 3], w: 1.5}; }) : [];
-  plot($('#c1'), [...S4.map((y, i) => ({x: xs, y, c: COLS[ch[i]]})), ...meas], {y0: 0, band: [480, 570]});
-  const S3 = pj.S3 || s.S3_virtual;
-  plot($('#c2'), [...S4.map((y, i) => ({x: xs, y: y.map(v => v / Math.max(...S4.flat())), c: '#3a3a3a', w: 1})),
-                   ...S3.map((y, i) => ({x: xs, y, c: COLS[ch[i]]}))]);
-  const cmf = s.cmf, mxc = Math.max(...cmf.flat());
-  const n = a => a.map(r => r.map(v => v / mxc));
-  plot($('#c4'), [...n(cmf).map(y => ({x: xs, y, c: '#ddd', w: 2})),
-                   ...n(cmfFits['4 channels']).map(y => ({x: xs, y, c: COLS.E, dash: [5, 3], w: 1.5})),
-                   ...n(cmfFits['DNG 3ch, Adobe projection']).map(y => ({x: xs, y, c: '#d9a441', dash: [5, 3], w: 1.5})),
-                   ...n(cmfFits['DNG 3ch, optimised projection']).map(y => ({x: xs, y, c: '#c77dff', dash: [2, 3], w: 1.5}))]);
-}
+async function drawTech() { if (!tech) { tech = await (await fetch('/api/tech')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 init();
 </script>

@@ -25,6 +25,10 @@ def srat(v, d=10000): return [(int(round(x * d)), d) for x in np.ravel(v)]
 
 
 def write_dcp(path, tags):
+    with open(path, 'wb') as f: f.write(dcp_bytes(tags))
+
+
+def dcp_bytes(tags):
     """DCP = TIFF-like file, magic 'IIRC'. tags: [(tag, type, values)]."""
     T = sorted(tags, key=lambda t: t[0])
 
@@ -43,8 +47,7 @@ def write_dcp(path, tags):
     for tag, typ, val in T:
         rb, cnt = enc(typ, val)
         ent += struct.pack('<HHI', tag, typ, cnt) + (rb.ljust(4, b'\0') if len(rb) <= 4 else struct.pack('<I', offs[tag]))
-    with open(path, 'wb') as f:
-        f.write(b'IIRC' + struct.pack('<I', 8) + struct.pack('<H', n) + ent + b'\0\0\0\0' + blob)
+    return b'IIRC' + struct.pack('<I', 8) + struct.pack('<H', n) + ent + b'\0\0\0\0' + blob
 
 
 def matrix_tags(cal, name, curve=LINEAR, fm21=None, ucm=UCM):
@@ -70,6 +73,18 @@ def table_tags(d):
     if 'BaselineExposureOffset' in d: t += [(51109, 10, srat(d['BaselineExposureOffset']))]
     if 'DefaultBlackRender' in d: t += [(51110, 4, [int(d['DefaultBlackRender'][0])])]
     return t
+
+
+DOWNLOADS = ('Calibrated', 'Calibrated linear', 'Real SOOC', 'Standard SOOC')
+
+
+def download(name):
+    """The apps' Profile choices as DCP bytes: the same matrices, tables and curve the converter embeds in the DNG."""
+    import wbcal
+    if name.startswith('Calibrated'):                            # no curve = Camera Raw's own, as in the DNG
+        return dcp_bytes(matrix_tags(wbcal.calibration('adobe'), 'F828 ' + name, LINEAR if name.endswith('linear') else None))
+    d = dcp_read.read(dict(config.looks())[name])
+    return dcp_bytes(matrix_tags(wbcal.calibration('adobe', look=True), profile_name(d, name), d.get('ToneCurve')) + table_tags(d))
 
 
 def chart_fit(P, M, lam=0.02):
