@@ -243,7 +243,7 @@ def profile_tags(dcp_path, name):
     return t
 
 
-VERSION = 3        # written in the DNG's ImageDescription; raised when the same settings give different pixels (3: per-colour CA, new defringe)
+VERSION = 5        # written in the DNG's ImageDescription; raised when the same settings give different pixels (4-5: new defringe)
 
 
 def dng_info(path):
@@ -265,26 +265,50 @@ def same_settings(info, n, rotate):
         len(info.get('neutral_RGBE') or []) == 4 and np.allclose(info['neutral_RGBE'], n, atol=2e-4)
 
 
-def defringe3(a, half=False, strength=1.0, step=lambda f: None):
-    """Purple-fringe reduction on the white-balanced linear image (white = 1).
-
-    Everything is decided on smoothed copies, so noise cannot switch it on for single pixels: the smoothed blue-violet
-    excess over G, where it is stronger than around it (wide average: real blue / violet objects stay), next to something
-    much brighter and not cyan or red, is taken out of B and R. G is never touched. step(fraction): for a progress bar."""
-    from scipy.ndimage import uniform_filter, maximum_filter1d
-    a = np.asarray(a, np.float32); R = (1, 12, 2, 6) if half else (2, 24, 4, 12)
-    done = [0]
-    def tell(x): done[0] += 1; step(done[0] / 8); return x      # after each of the 7 filters
-    box = lambda x, r: tell(uniform_filter(uniform_filter(x, 2 * r + 1, mode='nearest'), 2 * r + 1, mode='nearest'))
+def recover(a, asn):
+    """For the previews only: rebuild clipped highlights of the white-balanced 3-channel image, as raw apps do.
+    Green clips first (emerald and green), so near its limit it is taken from red and blue; where those clip too, neutral."""
     ss = lambda x, lo, hi: (lambda t: t * t * (3 - 2 * t))(np.clip((x - lo) / (hi - lo), 0, 1))
-    r, g, b = (box(a[..., k], R[0]) for k in range(3))
-    y = 0.2126 * r + 0.7152 * g + 0.0722 * b; yp = np.maximum(y, 0) + 0.01
-    top = tell(maximum_filter1d(maximum_filter1d(y, 2 * R[3] + 1, axis=0, mode='nearest'), 2 * R[3] + 1, axis=1, mode='nearest'))
+    a = np.array(a, np.float32); r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    g += ss(g, 0.8, 0.95) * np.maximum(0.5 * (r + b) - g, 0)
+    t = ss(np.minimum(r * asn[0], b * asn[2]), 0.85, 1.0)[..., None]
+    return a + t * (a.mean(-1, keepdims=True) - a)
+
+
+def defringe3(a, half=False, strength=1.0, step=lambda f: None):
+    """Purple-fringe reduction on the white-balanced linear image (green clips at 1; red and blue go on above it).
+
+    An edge pixel is a mix of its two sides, so it cannot be more blue-violet than both. On the dark side of sharp edges,
+    B and R above G by more than the bright side's own colour, or than the dark object's further in, are taken down to that.
+    Looked for on a copy whose blown green is rebuilt from R and B, as raw apps do when they recover highlights: thin wires
+    against a white sky show their fringe only there. Slow gradients (clouds) and red or cyan edges are left alone. The
+    mask is smooth, so noise cannot switch it on for single pixels; G is never touched. step(fraction): for a progress bar."""
+    from scipy.ndimage import uniform_filter, maximum_filter1d
+    a = np.asarray(a, np.float32); edge, near, wide = (2, 6, 12) if half else (4, 12, 24)
+    done = [0]
+    def tell(x): done[0] += 1; step(done[0] / 19); return x    # after each of the 18 filters
+    b1 = lambda x, r: uniform_filter(x, 2 * r + 1, mode='nearest')
+    small = lambda x: tell(b1(x, 1)); box = lambda x: tell(b1(b1(x, wide), wide))
+    top = lambda x, r: tell(maximum_filter1d(maximum_filter1d(x, 2 * r + 1, axis=0, mode='nearest'), 2 * r + 1, axis=1, mode='nearest'))
+    ss = lambda x, lo, hi: (lambda t: t * t * (3 - 2 * t))(np.clip((x - lo) / (hi - lo), 0, 1))
+    R, G, B = (np.maximum(a[..., k], 0) for k in range(3))
+    known = 1 - small(ss(G, 0.8, 0.95))                 # near the clip the sky's colour means nothing
+    blown = ss(G, 0.93, 1.0); G = G + blown * np.maximum(0.5 * (R + B) - G, 0)
+    lines = lambda x: x if half else 0.5 * (x + b1(x, 1))
+    r, g, b = (tell(lines(x)) for x in (R, G, B))     # lightly: more would wash out lines 1-2 px wide
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b; yp = y + 0.01; far = top(y, near)
+    dark = np.maximum(ss(top(y, edge) / yp, 1.12, 1.4), ss(far / yp, 1.8, 2.8))    # a sharp edge close by, or a much brighter area near
     eb, er = (b - g) / yp, (r - g) / yp                 # colour excess relative to the local brightness
-    exb = np.maximum(eb - np.maximum(box(eb, R[1]), 0), 0); exr = np.maximum(er - np.maximum(box(er, R[1]), 0), 0)
-    m = box(ss(top, 0.05, 0.15) * ss(top / yp, 1.3, 2.5), R[2]) * ss(exb, 0.03, 0.12) * ss(er, -0.25, -0.05) * ss(eb - er, -0.05, 0.05)
-    out = a.copy()
-    out[..., 0] -= strength * m * np.minimum(exr, exb) * yp; out[..., 2] -= strength * m * exb * yp
+    q = ss(y / np.maximum(top(y, wide), 1e-3), 0.5, 0.75); wb, wd = q * (1 - dark), (1 - q) * (1 - dark)   # the two sides, away from the edge
+    nb, nd = box(wb), box(wd)
+    def own(e):                                         # their colour excess: mean of the bright side, dominant one of the dark side
+        e = known * np.maximum(e, 0); d = wd * e
+        return np.maximum(box(wb * e) / (nb + 1e-3), box(d * e) / (box(d) + 0.04 * nd + 1e-3))
+    ob, om = own(eb), own(er)
+    red = 0.35 * top(blown, near)                       # beside a blown area red clips last, so fringes there lean to pink
+    m = strength * small(top(ss(far, 0.1, 0.25) * dark, 1)) * ss(eb - ob, 0.02, 0.09) * ss(er, -0.3, -0.08) * ss(eb - er + red, -0.15, -0.03)
+    Y = 0.2126 * R + 0.7152 * G + 0.0722 * B; out = a.copy()
+    out[..., 0] -= m * np.maximum(R - G - om * Y, 0); out[..., 2] -= m * np.maximum(B - G - ob * Y, 0)
     return out
 
 

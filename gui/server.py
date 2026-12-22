@@ -129,16 +129,18 @@ def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, def
            full=False, step=lambda f, what: None, start=0.5):
     """The preview before exposure, for the GPU view: linear sRGB, plus the fully denoised version when asked for
     (the app blends them by the Amount), and the luminance median / 99.5th percentile that Auto exposure uses."""
-    Mr, _ = wbcal.render_matrix(wbcal.calibration(proj), n)
+    cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n); asn = wbcal.as_shot(cal, n)
     xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj)); y = xyz[..., 1]
-    stats = (float(np.percentile(y, 50)), float(np.percentile(y, 99.5)))
+    cam = lambda x: np.einsum('ij,hwj->hwi', np.linalg.inv(M), x)      # XYZ -> the DNG's white-balanced 3 channels
+    ok = y[cam(xyz)[..., 1] < 0.93]                       # blown areas are lost anyway: Auto does not darken the photo for them
+    stats = (float(np.percentile(y, 50)), float(np.percentile(ok if ok.size > y.size / 100 else y, 99.5)))
     to = lambda x: _fit(x, width, rot)                    # x is already linear sRGB
     def finish(xyz, a=start, b=0.9):                       # a..b: its part of the progress bar; defringe as in the DNG's pixels, then its distortion opcode
         if defringe:
             tell = lambda f: step(a + (b - a) * f, 'Removing purple fringing'); tell(0)
-            M, _ = wbcal.scene_fm(wbcal.calibration(proj), n)      # the DNG's white-balanced 3 channels <-> XYZ
-            xyz = np.einsum('ij,hwj->hwi', M, F.defringe3(np.einsum('ij,hwj->hwi', np.linalg.inv(M), xyz), half=not full, step=tell))
-        s = np.einsum('ij,hwj->hwi', XYZ_D50_TO_SRGB, xyz).astype(np.float32)
+            c = F.defringe3(cam(xyz), half=not full, step=tell)
+        else: c = cam(xyz)
+        s = np.einsum('ij,hwj->hwi', XYZ_D50_TO_SRGB @ M, F.recover(c, asn)).astype(np.float32)
         return to(L.warp_preview(s, focal) if focal else s)
     den = None; mid = start
     if want_dn:
@@ -152,7 +154,7 @@ def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, def
 
 
 def render(img, n, proj='adobe', ev=None, width=1400, dn=0.0, key=None, rot=0):
-    Mr, _ = wbcal.render_matrix(wbcal.calibration(proj), n)          # as Camera Raw renders the DNG at As Shot
+    cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n)          # as Camera Raw renders the DNG at As Shot
     xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj))
     if dn > 0:                                         # neural denoise preview (XYZ in, so M = I); full result cached
         import neural_dn
@@ -160,6 +162,7 @@ def render(img, n, proj='adobe', ev=None, width=1400, dn=0.0, key=None, rot=0):
         if k not in _dncache:
             _dncache.clear(); _dncache[k] = neural_dn.denoise(xyz, np.eye(3), 1.0)
         xyz = xyz + dn * (_dncache[k] - xyz)
+    xyz = np.einsum('ij,hwj->hwi', M, F.recover(np.einsum('ij,hwj->hwi', np.linalg.inv(M), xyz), wbcal.as_shot(cal, n)))
     rgb = np.einsum('ij,hwj->hwi', XYZ_D50_TO_SRGB, xyz)
     if ev is None:                                     # auto: median luminance -> 0.18, capped so highlights don't blow
         y = xyz[..., 1]; g = 0.18 / max(np.percentile(y, 50), 1e-4); g = min(g, 0.98 / max(np.percentile(y, 99.5), 1e-4))

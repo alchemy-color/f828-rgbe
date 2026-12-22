@@ -201,13 +201,18 @@ true 496), over-subtracting R and G so shadows turn blue. The converter takes th
   separate them. Model: a point at G radius r is found at r(1 + k1 + k3 r² + k5 r⁴), r = 1 at the half diagonal, fitted on
   177 raws at six focal lengths and interpolated in log f; on held-out photos at most 0.12 px is left. Emerald needs almost
   no shift. Distortion (lensfun, smoothed) is a DNG `WarpRectilinear` opcode, the same for all planes. `--no-lens` skips both.
-- **Purple fringing** is blur, not a shift. `--defringe` works on smoothed copies of the white-balanced channels: where
-  blue exceeds green relative to brightness, beyond the wide surroundings and only beside something much brighter, the
-  excess is taken out of B and R. Green is untouched.
+- **Purple fringing** is blur, not a shift. An edge pixel is a mix of its two sides, so it cannot be more blue-violet
+  than both. On the dark side of sharp edges, `--defringe` takes B and R above green down to the bright side's own colour
+  excess, or the dark object's further in, whichever is larger. It looks for the fringe on a copy whose clipped green is
+  rebuilt from red and blue, because thin wires against a blown sky show theirs only there. Slow gradients such as clouds
+  are left alone and green is untouched. Limits: a few hairlines in the brightest sky keep a trace of pink, and tiny
+  violet details on white can lose some colour.
 - **Highlights past raw clip.** Raw green clips first. Each DNG channel mixes all four raw channels, so it keeps
   rising on the unclipped ones and reaches white only when they clip too: 0.95 EV later in daylight, 0.41 EV under
   tungsten (the Passport's white patch through each bracket). Detail survives there, but green is low (up to ~40 % at
   the top), so the brightest neutrals can lean magenta. Camera Raw on the SRF clips at green instead.
+- **Blown areas in the previews.** Both apps rebuild clipped green from red and blue for display and fade to neutral where
+  those clip too, and Auto exposure ignores blown areas. The DNG keeps the plain values: rebuilding is the raw app's job.
 - The Daylight preset comes from one photo; a grey-card shot would confirm it.
 - **Camera Raw's "As Shot" on the original SRF is off.** With the camera's custom white balance set on a white card,
   Camera Raw reads As Shot as 5450 K / +30 and renders a yellow image; a grey picked in the same frame gives

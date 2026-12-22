@@ -222,11 +222,11 @@ function toneApply(o, i, T) {   // Adobe RGB tone: curve on max and min, the mid
 // rises along an exponential that starts with the curve's own slope and reaches white exactly at the photo's raw maximum,
 // so every highlight keeps some separation and only clipped raw is white. Stored as a table: scene value -> the curve
 // input that gives that output (inverse curve), plus a gentle fade of colour towards white near the top.
-function shoulderLUT(pf, A, nc, src, cam, n, N) {
+function shoulderLUT(pf, A, px, v3, N) {
   const cv = pf.curve, c = x => cv ? cv[Math.max(0, Math.min(4096, Math.round(x * 4096)))] : Math.min(1, x);
   const inv = o => { if (!cv) return o; let lo = 0, hi = 4096; while (lo < hi) { const mid = (lo + hi) >> 1; if (cv[mid] < o) lo = mid + 1; else hi = mid; } return lo / 4096; };
   const ck = 0.72, k = inv(ck), sk = Math.max(0.05, (c(k + 0.01) - c(k - 0.01)) / 0.02);
-  const ms = new Float32Array(Math.ceil(N / 7)); let mi = 0; for (let i = 0; i < N; i += 7) { let m = 0; for (let q = 0; q < 3; q++) { let s = 0; for (let cc = 0; cc < nc; cc++) s += A[q][cc] * (cam ? src[i * 3 + cc] : src[i * 4 + cc] / n[cc]); m = Math.max(m, s * pf.gain); } ms[mi++] = m; }
+  const ms = new Float32Array(Math.ceil(N / 7)); let mi = 0; for (let i = 0; i < N; i += 7) { let m = 0; px(i); for (let q = 0; q < 3; q++) m = Math.max(m, (A[q][0] * v3[0] + A[q][1] * v3[1] + A[q][2] * v3[2]) * pf.gain); ms[mi++] = m; }
   ms.sort(); const S = Math.max(k * 1.5, ms[Math.floor(0.9995 * (ms.length - 1))]);
   const r = sk * (S - k) / (1 - ck); let a = 1e-4;
   if (r > 1.0001) { a = 1; for (let it = 0; it < 80; it++) { const ea = Math.exp(-a), g = a / (1 - ea) - r, d = (1 - ea - a * ea) / (1 - ea) ** 2; a = Math.max(1e-4, a - g / d); } }
@@ -235,22 +235,33 @@ function shoulderLUT(pf, A, nc, src, cam, n, N) {
     const u = Math.min(1, Math.max(0, ((o - ck) / (1 - ck) - 0.5) / 0.5)); d[q] = 0.5 * u * u * (3 - 2 * u); }
   return {k, S, y, d, n: NN};
 }
+// Previews only: clipped highlights of the white-balanced 3 channels rebuilt, as raw apps do (f828_to_3ch.recover)
+const ssR = (x, lo, hi) => { const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
+function recover(v, a) {
+  v[1] += ssR(v[1], 0.8, 0.95) * Math.max(0.5 * (v[0] + v[2]) - v[1], 0);
+  const t = ssR(Math.min(v[0] * a[0], v[2] * a[2]), 0.85, 1); if (t > 0) { const m = (v[0] + v[1] + v[2]) / 3; for (let k = 0; k < 3; k++) v[k] += t * (m - v[k]); }
+}
 // The per-photo setup of a profile render (shared by the CPU loop below and the WebGL renderer in gpu.js):
 // matrix to ProPhoto, auto exposure, highlight shoulder table.
 export let AUTO_HI = 0.92; export const setAutoHi = v => { AUTO_HI = v; };
 export function renderPlan(C, L, proj, n, cam, prof) {
   let pf = profileOf(C, proj, n, prof); const N = L.w * L.h;
-  const pre = pf.p, {M} = cam ? {M: sceneFM(C, pre, n).FM} : renderMatrix(C, pre, n), A = mm(XYZ_D50_TO_PP, M), nc = cam ? 3 : 4, src = cam || L.img;
+  const pre = pf.p, a3 = asShot(pre, n), A = mm(XYZ_D50_TO_PP, sceneFM(C, pre, n).FM), nc = cam ? 3 : 4, src = cam || L.img;
+  const B = cam ? null : mm(mm(diag(a3.map(v => 1 / v)), pre.P), diag(pre.n_ref.map(v => 1 / v)));      // 4 raw channels -> the DNG's white-balanced 3
+  const v3 = [0, 0, 0], px = i => {                                                                     // pixel i as white-balanced 3 channels, highlights rebuilt; returns its green before that
+    if (B) { const o = i * 4; for (let k = 0; k < 3; k++) v3[k] = B[k][0] * src[o] + B[k][1] * src[o + 1] + B[k][2] * src[o + 2] + B[k][3] * src[o + 3]; } else { v3[0] = src[i * 3]; v3[1] = src[i * 3 + 1]; v3[2] = src[i * 3 + 2]; }
+    const g = v3[1]; recover(v3, a3); return g; };
   if (prof.auto) {   // auto exposure (preview): scene luminance before the tone curve; median -> 18 %, the shoulder keeps highlights
     // mid-tones to 18 %, but the brightest 0.5 % (brightest channel) may only reach AUTO_HI of the tone curve's output,
-    // so sunlit whites keep their texture instead of piling up in the shoulder
-    const ys = [], ms = [], yr = PP_TO_XYZ[1];
-    for (let i = 0; i < N; i += 11) { let y = 0, mx = 0; for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); s = Math.max(0, s); y += yr[k] * s; mx = Math.max(mx, s); } ys.push(y * pf.gain); ms.push(mx * pf.gain); }
+    // so sunlit whites keep their texture instead of piling up in the shoulder. Blown areas do not count: they are lost anyway
+    let ys = [], ms = [], all = [], yr = PP_TO_XYZ[1];
+    for (let i = 0; i < N; i += 11) { const g = px(i); let y = 0, mx = 0; for (let k = 0; k < 3; k++) { const s = Math.max(0, A[k][0] * v3[0] + A[k][1] * v3[1] + A[k][2] * v3[2]); y += yr[k] * s; mx = Math.max(mx, s); } ys.push(y * pf.gain); all.push(mx * pf.gain); if (g < 0.93) ms.push(mx * pf.gain); }
+    if (ms.length < all.length / 100) ms = all;
     const cv = pf.curve, hiIn = cv ? Math.max(1, cv.findIndex(v => v >= AUTO_HI)) / 4096 : AUTO_HI;
     const m = percentile(ys, 50), h = percentile(ms, 99.5), e = Math.max(-3, Math.min(4, Math.min(Math.log2(0.18 / Math.max(m, 1e-5)), Math.log2(hiIn / Math.max(h, 1e-5)))));
     prof = {...prof, ev: (prof.ev || 0) + Math.round(e * 10) / 10}; pf = profileOf(C, proj, n, prof);
   }
-  return {pf, prof, A, nc, src, sh: pf.shoulder ? shoulderLUT(pf, A, nc, src, cam, n, N) : null};
+  return {pf, prof, A, B, a3, px, v3, nc, src, sh: pf.shoulder ? shoulderLUT(pf, A, px, v3, N) : null};
 }
 export const PP_TO_SRGB_M = PP_TO_SRGB;
 export function render(C, L, proj, n, ev = null, rot = 0, cam = null, prof = null) {
@@ -258,9 +269,9 @@ export function render(C, L, proj, n, ev = null, rot = 0, cam = null, prof = nul
   let pf = plan && plan.pf;
   const p = pf ? pf.p : C.projections[proj], N = L.w * L.h, rgb = new Float32Array(N * 3), Y = new Float32Array(N);
   if (pf) {
-    const {A, nc, src, sh} = plan; prof = plan.prof;
+    const {A, px, v3, sh} = plan; prof = plan.prof;
     for (let i = 0; i < N; i++) {
-      for (let k = 0; k < 3; k++) { let s = 0; for (let c = 0; c < nc; c++) s += A[k][c] * (cam ? src[i * 3 + c] : src[i * 4 + c] / n[c]); rgb[i * 3 + k] = Math.max(0, s * pf.gain); }
+      px(i); for (let k = 0; k < 3; k++) rgb[i * 3 + k] = Math.max(0, (A[k][0] * v3[0] + A[k][1] * v3[1] + A[k][2] * v3[2]) * pf.gain);
       if (sh) { const j = i * 3, m = Math.max(rgb[j], rgb[j + 1], rgb[j + 2]);
         if (m > sh.k) { const q = Math.min(sh.n - 1, Math.round((m - sh.k) / (sh.S - sh.k) * (sh.n - 1))), y = sh.y[q], d = sh.d[q], f = y / m;
           for (let c = 0; c < 3; c++) rgb[j + c] = rgb[j + c] * f * (1 - d) + y * d; } }
@@ -362,7 +373,7 @@ function opcodeList3(C, focal) {   // WarpRectilinear: lens distortion, the same
 }
 
 // Written in the DNG's ImageDescription; raised when the same settings give different pixels (as f828_to_3ch.VERSION)
-export const VERSION = 3;
+export const VERSION = 5;
 // Is this DNG (its first bytes) this converter's, made with the same white balance, rotation and version? The name tells the rest.
 export function sameSettings(buf, n, rotate) {
   try {
@@ -388,11 +399,11 @@ export function lensWarpRGB(rgb, w, h, focal, C) {   // preview of the DNG's dis
 }
 
 // Purple-fringe reduction on the white-balanced linear image, in place: f828_to_3ch.defringe3 (see there)
-function boxN(a, w, h, r) {        // scipy uniform_filter(2r+1, mode 'nearest') twice, in place
+function boxN(a, w, h, r, times = 2) {   // scipy uniform_filter(2r+1, mode 'nearest'), applied `times`, in place
   const n = 2 * r + 1, line = new Float32Array(Math.max(w, h));
   const run = (o, st, m) => { for (let i = 0; i < m; i++) line[i] = a[o + i * st]; let s = 0; for (let i = -r; i <= r; i++) s += line[Math.min(m - 1, Math.max(0, i))];
     for (let i = 0; i < m; i++) { a[o + i * st] = s / n; s += line[Math.min(m - 1, i + r + 1)] - line[Math.max(0, i - r)]; } };
-  for (let t = 0; t < 2; t++) { for (let y = 0; y < h; y++) run(y * w, 1, w); for (let x = 0; x < w; x++) run(x, w, h); }
+  for (let t = 0; t < times; t++) { for (let y = 0; y < h; y++) run(y * w, 1, w); for (let x = 0; x < w; x++) run(x, w, h); }
   return a;
 }
 function maxN(src, w, h, r) {      // running maximum, radius r, 'nearest' borders
@@ -404,18 +415,38 @@ function maxN(src, w, h, r) {      // running maximum, radius r, 'nearest' borde
 }
 export function defringeRGB(rgb, w, h, half) { for (const _ of defringeSteps(rgb, w, h, half)); return rgb; }
 export function* defringeSteps(rgb, w, h, half) {   // the same, yielding the fraction done after each filter, for a progress bar
-  const R = half ? [1, 12, 2, 6] : [2, 24, 4, 12], N = w * h, F = () => new Float32Array(N), ss = (x, lo, hi) => { const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
-  const ch = [], y = F(), m = F();
-  for (let k = 0; k < 3; k++) { const a = F(); for (let i = 0; i < N; i++) a[i] = rgb[i * 3 + k]; ch.push(boxN(a, w, h, R[0])); yield (k + 1) / 8; }
-  for (let i = 0; i < N; i++) y[i] = 0.2126 * ch[0][i] + 0.7152 * ch[1][i] + 0.0722 * ch[2][i];
-  const top = maxN(y, w, h, R[3]); yield 4 / 8;
-  const er = ch[0], eb = ch[2];
-  for (let i = 0; i < N; i++) { const yp = Math.max(y[i], 0) + 0.01, g = ch[1][i]; er[i] = (er[i] - g) / yp; eb[i] = (eb[i] - g) / yp; m[i] = ss(top[i], 0.05, 0.15) * ss(top[i] / yp, 1.3, 2.5); }
-  boxN(m, w, h, R[2]); yield 5 / 8; const wb = boxN(new Float32Array(eb), w, h, R[1]); yield 6 / 8; const wr = boxN(new Float32Array(er), w, h, R[1]); yield 7 / 8;
+  const [edge, near, wide] = half ? [2, 6, 12] : [4, 12, 24], N = w * h, F = () => new Float32Array(N);
+  const ss = (x, lo, hi) => { const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo))); return t * t * (3 - 2 * t); }, pos = v => v > 0 ? v : 0;
+  let done = 0; const tick = () => ++done / 19;
+  const green = i => { const g = pos(rgb[i * 3 + 1]); return g <= 0.93 ? g : g + ss(g, 0.93, 1) * pos(0.5 * (pos(rgb[i * 3]) + pos(rgb[i * 3 + 2])) - g); };   // blown green rebuilt from red and blue
+  const known = F(), er = F(), g = F(), eb = F(), y = F();
+  for (let i = 0; i < N; i++) { known[i] = ss(pos(rgb[i * 3 + 1]), 0.8, 0.95); er[i] = pos(rgb[i * 3]); g[i] = green(i); eb[i] = pos(rgb[i * 3 + 2]); }
+  for (const a of [known, er, g, eb]) {              // the colours only lightly: more would wash out lines 1-2 px wide
+    if (a === known) boxN(a, w, h, 1, 1); else if (!half) { const s = boxN(new Float32Array(a), w, h, 1, 1); for (let i = 0; i < N; i++) a[i] = 0.5 * (a[i] + s[i]); }
+    yield tick(); }
+  for (let i = 0; i < N; i++) { const v = y[i] = 0.2126 * er[i] + 0.7152 * g[i] + 0.0722 * eb[i], yp = v + 0.01; er[i] = (er[i] - g[i]) / yp; eb[i] = (eb[i] - g[i]) / yp; known[i] = 1 - known[i]; }
+  const wb = F(), wd = F(), dark = g;
+  let far = maxN(y, w, h, near); yield tick(); let top = maxN(y, w, h, edge); yield tick();
+  for (let i = 0; i < N; i++) { const yp = y[i] + 0.01; dark[i] = Math.max(ss(top[i] / yp, 1.12, 1.4), ss(far[i] / yp, 1.8, 2.8)); }
+  top = maxN(y, w, h, wide); yield tick();
+  for (let i = 0; i < N; i++) { const q = ss(y[i] / Math.max(top[i], 1e-3), 0.5, 0.75); wb[i] = q * (1 - dark[i]); wd[i] = (1 - q) * (1 - dark[i]); dark[i] *= ss(far[i], 0.1, 0.25); }
+  for (let i = 0; i < N; i++) far[i] = ss(pos(rgb[i * 3 + 1]), 0.93, 1);
+  const red = maxN(far, w, h, near); yield tick();   // beside a blown area red clips last, so fringes there lean to pink
+  far = null; const m = boxN(maxN(dark, w, h, 1), w, h, 1, 1); yield tick(); yield tick();
+  const nb = boxN(new Float32Array(wb), w, h, wide); yield tick(); const nd = boxN(new Float32Array(wd), w, h, wide); yield tick();
+  const own = [];                                    // the two sides' own colour excess, for R and B
+  for (const e of [er, eb]) {
+    const a = top, b = y, c = dark, o = F();         // (their old contents are no longer needed)
+    for (let i = 0; i < N; i++) { const v = known[i] * pos(e[i]), d = wd[i] * v; a[i] = wb[i] * v; b[i] = d * v; c[i] = d; }
+    for (const x of [a, b, c]) { boxN(x, w, h, wide); yield tick(); }
+    for (let i = 0; i < N; i++) o[i] = Math.max(a[i] / (nb[i] + 1e-3), b[i] / (c[i] + 0.04 * nd[i] + 1e-3));
+    own.push(o);
+  }
   for (let i = 0; i < N; i++) {
-    const xb = Math.max(eb[i] - Math.max(wb[i], 0), 0); if (xb <= 0.03 || m[i] <= 0) continue;
-    const xr = Math.max(er[i] - Math.max(wr[i], 0), 0), k = m[i] * ss(xb, 0.03, 0.12) * ss(er[i], -0.25, -0.05) * ss(eb[i] - er[i], -0.05, 0.05) * (Math.max(y[i], 0) + 0.01);
-    rgb[i * 3] -= k * Math.min(xr, xb); rgb[i * 3 + 2] -= k * xb;
+    const xb = eb[i] - own[1][i]; if (xb <= 0.02 || m[i] <= 0) continue;
+    const k = m[i] * ss(xb, 0.02, 0.09) * ss(er[i], -0.3, -0.08) * ss(eb[i] - er[i] + 0.35 * red[i], -0.15, -0.03); if (k <= 0) continue;
+    const R = pos(rgb[i * 3]), B = pos(rgb[i * 3 + 2]), G = green(i), Y = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+    rgb[i * 3] -= k * pos(R - G - own[0][i] * Y); rgb[i * 3 + 2] -= k * pos(B - G - own[1][i] * Y);
   }
   return rgb;
 }
