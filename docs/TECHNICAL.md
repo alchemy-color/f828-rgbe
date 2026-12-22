@@ -173,7 +173,7 @@ Error to the camera JPEG (ΔE00 mean / 95th percentile, model):
 | Standard (tone curve alone) | 1.80 / 6.68 | 3.35 / 13.14 |
 | Standard | 1.49 / 4.27 | 1.78 / 5.23 |
 
-**Online preview.** The online converter renders the DNG as Camera Raw opens it: BaselineExposure (+ the look's
+**Preview.** Both apps render the DNG as Camera Raw opens it: BaselineExposure (+ the look's
 offset), the tables blended by the scene's colour temperature, Adobe's RGB tone curve. Camera Raw's default curve
 (used by Calibrated and Adobe Standard) was measured from renders of the same DNG with Calibrated and Calibrated linear
 (`results/real/acr_default_curve.json`; measured to 0.29 linear, smooth roll-off above). Against Camera Raw renders of

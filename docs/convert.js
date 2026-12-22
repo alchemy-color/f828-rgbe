@@ -192,7 +192,7 @@ export function profileOf(C, proj, n, prof) {
   if ((prof.ev || 0) > 0.05 || prof.auto) out.shoulder = true;
   if (look && look.hsm) {
     const T = cctOf(C, n), s1 = p.slots['17'], s2 = p.slots['21'], w = Math.min(1, Math.max(0, (1 / T - 1 / s2.T) / (1 / s1.T - 1 / s2.T)));
-    out.hsm = {HD: look.hsm.dims[0], SD: look.hsm.dims[1], VD: 1, t: Float32Array.from(look.hsm.t1, (v, i) => w * v + (1 - w) * look.hsm.t2[i])};
+    out.hsm = {HD: look.hsm.dims[0], SD: look.hsm.dims[1], VD: look.hsm.dims[2] || 1, t: Float32Array.from(look.hsm.t1, (v, i) => w * v + (1 - w) * look.hsm.t2[i])};
   }
   return out;
 }
@@ -222,11 +222,12 @@ function toneApply(o, i, T) {   // Adobe RGB tone: curve on max and min, the mid
 // rises along an exponential that starts with the curve's own slope and reaches white exactly at the photo's raw maximum,
 // so every highlight keeps some separation and only clipped raw is white. Stored as a table: scene value -> the curve
 // input that gives that output (inverse curve), plus a gentle fade of colour towards white near the top.
+const every = (N, k) => Math.max(k, Math.round(k * N / 2.1e6) | 1);      // sampling step for the statistics: no more samples at full size than at half
 function shoulderLUT(pf, A, px, v3, N) {
   const cv = pf.curve, c = x => cv ? cv[Math.max(0, Math.min(4096, Math.round(x * 4096)))] : Math.min(1, x);
   const inv = o => { if (!cv) return o; let lo = 0, hi = 4096; while (lo < hi) { const mid = (lo + hi) >> 1; if (cv[mid] < o) lo = mid + 1; else hi = mid; } return lo / 4096; };
   const ck = 0.72, k = inv(ck), sk = Math.max(0.05, (c(k + 0.01) - c(k - 0.01)) / 0.02);
-  const ms = new Float32Array(Math.ceil(N / 7)); let mi = 0; for (let i = 0; i < N; i += 7) { let m = 0; px(i); for (let q = 0; q < 3; q++) m = Math.max(m, (A[q][0] * v3[0] + A[q][1] * v3[1] + A[q][2] * v3[2]) * pf.gain); ms[mi++] = m; }
+  const st = every(N, 7), ms = new Float32Array(Math.ceil(N / st)); let mi = 0; for (let i = 0; i < N; i += st) { let m = 0; px(i); for (let q = 0; q < 3; q++) m = Math.max(m, (A[q][0] * v3[0] + A[q][1] * v3[1] + A[q][2] * v3[2]) * pf.gain); ms[mi++] = m; }
   ms.sort(); const S = Math.max(k * 1.5, ms[Math.floor(0.9995 * (ms.length - 1))]);
   const r = sk * (S - k) / (1 - ck); let a = 1e-4;
   if (r > 1.0001) { a = 1; for (let it = 0; it < 80; it++) { const ea = Math.exp(-a), g = a / (1 - ea) - r, d = (1 - ea - a * ea) / (1 - ea) ** 2; a = Math.max(1e-4, a - g / d); } }
@@ -235,7 +236,7 @@ function shoulderLUT(pf, A, px, v3, N) {
     const u = Math.min(1, Math.max(0, ((o - ck) / (1 - ck) - 0.5) / 0.5)); d[q] = 0.5 * u * u * (3 - 2 * u); }
   return {k, S, y, d, n: NN};
 }
-// Previews only: clipped highlights of the white-balanced 3 channels rebuilt, as raw apps do (f828_to_3ch.recover)
+// Previews only: clipped highlights of the white-balanced 3 channels rebuilt, as raw apps do
 const ssR = (x, lo, hi) => { const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
 function recover(v, a) {
   v[1] += ssR(v[1], 0.8, 0.95) * Math.max(0.5 * (v[0] + v[2]) - v[1], 0);
@@ -255,7 +256,7 @@ export function renderPlan(C, L, proj, n, cam, prof) {
     // mid-tones to 18 %, but the brightest 0.5 % (brightest channel) may only reach AUTO_HI of the tone curve's output,
     // so sunlit whites keep their texture instead of piling up in the shoulder. Blown areas do not count: they are lost anyway
     let ys = [], ms = [], all = [], yr = PP_TO_XYZ[1];
-    for (let i = 0; i < N; i += 11) { const g = px(i); let y = 0, mx = 0; for (let k = 0; k < 3; k++) { const s = Math.max(0, A[k][0] * v3[0] + A[k][1] * v3[1] + A[k][2] * v3[2]); y += yr[k] * s; mx = Math.max(mx, s); } ys.push(y * pf.gain); all.push(mx * pf.gain); if (g < 0.93) ms.push(mx * pf.gain); }
+    for (let i = 0, st = every(N, 11); i < N; i += st) { const g = px(i); let y = 0, mx = 0; for (let k = 0; k < 3; k++) { const s = Math.max(0, A[k][0] * v3[0] + A[k][1] * v3[1] + A[k][2] * v3[2]); y += yr[k] * s; mx = Math.max(mx, s); } ys.push(y * pf.gain); all.push(mx * pf.gain); if (g < 0.93) ms.push(mx * pf.gain); }
     if (ms.length < all.length / 100) ms = all;
     const cv = pf.curve, hiIn = cv ? Math.max(1, cv.findIndex(v => v >= AUTO_HI)) / 4096 : AUTO_HI;
     const m = percentile(ys, 50), h = percentile(ms, 99.5), e = Math.max(-3, Math.min(4, Math.min(Math.log2(0.18 / Math.max(m, 1e-5)), Math.log2(hiIn / Math.max(h, 1e-5)))));

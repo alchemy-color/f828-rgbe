@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=54">
+<link rel="stylesheet" href="style.css?v=55">
 <style>
   #view #prev { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
 </style>
@@ -41,13 +41,14 @@
   <div class="toolbar">
     <div class="seg" id="zoomctl"><button data-z="fit" class="on" title="Fit (Z)">Fit</button><button data-z="0.5" title="50 %">50</button><button data-z="1" title="100 % (Z)">100</button><button data-z="2" title="200 %">200</button></div><span id="zpct"></span>
     <button class="ib" id="rotl" title="Rotate left ([)" aria-label="Rotate left ([)"><svg class="i"><use href="#i-rotl"/></svg></button><button class="ib" id="rotr" title="Rotate right (])" aria-label="Rotate right (])"><svg class="i"><use href="#i-rotr"/></svg></button><button class="ib" id="infobtn" title="Photo info (I)" aria-label="Photo info (I)"><svg class="i"><use href="#i-info"/></svg></button>
-    <div class="expo" title="Screen brightness only. The DNG is not changed"><span>Preview</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" aria-label="Preview exposure"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" aria-label="Preview exposure in EV"><label class="auto"><input type="checkbox" id="autoev" checked><span>Auto</span></label></div>
   </div>
 </main>
 
 <aside>
   <div class="scroll">
   <div class="histo"><canvas id="histo"></canvas><span id="hl" title="Shadows clipped"></span><span id="hr" title="Highlights clipped"></span></div>
+  <section class="grp" title="Screen brightness only. The DNG is not changed"><h3>Preview<span class="acts expo"><label class="auto"><input type="checkbox" id="autoev" checked><span>Auto</span></label></span></h3>
+    <div class="slider"><span>EV</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" aria-label="Preview exposure"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" aria-label="Preview exposure in EV"></div></section>
   <section class="grp"><h3>White balance<span class="acts"><button class="ib" id="wbcopy" title="Copy white balance (⌘/Ctrl ⇧ C)" aria-label="Copy white balance (⌘/Ctrl ⇧ C)"><svg class="i"><use href="#i-copy"/></svg></button><button class="ib" id="wbpaste" title="Paste onto the selected photos (⌘/Ctrl ⇧ V)" aria-label="Paste onto the selected photos (⌘/Ctrl ⇧ V)"><svg class="i"><use href="#i-paste"/></svg></button><button class="ib" id="wbreset" title="Reset to As shot" aria-label="Reset to As shot"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
     <div class="row" style="margin:3px 0 6px"><select id="wbseg" aria-label="White balance"><option value="asshot">As shot</option><option value="daylight">Daylight</option><option value="cloudy">Cloudy</option><option value="shade">Shade</option><option value="tungsten">Tungsten</option><option value="pick">Custom</option></select><button class="ib" id="pickbtn" title="Pick a grey in the photo (W)" aria-label="Pick a grey in the photo (W)"><svg class="i"><use href="#i-pip"/></svg></button></div>
     <div class="slider"><span>Temp</span><input type="range" id="temp" class="temp" min="0" max="1000" step="1" value="500" aria-label="Temperature"><input type="number" class="num" id="tempnum" step="50" min="2000" max="12000" aria-label="Temperature in kelvin"></div>
@@ -71,7 +72,7 @@
   <div class="stripbar"><b id="where">Photos</b><span class="dim" id="nshown"></span><span class="grow"></span><span id="nsel"></span><button class="link" id="selall">Select all</button><button class="link" id="selnone">Clear</button></div>
   <div id="list"></div>
 </footer>
-<script src="pages.js?v=54"></script>
-<script type="module" src="app.js?v=54"></script>
+<script src="pages.js?v=55"></script>
+<script type="module" src="app.js?v=55"></script>
 </body>
 </html>

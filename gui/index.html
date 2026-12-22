@@ -36,13 +36,14 @@
   <div class="toolbar">
     <div class="seg" id="zoomctl"><button data-z="fit" class="on" title="Fit (Z)">Fit</button><button data-z="0.5" title="50 %">50</button><button data-z="1" title="100 % (Z)">100</button><button data-z="2" title="200 %">200</button></div><span id="zpct"></span>
     <button class="ib" id="rotl" title="Rotate left ([)" aria-label="Rotate left ([)"><svg class="i"><use href="#i-rotl"/></svg></button><button class="ib" id="rotr" title="Rotate right (])" aria-label="Rotate right (])"><svg class="i"><use href="#i-rotr"/></svg></button><button class="ib" id="infobtn" title="Photo info (I)" aria-label="Photo info (I)"><svg class="i"><use href="#i-info"/></svg></button>
-    <div class="expo" title="Screen brightness only. The DNG is not changed"><span>Preview</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" aria-label="Preview exposure"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" aria-label="Preview exposure in EV"><label class="auto"><input type="checkbox" id="auto" checked><span>Auto</span></label></div>
   </div>
 </main>
 
 <aside>
   <div class="scroll">
   <div class="histo"><canvas id="histo"></canvas><span id="hl" title="Shadows clipped"></span><span id="hr" title="Highlights clipped"></span></div>
+  <section class="grp" title="Screen brightness only. The DNG is not changed"><h3>Preview<span class="acts expo"><label class="auto"><input type="checkbox" id="auto" checked><span>Auto</span></label></span></h3>
+    <div class="slider"><span>EV</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" aria-label="Preview exposure"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" aria-label="Preview exposure in EV"></div></section>
   <section class="grp"><h3>White balance<span class="acts"><button class="ib" id="wbcopy" title="Copy white balance (⌘ ⇧ C)" aria-label="Copy white balance (⌘ ⇧ C)"><svg class="i"><use href="#i-copy"/></svg></button><button class="ib" id="wbpaste" title="Paste onto the selected photos (⌘ ⇧ V)" aria-label="Paste onto the selected photos (⌘ ⇧ V)"><svg class="i"><use href="#i-paste"/></svg></button><button class="ib" id="wbreset" title="Reset to As shot" aria-label="Reset to As shot"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
     <div class="row" style="margin:3px 0 6px"><select id="wbseg" aria-label="White balance"><option value="asshot">As shot</option><option value="daylight">Daylight</option><option value="cloudy">Cloudy</option><option value="shade">Shade</option><option value="tungsten">Tungsten</option><option value="pick">Custom</option></select><button class="ib" id="pickbtn" title="Pick a grey in the photo (W)" aria-label="Pick a grey in the photo (W)"><svg class="i"><use href="#i-pip"/></svg></button></div>
     <div class="slider"><span>Temp</span><input type="range" id="temp" class="temp" min="0" max="1000" step="1" value="500" aria-label="Temperature"><input type="number" class="num" id="tempnum" step="50" min="2000" max="12000" aria-label="Temperature in kelvin"></div>
@@ -85,46 +86,31 @@ const selected = new Set();
 const hidden = new Set(JSON.parse(localStorage.getItem('f828hidden') || '[]'));  // removed from the list; files untouched
 function saveHidden() { localStorage.setItem('f828hidden', JSON.stringify([...hidden])); }
 let reqId = 0;
-// ---------- GPU preview (WebGL2) ----------
-// The server sends the linear preview once (float16, plus the denoised version when Neural denoise is on); exposure,
-// the denoise Amount and the sRGB encoding run on the graphics card, so those sliders redraw at once.
-// Without WebGL2 (or with ?cpu in the address) the server renders JPEGs as before.
-const GPU = (() => {
-  if (/[?&]cpu\b/.test(location.search)) return null;
-  const cv = document.createElement('canvas'), gl = cv.getContext('webgl2', {preserveDrawingBuffer: true, antialias: false});
-  if (!gl) return null;
-  const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
-  const pr = gl.createProgram();
-  try {
-    gl.attachShader(pr, sh(gl.VERTEX_SHADER, '#version 300 es\nin vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }'));
-    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, `#version 300 es
-precision highp float; uniform sampler2D base, den; uniform float gain, amt; uniform int H; out vec4 o;
-float e(float x) { return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1. / 2.4) - 0.055; }
-void main() { ivec2 q = ivec2(gl_FragCoord.xy); q.y = H - 1 - q.y; vec3 b = texelFetch(base, q, 0).rgb;
-  if (amt > 0.) b = mix(b, texelFetch(den, q, 0).rgb, amt);
-  vec3 c = clamp(b * gain, 0., 1.); o = vec4(e(c.r), e(c.g), e(c.b), 1.); }`));
-    gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
-  } catch (err) { console.warn('GPU preview off:', err.message); return null; }
-  gl.useProgram(pr); const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const U = n => gl.getUniformLocation(pr, n), tex = [gl.createTexture(), gl.createTexture()];
-  gl.uniform1i(U('base'), 0); gl.uniform1i(U('den'), 1); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  let drawn = false;                                     // the view code asks the preview for naturalWidth / naturalHeight
-  Object.defineProperty(cv, 'naturalWidth', {get: () => drawn ? cv.width : 0});
+// ---------- preview ----------
+// The server sends the DNG's white-balanced 3 channels once (float16, plus the denoised version when Denoise is on). They are
+// drawn here through the chosen profile by the online app's renderer: gpu.js, or convert.js without WebGL2 or with ?cpu.
+const VIEW = (() => {
+  const cv = document.createElement('canvas'); let drawn = false, K, G, C, gpu = false, D = null, mix = {};
+  Object.defineProperty(cv, 'naturalWidth', {get: () => drawn ? cv.width : 0});      // the view code asks for these
   Object.defineProperty(cv, 'naturalHeight', {get: () => drawn ? cv.height : 0});
-  cv.id = 'prev'; cv.style.display = 'none'; const old = document.getElementById('prev'); old.replaceWith(cv);
+  cv.id = 'prev'; cv.style.display = 'none'; document.getElementById('prev').replaceWith(cv);
+  let half; const f16 = u => { if (!half) { half = new Float32Array(65536); for (let i = 0; i < 65536; i++) { const e = i >> 10 & 31, m = i & 1023; half[i] = (i >> 15 ? -1 : 1) * (e ? (1 + m / 1024) * 2 ** (e - 15) : m * 2 ** -24); } }
+    const o = new Float32Array(u.length); for (let i = 0; i < u.length; i++) o[i] = half[u[i]]; return o; };
   return {
-    upload(buf, w, h, hasDn) {
-      cv.width = w; cv.height = h; const n = w * h * 3;
-      for (let i = 0; i < (hasDn ? 2 : 1); i++) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tex[i]);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB16F, w, h, 0, gl.RGB, gl.HALF_FLOAT, new Uint16Array(buf, i * n * 2, n)); }
+    async init() { [K, G, C] = await Promise.all([import('/convert.js'), import('/gpu.js'), fetch('/api/calib').then(r => r.json())]); gpu = !/[?&]cpu\b/.test(location.search) && G.init(cv); },
+    set(buf, w, h, hasDn, n) { const N = w * h * 3; mix = {}; D = {w, h, n, base: f16(new Uint16Array(buf, 0, N)), den: hasDn ? f16(new Uint16Array(buf, N * 2, N)) : null}; },
+    draw(proj, look, ev, auto, amt) {                    // returns the exposure used
+      let cam = D.base;
+      if (D.den && amt > 0) { if (mix.amt !== amt) { const a = D.base, b = D.den, o = new Float32Array(a.length); for (let i = 0; i < o.length; i++) o[i] = a[i] + amt * (b[i] - a[i]); mix = {amt, o}; } cam = mix.o; }
+      const L = {w: D.w, h: D.h}, prof = {look, ev: auto ? 0 : ev, auto}; let e;
+      if (gpu) e = G.render(cv, C, L, proj, D.n, 0, cam, prof).ev;
+      else { const r = K.render(C, L, proj, D.n, null, 0, cam, prof); cv.width = D.w; cv.height = D.h; cv.getContext('2d').putImageData(r.image, 0, 0); e = r.ev; }
+      drawn = true; cv.style.display = 'block'; return e;
     },
-    draw(ev, amt) { gl.viewport(0, 0, cv.width, cv.height); gl.uniform1f(U('gain'), 2 ** ev); gl.uniform1f(U('amt'), amt); gl.uniform1i(U('H'), cv.height);
-      gl.drawArrays(gl.TRIANGLES, 0, 3); drawn = true; cv.style.display = 'block'; },
   };
 })();
-let lin = null;                                          // what the GPU holds: {key, dn, med, hi}
+const lookOf = () => { const v = $('#dcp').value; return v === 'linear' ? 'lin' : v && String(cfg.dcps.findIndex(d => d.path === v)); };
+let lin = null;                                          // what the preview holds: {key, path, dn}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const post = (u, b) => fetch(u, {method: 'POST', body: JSON.stringify(b || {})}).then(r => r.json());
 
@@ -159,7 +145,7 @@ function seg(id, cb) { $(id).addEventListener($(id).tagName === 'SELECT' ? 'chan
 function setSeg(id, v) { if ($(id).tagName === 'SELECT') { $(id).value = v; return; } $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === v)); }
 
 async function init() {
-  cfg = await (await fetch('/api/config')).json();
+  [cfg] = await Promise.all([fetch('/api/config').then(r => r.json()), VIEW.init()]);
   setSeg('#destseg', cfg.dest);
   for (const d of cfg.dcps) { const o = new Option(d.label + (d.ok ? '' : ' (missing)'), d.path); o.disabled = !d.ok; $('#dcp').add(o); }
   for (const p of cfg.projections) if (p.key.startsWith('rgb-')) $('#light').add(new Option(p.label.replace(/^R,G,B only, fitted for /, ''), p.key.slice(4)));
@@ -287,7 +273,6 @@ function watch(cb) {                                    // follow a server job: 
   return {job, stop: () => clearInterval(t)};
 }
 async function refresh(_) {
-  if (!GPU) return refreshImg();
   if (cur < 0) return;
   const f = files[cur], proj = $('#proj').value, want = dnAmt() > 0;
   const pf = $('#pf').checked, key = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}&w=${Z.fit ? 1400 : 4000}&rot=${rotOf(f.path)}&distort=${$('#distort').checked ? 1 : 0}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}`;
@@ -300,30 +285,15 @@ async function refresh(_) {
     if (id !== reqId) return;
     if (!r.ok) { $('#prev').style.display = 'none'; $('#vmsg').textContent = (await r.json()).error; lin = null; return; }
     const buf = await r.arrayBuffer(); if (id !== reqId) return;
-    const dn = r.headers.get('X-DN') === '1'; GPU.upload(buf, +r.headers.get('X-W'), +r.headers.get('X-H'), dn);
-    lin = {key, path: f.path, dn, med: +r.headers.get('X-Med'), hi: +r.headers.get('X-Hi')}; fullW = +r.headers.get('X-Full-W') || 0;
+    const dn = r.headers.get('X-DN') === '1'; VIEW.set(buf, +r.headers.get('X-W'), +r.headers.get('X-H'), dn, r.headers.get('X-Neutral').split(',').map(Number));
+    lin = {key, path: f.path, dn}; fullW = +r.headers.get('X-Full-W') || 0;
     syncTT(f.path, r.headers.get('X-Neutral')); showStats(st);
     } catch (e) { if (id === reqId) { $('#prev').style.display = 'none'; lin = null; $('#vmsg').textContent = "The app's server does not answer. Is it still running?"; } return; }
     finally { w.stop(); if (id === reqId) { loadEnd(); $('#view').classList.remove('stale'); } }
   }
-  if ($('#auto').checked) $('#ev').value = Math.log2(Math.min(0.18 / Math.max(lin.med, 1e-4), 0.98 / Math.max(lin.hi, 1e-4))).toFixed(2);
-  GPU.draw(+$('#ev').value, lin.dn ? dnAmt() : 0); histogram(); applyZ();
+  $('#ev').value = VIEW.draw(proj, lookOf(), +$('#ev').value, $('#auto').checked, lin.dn ? dnAmt() : 0); histogram(); applyZ();
   if (document.activeElement !== $('#evout')) $('#evout').value = (+$('#ev').value).toFixed(1);
   namePreview();
-}
-async function refreshImg() {
-  if (cur < 0) return;
-  const f = files[cur], id = ++reqId, proj = $('#proj').value;
-  const ev = $('#auto').checked ? 'auto' : $('#ev').value;
-  $('#vmsg').textContent = '';
-  const qs = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}`;
-  const [r, st] = await Promise.all([fetch(`/api/preview?${qs}&ev=${ev}&dn=${dnAmt()}&w=${Z.fit ? 1400 : 4000}&rot=${rotOf(f.path)}`), fetch(`/api/photostats?${qs}`).then(x => x.json())]);
-  if (id !== reqId) return;
-  if (!r.ok) { $('#prev').style.display = 'none'; $('#vmsg').textContent = (await r.json()).error; return; }
-  const b = await r.blob(); const img = $('#prev'); fullW = +r.headers.get('X-Full-W') || 0; img.onload = () => { histogram(); applyZ(); }; img.src = URL.createObjectURL(b); img.style.display = 'block';
-  if ($('#auto').checked) $('#ev').value = r.headers.get('X-EV');
-  if (document.activeElement !== $('#evout')) $('#evout').value = (+$('#ev').value).toFixed(1);
-  syncTT(f.path, r.headers.get('X-Neutral')); showStats(st); namePreview();
 }
 // Lightroom-style histogram of the preview (sRGB), channels added with 'lighter' so overlaps turn grey / white
 function histogram() {
@@ -446,7 +416,7 @@ function setView(v) { view = v; document.body.classList.toggle('page', v !== 'ph
   $('#view').style.visibility = v === 'photo' ? 'visible' : 'hidden'; showInfo(); if (v === 'tech') drawTech(); }
 $('#auto').addEventListener('change', refresh);
 let evT; $('#ev').addEventListener('input', () => { $('#auto').checked = false; $('#evout').value = (+$('#ev').value).toFixed(1);
-  clearTimeout(evT); evT = setTimeout(refresh, GPU ? 0 : 120); });
+  clearTimeout(evT); evT = setTimeout(refresh, 0); });
 $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh(); });
 // reset buttons: preview exposure, denoise
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
@@ -507,10 +477,11 @@ $('#dnamt').addEventListener('dblclick', () => { $('#dnamt').value = 50; fire('#
 const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
 $('#dn').addEventListener('change', () => { refresh(); namePreview(); });
 $('#pf').addEventListener('change', () => { refresh(); namePreview(); });
+$('#dcp').addEventListener('change', () => refresh());
 $('#distort').addEventListener('change', () => { refresh(); namePreview(); });
 $('#ca').addEventListener('change', () => { refresh(); namePreview(); });
 let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').value = $('#dnamt').value; namePreview();
-  if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, GPU && lin && lin.dn ? 0 : 200); } });
+  if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, lin && lin.dn ? 0 : 200); } });
 function setDefaults() {
   wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); mode = 'bayer'; setSeg('#modeseg', 'bayer');
   $('#emerald').checked = true; $('#method').value = 'adobe'; $('#light').value = 'daylight';

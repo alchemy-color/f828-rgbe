@@ -78,7 +78,7 @@ main { position:relative; min-width:0; display:flex; flex-direction:column; back
 #load { position:absolute; inset:0 0 auto; z-index:5; pointer-events:none; opacity:0; } #load.on { opacity:1; } #load .tr { height:3px; background:#2a2a2d; overflow:hidden; }
 #load i, #card .bar i { display:block; height:100%; width:0; background:var(--acc); transition:width .18s linear; } #load span { position:absolute; right:14px; top:12px; padding:4px 11px; border-radius:12px; background:rgba(43,43,46,.96); color:var(--hi); font-size:12px; font-variant-numeric:tabular-nums; } #load span:empty { display:none; }
 .toolbar { display:flex; align-items:center; gap:6px; height:48px; flex:none; padding:0 14px; border-top:1px solid var(--line); overflow:hidden; } .toolbar .seg button { padding:0 9px; min-width:36px; } #zpct { width:42px; color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; }
-.expo { display:flex; align-items:center; gap:8px; margin-left:auto; color:var(--dim); min-width:0; } .expo input[type=range] { width:clamp(60px,9vw,130px); } .expo input[type=range]::-webkit-slider-thumb { box-shadow:0 0 0 3px var(--loupe); } .expo .num { width:44px; }
+.expo { font-weight:400; } h3 .expo { margin-right:0; }
 .auto input { position:absolute; opacity:0; } .auto span { display:block; padding:4px 10px; border-radius:7px; color:var(--dim); cursor:pointer; } .auto span:hover { color:var(--hi); } .auto input:checked + span { background:var(--raise2); color:var(--hi); } .auto input:focus-visible + span { outline:2px solid var(--acc); }
 
 /* save card */
@@ -125,7 +125,7 @@ table.t { width:100%; border-collapse:collapse; font-size:12px; font-variant-num
 @media (max-width:1080px) { body { grid-template-columns:180px minmax(0,1fr) 270px; } body.web { grid-template-columns:minmax(0,1fr) 270px; } #zpct { display:none; } }
 @media (max-width:760px) {
   body.web { display:flex; flex-direction:column; height:auto; min-height:100vh; overflow:auto; } body.web header { height:52px; flex:none; gap:6px; padding:0 10px; } .plate span, header .btn span { display:none; } header .btn { padding:0 9px; } header .seg { margin-left:0; } header .seg button { padding:0 9px; }
-  body.web main { height:58vh; flex:none; } body.web footer { height:138px; flex:none; order:2; } body.web aside { order:3; } .scroll { overflow:visible; } .foot { position:sticky; bottom:0; background:var(--panel); z-index:9; } .toolbar { overflow-x:auto; } .expo { margin-left:6px; } body.page main { height:calc(100vh - 52px) !important; } #help dl { grid-template-columns:1fr; gap:2px; } #help dd { margin-bottom:9px; }
+  body.web main { height:58vh; flex:none; } body.web footer { height:138px; flex:none; order:2; } body.web aside { order:3; } .scroll { overflow:visible; } .foot { position:sticky; bottom:0; background:var(--panel); z-index:9; } .toolbar { overflow-x:auto; } body.page main { height:calc(100vh - 52px) !important; } #help dl { grid-template-columns:1fr; gap:2px; } #help dd { margin-bottom:9px; }
 }
 
 /* on raised surfaces */

@@ -29,8 +29,23 @@ PROJ_LABELS = {'adobe': "Adobe matrix space (exact with Camera Raw + all profile
                **{'edn-' + k: f'Experimental: emerald denoise, {v}' for k, v in F.OPT_LIGHTS.items()}}
 
 
-SHARED = {'/style.css': 'text/css; charset=utf-8', '/pages.js': 'text/javascript; charset=utf-8',
+SHARED = {'/style.css': 'text/css; charset=utf-8', **{f'/{k}.js': 'text/javascript; charset=utf-8' for k in ('pages', 'convert', 'gpu')},
           **{f'/help/{k}.jpg': 'image/jpeg' for k in ('real', 'standard', 'calibrated', 'linear')}}
+
+
+def calib():
+    """The online app's calibration (calib.json) with this Mac's profiles as its looks, in DCPS order (None = file missing)."""
+    import dcp_read
+    d = json.load(open(next(p for p in (os.path.join(ROOT, w, 'calib.json') for w in ('web', 'docs')) if os.path.isfile(p))))
+    d['looks'] = []
+    for label, p in DCPS:
+        if not os.path.isfile(p): d['looks'].append(None); continue
+        t = dcp_read.read(p); f = lambda k: [float(v) for v in t[k]]; dims = lambda k: [int(v) for v in t[k]]
+        lk = {'label': label, 'curve': f('ToneCurve') if 'ToneCurve' in t else None, 'ev_offset': float(t['BaselineExposureOffset'][0]) if 'BaselineExposureOffset' in t else 0}
+        if 'HueSatMap1' in t: lk['hsm'] = {'dims': dims('HueSatMapDims'), 't1': f('HueSatMap1'), 't2': f('HueSatMap2' if 'HueSatMap2' in t else 'HueSatMap1')}
+        if 'LookTable' in t: lk['lut'] = {'dims': dims('LookTableDims'), 't': f('LookTable'), 'enc': int(t['LookTableEncoding'][0]) if 'LookTableEncoding' in t else None}
+        d['looks'].append(lk)
+    return d
 
 
 def tech_data():
@@ -69,7 +84,6 @@ def wb_img(img, n, proj):
         import emerald_dn as E
         w = E.denoise(w, n, E.fm_full(proj[4:]), E.RADIUS / 2)
     return w
-XYZ_D50_TO_SRGB = np.array([[3.1339, -1.6169, -0.4906], [-0.9788, 1.9161, 0.0335], [0.0719, -0.2290, 1.4052]])  # Bradford-adapted
 
 
 def conf():
@@ -127,21 +141,17 @@ def _fit(a, width, rot):
 
 def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, defringe=False, focal=None,
            full=False, step=lambda f, what: None, start=0.5):
-    """The preview before exposure, for the GPU view: linear sRGB, plus the fully denoised version when asked for
-    (the app blends them by the Amount), and the luminance median / 99.5th percentile that Auto exposure uses."""
-    cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n); asn = wbcal.as_shot(cal, n)
-    xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj)); y = xyz[..., 1]
-    cam = lambda x: np.einsum('ij,hwj->hwi', np.linalg.inv(M), x)      # XYZ -> the DNG's white-balanced 3 channels
-    ok = y[cam(xyz)[..., 1] < 0.93]                       # blown areas are lost anyway: Auto does not darken the photo for them
-    stats = (float(np.percentile(y, 50)), float(np.percentile(ok if ok.size > y.size / 100 else y, 99.5)))
-    to = lambda x: _fit(x, width, rot)                    # x is already linear sRGB
+    """The preview's data: the DNG's white-balanced 3 channels, plus the fully denoised version when asked for. The page
+    draws them through the chosen profile (convert.js / gpu.js, shared with the online app)."""
+    cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n)
+    xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj))
+    cam = lambda x: np.einsum('ij,hwj->hwi', np.linalg.inv(M), x).astype(np.float32)      # XYZ -> the DNG's white-balanced 3 channels
     def finish(xyz, a=start, b=0.9):                       # a..b: its part of the progress bar; defringe as in the DNG's pixels, then its distortion opcode
         if defringe:
             tell = lambda f: step(a + (b - a) * f, 'Removing purple fringing'); tell(0)
             c = F.defringe3(cam(xyz), half=not full, step=tell)
         else: c = cam(xyz)
-        s = np.einsum('ij,hwj->hwi', XYZ_D50_TO_SRGB @ M, F.recover(c, asn)).astype(np.float32)
-        return to(L.warp_preview(s, focal) if focal else s)
+        return _fit(L.warp_preview(c, focal) if focal else c, width, rot)
     den = None; mid = start
     if want_dn:
         import neural_dn
@@ -150,29 +160,7 @@ def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, def
             _dncache.clear(); _dncache[k] = neural_dn.denoise(xyz, np.eye(3), 1.0, lambda i, m: step(start + (0.7 - start if defringe else 0.9 - start) * i / m, f'Denoising {i} of {m}'))
             mid = 0.7
         den = finish(_dncache[k], mid, (mid + 0.9) / 2); mid = (mid + 0.9) / 2
-    return finish(xyz, mid), den, stats
-
-
-def render(img, n, proj='adobe', ev=None, width=1400, dn=0.0, key=None, rot=0):
-    cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n)          # as Camera Raw renders the DNG at As Shot
-    xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj))
-    if dn > 0:                                         # neural denoise preview (XYZ in, so M = I); full result cached
-        import neural_dn
-        k = (key, tuple(np.round(n, 5)), proj)
-        if k not in _dncache:
-            _dncache.clear(); _dncache[k] = neural_dn.denoise(xyz, np.eye(3), 1.0)
-        xyz = xyz + dn * (_dncache[k] - xyz)
-    xyz = np.einsum('ij,hwj->hwi', M, F.recover(np.einsum('ij,hwj->hwi', np.linalg.inv(M), xyz), wbcal.as_shot(cal, n)))
-    rgb = np.einsum('ij,hwj->hwi', XYZ_D50_TO_SRGB, xyz)
-    if ev is None:                                     # auto: median luminance -> 0.18, capped so highlights don't blow
-        y = xyz[..., 1]; g = 0.18 / max(np.percentile(y, 50), 1e-4); g = min(g, 0.98 / max(np.percentile(y, 99.5), 1e-4))
-        ev = float(np.log2(g))
-    rgb = np.clip(rgb * 2 ** ev, 0, 1)
-    rgb = np.where(rgb <= 0.0031308, 12.92 * rgb, 1.055 * rgb ** (1 / 2.4) - 0.055)
-    im = Image.fromarray((rgb * 255 + .5).astype(np.uint8))
-    if im.width > width: im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
-    if rot % 360: im = im.transpose({90: Image.ROTATE_270, 180: Image.ROTATE_180, 270: Image.ROTATE_90}[rot % 360])
-    b = io.BytesIO(); im.save(b, 'JPEG', quality=88); return b.getvalue(), ev
+    return finish(xyz, mid), den
 
 
 _exif = {}
@@ -322,12 +310,8 @@ class H(BaseHTTPRequestHandler):
                 if t.format == rawpy.ThumbFormat.JPEG:
                     return self.send(t.data, 'image/jpeg', extra={'Cache-Control': 'max-age=3600'})
                 b = io.BytesIO(); Image.fromarray(t.data).save(b, 'JPEG'); return self.send(b.getvalue(), 'image/jpeg')
-            if u.path == '/api/preview':
-                if not allowed(q.get('path', '')): return self.err('not allowed', 403)
-                img, _ = half(q['path']); n = neutral_for(img, wb_of(q))
-                jpg, ev = render(img, n, q.get('proj', 'adobe'), float(q['ev']) if q.get('ev') not in (None, '', 'auto') else None,
-                                 dn=min(1.0, max(0.0, float(q.get('dn') or 0))), key=q['path'], width=int(q.get('w') or 1400), rot=int(q.get('rot') or 0))
-                return self.send(jpg, 'image/jpeg', extra={'X-EV': f'{ev:.2f}', 'X-Full-W': str((img.shape[0] if int(q.get('rot') or 0) % 180 else img.shape[1]) * 2), 'X-Neutral': ','.join(f'{v:.4f}' for v in n)})
+            if u.path == '/api/calib':                   # for the shared renderer (convert.js, gpu.js): calibration + this Mac's profiles
+                return self.send(calib())
             if u.path == '/api/linear':                  # GPU preview: float16 RGB (base, then denoised), drawn by the app
                 if not allowed(q.get('path', '')): return self.err('not allowed', 403)
                 job = q.get('job'); prog(job, 0.03, 'Reading the raw'); t0 = time.time()
@@ -335,13 +319,13 @@ class H(BaseHTTPRequestHandler):
                 img, _ = half(q['path'], focal if ca else None, full); n = neutral_for(img, wb_of(q)); rot = int(q.get('rot') or 0)
                 at = 0.5 if time.time() - t0 > 0.25 else 0.05   # the raw was in memory: the bar belongs to what follows
                 prog(job, at, 'Full resolution' if full else 'Rendering')
-                base, den, (med, hi) = linear(img, n, q.get('proj', 'adobe'), w, q.get('dn') == '1', (q['path'], ca), rot,
+                base, den = linear(img, n, q.get('proj', 'adobe'), w, q.get('dn') == '1', (q['path'], ca), rot,
                                               q.get('pf') == '1', focal if q.get('distort') == '1' else None, full, lambda f, what: prog(job, f, what), at)
                 prog(job, 0.92, 'Drawing')
                 body = base.astype('<f2').tobytes() + (den.astype('<f2').tobytes() if den is not None else b'')
                 return self.send(body, 'application/octet-stream', extra={'X-W': str(base.shape[1]), 'X-H': str(base.shape[0]), 'X-DN': '1' if den is not None else '0',
-                                 'X-Med': f'{med:.6g}', 'X-Hi': f'{hi:.6g}', 'X-Full-W': str((img.shape[0] if rot % 180 else img.shape[1]) * (1 if full else 2)),
-                                 'X-Neutral': ','.join(f'{v:.4f}' for v in n)})
+                                 'X-Full-W': str((img.shape[0] if rot % 180 else img.shape[1]) * (1 if full else 2)),
+                                 'X-Neutral': ','.join(f'{v:.6f}' for v in n)})
             if u.path == '/api/info':                    # EXIF for the loupe overlay (exiftool, cached)
                 p = q.get('path', '')
                 if not allowed(p): return self.err('not allowed', 403)

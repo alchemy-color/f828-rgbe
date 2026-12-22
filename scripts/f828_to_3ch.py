@@ -265,16 +265,6 @@ def same_settings(info, n, rotate):
         len(info.get('neutral_RGBE') or []) == 4 and np.allclose(info['neutral_RGBE'], n, atol=2e-4)
 
 
-def recover(a, asn):
-    """For the previews only: rebuild clipped highlights of the white-balanced 3-channel image, as raw apps do.
-    Green clips first (emerald and green), so near its limit it is taken from red and blue; where those clip too, neutral."""
-    ss = lambda x, lo, hi: (lambda t: t * t * (3 - 2 * t))(np.clip((x - lo) / (hi - lo), 0, 1))
-    a = np.array(a, np.float32); r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    g += ss(g, 0.8, 0.95) * np.maximum(0.5 * (r + b) - g, 0)
-    t = ss(np.minimum(r * asn[0], b * asn[2]), 0.85, 1.0)[..., None]
-    return a + t * (a.mean(-1, keepdims=True) - a)
-
-
 def defringe3(a, half=False, strength=1.0, step=lambda f: None):
     """Purple-fringe reduction on the white-balanced linear image (green clips at 1; red and blue go on above it).
 
