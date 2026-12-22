@@ -9,3 +9,5 @@ __pycache__/
 !/data/looks/
 /models/
 out/
+# iCloud duplicates ("name 2.ext")
+* [0-9].*
