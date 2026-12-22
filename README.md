@@ -135,10 +135,8 @@ They apply to the converted DNGs, not to the original SRFs.
 python scripts/f828_to_3ch.py samples/DSC01867.SRF out.dng --mode bayer --wb asshot
 python scripts/f828_to_3ch.py in.SRF out.dng --mode linear --denoise 0.5 --rotate 90
 ```
-Optional neural denoise model (57.7 MB, GPL-3.0, from darktable):
-```bash
-python scripts/get_model.py
-```
+Neural denoise works out of the box: `requirements.txt` installs `onnxruntime`, and the model is in `docs/models/`.
+
 More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the folder chooser uses macOS dialogs
 (elsewhere, type paths into `config.local.json`, see [config.example.json](config.example.json)).
 
@@ -189,8 +187,8 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 
 ## Licence
 Code, documents, chart measurements and sample raws: [MIT](LICENSE).
-The neural denoise model is darktable's `rawdenoise-nind` (GPL-3.0, B. Brummer, UCLouvain): the browser converter
-loads an unmodified copy of its linear variant from `docs/models/` (see [its notice](docs/models/README.md)); the desktop
-app downloads the original with `get_model.py`. The traced Lelong et al. 2008 curves are derived from a CC BY article (see
+The neural denoise model is darktable's `rawdenoise-nind` (GPL-3.0, B. Brummer, UCLouvain): both apps use an
+unmodified copy of its linear variant in `docs/models/` (see [its notice](docs/models/README.md)); `get_model.py`
+downloads the original archive. The traced Lelong et al. 2008 curves are derived from a CC BY article (see
 [SOURCES](docs/SOURCES.md)). Sony, DSC-F828, Adobe, Camera Raw, Lightroom, Photoshop and DaVinci Resolve are trademarks of
 their owners; this project is not affiliated with them.

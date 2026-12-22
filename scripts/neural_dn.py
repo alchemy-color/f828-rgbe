@@ -9,12 +9,16 @@ The converter hands over the white-balanced 3ch camera image and its ForwardMatr
 lin Rec.2020, denoise in overlapping tiles with feathered seams, match the gain per channel, go back to camera space
 and blend with the original by `amount` (0..1), like Lightroom's Denoise amount.
 """
-import os, sys, numpy as np
+import importlib.util, os, sys, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config
 
 MODEL_DIR = os.path.join(config.get('models_dir'), 'rawdenoise-nind')      # scripts/get_model.py puts it there
-MODEL = os.path.join(MODEL_DIR, 'model_linear.onnx')
+# the online app's copy is the same file, so it is used when get_model.py was not run
+MODEL = next((p for p in [os.path.join(MODEL_DIR, 'model_linear.onnx')] + [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), d, 'models',
+              'model_linear.onnx') for d in ('web', 'docs')] if os.path.isfile(p)), os.path.join(MODEL_DIR, 'model_linear.onnx'))
+LIB = os.path.join(config.get('models_dir'), 'pylib')    # onnxruntime may live here (pip install --target) instead of in the Python itself
+if os.path.isdir(LIB) and LIB not in sys.path: sys.path.append(LIB)
 TILE, OVL = 512, 48
 # XYZ (D50) -> lin Rec.2020 (D65), Bradford adaptation
 BRAD_D50_D65 = np.array([[0.9555766, -0.0230393, 0.0631636], [-0.0282895, 1.0099416, 0.0210077], [0.0122982, -0.0204830, 1.3299098]])
@@ -22,8 +26,14 @@ XYZ_2020 = np.array([[1.7166512, -0.3556708, -0.2533663], [-0.6666844, 1.6164812
 _sess = None
 
 
+def missing():
+    """What stops the denoise from running: '', 'model' or 'onnxruntime'."""
+    if not os.path.isfile(MODEL): return 'model'
+    return '' if importlib.util.find_spec('onnxruntime') else 'onnxruntime'
+
+
 def available():
-    return os.path.isfile(MODEL)
+    return not missing()
 
 
 def session():

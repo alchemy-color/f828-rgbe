@@ -292,7 +292,7 @@ class H(BaseHTTPRequestHandler):
                                   'folders_ok': [os.path.isdir(f) for f in c['folders']],
                                   'projections': [{'key': k, 'label': v} for k, v in PROJ_LABELS.items() if k == 'adobe' or has_ssf],
                                   'acr_profiles': ACR_PROFILES, 'acr_installed': os.path.isdir(ACR_PROFILES),
-                                  'denoise_ok': __import__('neural_dn').available(),
+                                  'denoise_missing': __import__('neural_dn').missing(),
                                   'n_profiles': len(glob.glob(os.path.join(ROOT, 'profiles', '*.dcp')))})
             if u.path == '/api/dcp':                         # one profile for the converted DNGs, as a .dcp download
                 import make_profiles

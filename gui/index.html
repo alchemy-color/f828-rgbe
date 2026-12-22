@@ -164,7 +164,7 @@ async function init() {
   for (const d of cfg.dcps) { const o = new Option(d.label + (d.ok ? '' : ' (missing)'), d.path); o.disabled = !d.ok; $('#dcp').add(o); }
   for (const p of cfg.projections) if (p.key.startsWith('rgb-')) $('#light').add(new Option(p.label.replace(/^R,G,B only, fitted for /, ''), p.key.slice(4)));
   setDefaults();
-  if (!cfg.denoise_ok) { $('#dn').disabled = true; $('#dnnote').textContent = 'Model not installed'; $('#dnnote').title = 'See README: Neural denoise'; }
+  if (cfg.denoise_missing) { $('#dn').disabled = true; $('#dnnote').textContent = cfg.denoise_missing === 'model' ? 'Model not installed' : 'onnxruntime not installed'; $('#dnnote').title = 'See README: Neural denoise'; }
   await loadList(); namePreview();
   const v = visible(); if (v.length) show(v[0]);
 }

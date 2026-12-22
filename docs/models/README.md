@@ -6,4 +6,4 @@ dataset, Benoit Brummer / UCLouvain), from the darktable-ai release 5.6.0 (`rawd
 
 **Licence: GPL-3.0**, as published by its authors (https://github.com/darktable-org/darktable-ai). It is
 redistributed here unmodified so the browser converter can load it; the rest of this repository is MIT.
-The desktop app does not use this copy: `scripts/get_model.py` downloads the original archive and checks its sha256.
+The desktop app uses this copy too, unless `scripts/get_model.py` has downloaded the original archive.
