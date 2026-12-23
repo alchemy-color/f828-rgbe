@@ -192,3 +192,5 @@ unmodified copy of its linear variant in `docs/models/` (see [its notice](docs/m
 downloads the original archive. The traced Lelong et al. 2008 curves are derived from a CC BY article (see
 [SOURCES](docs/SOURCES.md)). Sony, DSC-F828, Adobe, Camera Raw, Lightroom, Photoshop and DaVinci Resolve are trademarks of
 their owners; this project is not affiliated with them.
+
+<a href="https://www.buymeacoffee.com/alchemycolor"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=&slug=alchemycolor&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff" alt="Buy me a coffee" height="40"></a>
