@@ -185,6 +185,10 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
   deeper. Set white balance on the same grey in both ([details](docs/TECHNICAL.md#9-known-limits)).
 - Other colour mixes (R,G,B only, per-light optima, emerald denoise) are command-line only (`--proj`).
 
+## Community
+Photos, questions and raw workflows for the F828 and its siblings: [r/SonyF828](https://www.reddit.com/r/SonyF828/) on Reddit
+(run by this project's author, not affiliated with Sony).
+
 ## Licence
 Code, documents, chart measurements and sample raws: [MIT](LICENSE).
 The neural denoise model is darktable's `rawdenoise-nind` (GPL-3.0, B. Brummer, UCLouvain): both apps use an

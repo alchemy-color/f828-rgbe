@@ -1,7 +1,7 @@
 // GPU preview: the same profile render as convert.js render() (matrix -> highlight shoulder -> HueSatMap -> LookTable ->
 // Adobe RGB tone curve -> sRGB), run per pixel in a WebGL2 fragment shader straight into the preview canvas.
 // The per-photo setup (auto exposure, shoulder table) comes from convert.js renderPlan(), so both paths match.
-import * as K from './convert.js?v=55';
+import * as K from './convert.js?v=56';
 
 const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }`;
