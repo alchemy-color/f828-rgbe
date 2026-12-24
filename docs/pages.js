@@ -65,10 +65,7 @@ ${web ? `
     <div><b>Adobe Standard</b><p>Adobe's profile can't be included. Choose <b>Adobe Standard: load yours</b> and pick <b>Sony DSC-F828 Adobe Standard.dcp</b> from Camera Raw's own profiles.</p></div>
     <div><b>Desktop app</b><p>There is also a version that runs on your Mac. <a href="${REPO}#quick-start" target="_blank" rel="noopener">How to set it up</a></p></div></div>` : ''}
   <h2>Keys</h2>
-  <div class="keys">${keys.map(([k, t]) => `<div><span>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join(' ')}</span>${t}</div>`).join('')}</div>
-
-  <h2>Community</h2>
-  <p>Share F828 photos and ask questions on <a href="https://www.reddit.com/r/SonyF828/" target="_blank" rel="noopener">r/SonyF828</a>.</p>`;
+  <div class="keys">${keys.map(([k, t]) => `<div><span>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join(' ')}</span>${t}</div>`).join('')}</div>`;
   el.querySelectorAll('[data-dcp]').forEach(b => b.addEventListener('click', () => dcp(b.dataset.dcp)));
 }
 

@@ -1,8 +1,8 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=56';
-import * as K from './convert.js?v=56';
-import * as G from './gpu.js?v=56';
-import * as DN from './denoise.js?v=56';
+import {decode, readMeta, thumbBlob} from './srf.js?v=57';
+import * as K from './convert.js?v=57';
+import * as G from './gpu.js?v=57';
+import * as DN from './denoise.js?v=57';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -402,12 +402,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=56')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=57')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=56')).json();
+  C = await (await fetch('calib.json?v=57')).json();
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC
