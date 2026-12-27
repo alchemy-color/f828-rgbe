@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 import f828_to_3ch as F
 import lens as L
-import wbcal
+import par, wbcal
 
 import config
 HOME = os.path.expanduser('~')
@@ -135,7 +135,7 @@ def _fit(a, width, rot):
     h, w = a.shape[:2]
     if w > width:
         H = round(h * width / w)
-        a = np.stack([np.asarray(Image.fromarray(np.ascontiguousarray(a[..., c]), 'F').resize((width, H), Image.LANCZOS)) for c in range(3)], -1)
+        a = np.stack(par.each(lambda c: np.asarray(Image.fromarray(np.ascontiguousarray(a[..., c]), 'F').resize((width, H), Image.LANCZOS)), range(3)), -1)
     return np.rot90(a, -(rot % 360) // 90) if rot % 360 else a
 
 
@@ -144,23 +144,26 @@ def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, def
     """The preview's data: the DNG's white-balanced 3 channels, plus the fully denoised version when asked for. The page
     draws them through the chosen profile (convert.js / gpu.js, shared with the online app)."""
     cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n)
-    xyz = np.einsum('ij,hwj->hwi', Mr, wb_img(img, n, proj))
-    cam = lambda x: np.einsum('ij,hwj->hwi', np.linalg.inv(M), x).astype(np.float32)      # XYZ -> the DNG's white-balanced 3 channels
-    def finish(xyz, a=start, b=0.9):                       # a..b: its part of the progress bar; defringe as in the DNG's pixels, then its distortion opcode
+    wbi = wb_img(img, n, proj) if (proj or '').startswith('edn-') else None
+    def mul(A, x, dtype=np.float32):                       # matrix on every pixel; x None = the white-balanced raw
+        out = np.empty(img.shape[:2] + (3,), dtype)
+        def go(i, j): out[i:j] = np.einsum('ij,hwj->hwi', A, x[i:j] if x is not None else wbi[i:j] if wbi is not None else img[i:j] / n)
+        par.rows(go, len(img)); return out
+    toc = np.linalg.inv(M)                                 # XYZ -> the DNG's white-balanced 3 channels
+    def finish(c, a=start, b=0.9):                         # a..b: its part of the progress bar; defringe as in the DNG's pixels, then its distortion opcode
         if defringe:
             tell = lambda f: step(a + (b - a) * f, 'Removing purple fringing'); tell(0)
-            c = F.defringe3(cam(xyz), half=not full, step=tell)
-        else: c = cam(xyz)
+            c = F.defringe3(c, half=not full, step=tell)
         return _fit(L.warp_preview(c, focal) if focal else c, width, rot)
     den = None; mid = start
     if want_dn:
         import neural_dn
         k = (key, tuple(np.round(n, 5)), proj, img.shape)
         if k not in _dncache:
-            _dncache.clear(); _dncache[k] = neural_dn.denoise(xyz, np.eye(3), 1.0, lambda i, m: step(start + (0.7 - start if defringe else 0.9 - start) * i / m, f'Denoising {i} of {m}'))
+            _dncache.clear(); _dncache[k] = neural_dn.denoise(mul(Mr, None), np.eye(3), 1.0, lambda i, m: step(start + (0.7 - start if defringe else 0.9 - start) * i / m, f'Denoising {i} of {m}'))
             mid = 0.7
-        den = finish(_dncache[k], mid, (mid + 0.9) / 2); mid = (mid + 0.9) / 2
-    return finish(xyz, mid), den
+        den = finish(mul(toc, _dncache[k]), mid, (mid + 0.9) / 2); mid = (mid + 0.9) / 2
+    return finish(mul(toc @ Mr, None), mid), den
 
 
 _exif = {}
@@ -189,16 +192,17 @@ def neutral_for(img, wb): return wb if isinstance(wb, np.ndarray) else wbcal.neu
 def photo_stats(path, wb, proj):
     img, clip = half(path); n = neutral_for(img, wb); cal = wbcal.calibration(proj); P, suf = cal['P'], cal['suffix']
     Mr, T = wbcal.render_matrix(cal, n); M = Mr @ np.linalg.pinv(P)
-    wbi = wb_img(img, n, proj); v3 = np.einsum('ij,hwj->hwi', P, wbi)
-    raw = img.reshape(-1, 4)
+    wbi = wb_img(img, n, proj) if (proj or '').startswith('edn-') else None; at = lambda a, b: img[a:b] / n if wbi is None else wbi[a:b]
+    neg = sum(par.rows(lambda a, b: np.count_nonzero((np.einsum('ij,hwj->hwi', P, at(a, b)) < 0).any(-1)), len(img))) / img[..., 0].size
+    raw = img.reshape(-1, 4); p99 = par.each(lambda c: float(np.percentile(raw[:, c], 99)), range(4))
     return {
         'neutral': n.round(4).tolist(), 'wb_gains': (1 / n).round(3).tolist(), 'wb_K': T,
         'wb_setting': wb if isinstance(wb, str) else 'grey picked', 'camera_wb': wbcal.exif_wb(path) or 'auto / unknown',
         'clip_%': [round(100 * float((raw[:, c] >= 0.97).mean()), 3) for c in range(4)],
         'mean_level_%': [round(100 * float(raw[:, c].mean()), 2) for c in range(4)],
-        'p99_level_%': [round(100 * float(np.percentile(raw[:, c], 99)), 1) for c in range(4)],
-        'negative_%': round(100 * float((v3 < 0).any(-1).mean()), 2),
-        'dropped_variance_%': round(100 * F.dropped_variance(wbi, P), 1),
+        'p99_level_%': [round(100 * v, 1) for v in p99],
+        'negative_%': round(100 * neg, 2),
+        'dropped_variance_%': round(100 * F.dropped_variance(img[::4, ::4] / n if wbi is None else wbi[::4, ::4], P, 1), 1),
         'null_vector': np.linalg.svd(P)[2][-1].round(3).tolist(),
         'P': P.round(4).tolist(), 'M': M.round(4).tolist(), 'model': 'Sony DSC-F828 3ch' + suf,
         'noise_gain': round(float(np.linalg.norm(Mr)), 3), 'size_half': list(img.shape[:2]),
@@ -322,9 +326,11 @@ class H(BaseHTTPRequestHandler):
                 base, den = linear(img, n, q.get('proj', 'adobe'), w, q.get('dn') == '1', (q['path'], ca), rot,
                                               q.get('pf') == '1', focal if q.get('distort') == '1' else None, full, lambda f, what: prog(job, f, what), at)
                 prog(job, 0.92, 'Drawing')
-                body = base.astype('<f2').tobytes() + (den.astype('<f2').tobytes() if den is not None else b'')
+                f2 = lambda x: b''.join(par.rows(lambda a, b: x[a:b].astype('<f2').tobytes(), len(x)))
+                body = f2(base) + (f2(den) if den is not None else b'')
                 return self.send(body, 'application/octet-stream', extra={'X-W': str(base.shape[1]), 'X-H': str(base.shape[0]), 'X-DN': '1' if den is not None else '0',
                                  'X-Full-W': str((img.shape[0] if rot % 180 else img.shape[1]) * (1 if full else 2)),
+                                 'X-WB': wb if isinstance(wb := wb_of(q), str) else 'grey picked',
                                  'X-Neutral': ','.join(f'{v:.6f}' for v in n)})
             if u.path == '/api/info':                    # EXIF for the loupe overlay (exiftool, cached)
                 p = q.get('path', '')
@@ -439,5 +445,6 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 8795))
+    threading.Thread(target=lambda: wbcal.calibration('adobe'), daemon=True).start()      # ready before the first photo (0.5 s)
     print(f'F828 RGBE GUI on http://127.0.0.1:{port}', flush=True)
     ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()

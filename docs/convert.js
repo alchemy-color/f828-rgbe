@@ -1,5 +1,5 @@
 // F828 RGBE in the browser: the same pipeline as scripts/f828_to_3ch.py + wbcal.py, using web/calib.json.
-// raw 4ch -> (bilinear demosaic | exact half size) -> P (raw / n_ref) -> 3-channel DNG (Bayer RGGB or linear),
+// raw 4ch -> (demosaic | exact half size) -> P (raw / n_ref) -> 3-channel DNG (Bayer or linear),
 // AsShotNeutral + dual calibration (Std A / D65), BaselineExposure, orientation, sRGB preview.
 
 export const ORIENT = {0: 1, 90: 6, 180: 3, 270: 8};
@@ -23,59 +23,79 @@ export function percentile(arr, q) {   // numpy 'linear'
 }
 
 // ---------- raw -> 4 channels ----------
-// half: exact (H/2, W/2, 4). full: bilinear per plane with scipy 'mirror' borders, like load4(); Float32Array (H*W*4).
-// C (with d.focal): lateral CA correction, R, B and E read at their shifted positions in the same bilinear step (scripts/lens.py).
+// half: exact (H/2, W/2, 4). full: demosaic(); Float32Array (H*W*4).
+// C (with d.focal): lateral CA correction, R, B and E read at their shifted positions (scripts/lens.py).
 export function caCoef(C, f) {   // [R, G, B, E] x [k1, k3, k5]
   const nd = C.ca.nodes, lf = Math.log(Math.min(nd[nd.length - 1], Math.max(nd[0], f))); let i = 0; while (i < nd.length - 2 && Math.log(nd[i + 1]) < lf) i++;
   const t = (lf - Math.log(nd[i])) / (Math.log(nd[i + 1]) - Math.log(nd[i])), g = c => [0, 1, 2].map(j => (1 - t) * C.ca.k[c][i][j] + t * C.ca.k[c][i + 1][j]);
   return [g('R'), [0, 0, 0], g('B'), g('E')];
 }
-function load4CA(d, half, C) {
+function load4CA(d, C) {
   const {raw, W, H, black, white, pattern} = d, h = H & ~1, w = W & ~1, cy = (h - 1) / 2, cx = (w - 1) / 2, r0 = 1 / (cy * cy + cx * cx), K = caCoef(C, d.focal);
   let gy = 0, gx = 0; for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) if (pattern[y][x] === 1) { gy = y; gx = x; }
-  const ow = half ? w / 2 : W, oh = half ? h / 2 : H, st = half ? 2 : 1, oy = half ? gy : 0, ox = half ? gx : 0, ph = h / 2, pw = w / 2, out = new Float32Array(oh * ow * 4);
+  const ow = w / 2, oh = h / 2, ph = oh, pw = ow, out = new Float32Array(oh * ow * 4);
   for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
     const c = pattern[dy][dx], [k1, k3, k5] = K[c], b = black[c], sc = 1 / (white - b);
     for (let i = 0; i < oh; i++) for (let j = 0, o = i * ow * 4 + c; j < ow; j++, o += 4) {
-      const Y = i * st + oy - cy, X = j * st + ox - cx, r2 = (Y * Y + X * X) * r0, m = 1 + k1 + r2 * (k3 + r2 * k5);
+      const Y = 2 * i + gy - cy, X = 2 * j + gx - cx, r2 = (Y * Y + X * X) * r0, m = 1 + k1 + r2 * (k3 + r2 * k5);
       const sy = Math.min(ph - 1, Math.max(0, (cy + Y * m - dy) / 2)), sx = Math.min(pw - 1, Math.max(0, (cx + X * m - dx) / 2));
       const y0 = Math.floor(sy), x0 = Math.floor(sx), ay = sy - y0, ax = sx - x0, p = (2 * y0 + dy) * W + 2 * x0 + dx, xn = x0 < pw - 1 ? 2 : 0, yn = y0 < ph - 1 ? 2 * W : 0;
       out[o] = (((raw[p] * (1 - ax) + raw[p + xn] * ax) * (1 - ay) + (raw[p + yn] * (1 - ax) + raw[p + yn + xn] * ax) * ay) - b) * sc;
     }
   }
-  const lim = white - 64;
-  if (half) { const clip = new Uint8Array(oh * ow); for (let i = 0; i < oh; i++) for (let j = 0; j < ow; j++) { const p = 2 * i * W + 2 * j; if (raw[p] >= lim || raw[p + 1] >= lim || raw[p + W] >= lim || raw[p + W + 1] >= lim) clip[i * ow + j] = 1; } return {img: out, w: ow, h: oh, clip}; }
-  let n = 0; for (let i = 0; i < W * H; i++) if (raw[i] >= lim) n++;
-  return {img: out, w: W, h: H, clipFrac: n / (W * H)};
+  const lim = white - 64, clip = new Uint8Array(oh * ow); for (let i = 0; i < oh; i++) for (let j = 0; j < ow; j++) { const p = 2 * i * W + 2 * j; if (raw[p] >= lim || raw[p + 1] >= lim || raw[p + W] >= lim || raw[p + W + 1] >= lim) clip[i * ow + j] = 1; }
+  return {img: out, w: ow, h: oh, clip};
+}
+// Full size: the same as scripts/demosaic.py (explained there). Green and emerald together carry the detail, the other
+// colours follow as differences to that full-resolution green. C (with d.focal): lateral CA correction, as load4CA.
+function demosaic(d, C) {
+  const {raw, W, H, black, white, pattern} = d, h = H & ~1, w = W & ~1, N = W * H, K = C && d.focal ? caCoef(C, d.focal) : null, at = [];
+  for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) at[pattern[y][x]] = [y, x];
+  const sc = black.map(b => 1 / (white - b)), mean = at.map(([dy, dx], c) => { let s = 0; for (let y = dy; y < h; y += 2) for (let x = dx; x < w; x += 2) s += raw[y * W + x] - black[c]; return s * sc[c] / (h * w / 4); });
+  const gain = mean.map(v => Math.min(8, Math.max(0.125, mean[1] / Math.max(v, 1e-6)))), P = 6, S = W + 2 * P, R = H + 2 * P;      // P: mirrored margin
+  const mir = (i, n) => i < 0 ? -i : i >= n ? 2 * n - 2 - i : i, lim = white - 64; let clipN = 0;
+  const v = new Float32Array(S * R), G = new Float32Array(N), [gy, gx] = at[1];
+  for (let y = 0; y < R; y++) { const yy = mir(y - P, H), pr = pattern[yy & 1]; for (let x = 0; x < S; x++) { const xx = mir(x - P, W), c = pr[xx & 1], r = raw[yy * W + xx]; v[y * S + x] = (r - black[c]) * sc[c] * gain[c]; } }
+  for (let i = 0; i < N; i++) if (raw[i] >= lim) clipN++;
+  // emerald minus green over 7x7 pixels, taken off the emerald: q
+  const q = new Float32Array(v), ey = 1 - gy, ex = 1 - gx;
+  for (let y = 3; y < R - 3; y++) if ((y & 1) === ey) for (let x = 3; x < S - 3; x++) if ((x & 1) === ex) { const p = y * S + x; let e = 0, g = 0;
+    for (let i = -2; i <= 2; i += 2) { const o = p + i * S; e += (i ? 0.3 : 0.4) * (0.3 * (v[o - 2] + v[o + 2]) + 0.4 * v[o]); }
+    for (let i = -3; i <= 3; i += 2) { const o = p + i * S; g += (i * i > 1 ? 0.1 : 0.4) * (0.1 * (v[o - 3] + v[o + 3]) + 0.4 * (v[o - 1] + v[o + 1])); }
+    q[p] = v[p] - (e - g); }
+  // how much changes down and across, over 3x3 pixels; two rows at a time are kept
+  const row = () => [new Float32Array(S), new Float32Array(S)], rows = [row(), row(), row()];
+  const change = (y, [a, b]) => { for (let x = 2, p = y * S + 2; x < S - 2; x++, p++) { a[x] = Math.abs(q[p + S] - q[p - S]) + Math.abs(2 * v[p] - v[p - 2 * S] - v[p + 2 * S]); b[x] = Math.abs(q[p + 1] - q[p - 1]) + Math.abs(2 * v[p] - v[p - 2] - v[p + 2]); } };
+  change(P - 1, rows[0]); change(P, rows[1]);
+  for (let y = 0; y < H; y++) { const Y = y + P; change(Y + 1, rows[2]); const sum = (k, x) => { let s = 0; for (const r of rows) { const a = r[k]; s += a[x - 1] + a[x] + a[x + 1]; } return s / 9 + 1e-3; };
+    for (let x = 0; x < W; x++) { const X = x + P, p = Y * S + X; if (((y ^ gy) & 1) === ((x ^ gx) & 1)) { G[y * W + x] = q[p]; continue; }
+      const u = q[p - S], l = q[p + S], a = q[p - 1], b = q[p + 1], c = 2 * v[p], s0 = sum(0, X), s1 = sum(1, X), w0 = 1 / (s0 * s0), w1 = 1 / (s1 * s1);
+      const g = (w0 * (0.5 * (u + l) + 0.25 * (c - v[p - 2 * S] - v[p + 2 * S])) + w1 * (0.5 * (a + b) + 0.25 * (c - v[p - 2] - v[p + 2]))) / (w0 + w1);
+      const lo = Math.min(u, l, a, b), hi = Math.max(u, l, a, b), s = 0.5 * (hi - lo); G[y * W + x] = Math.min(hi + s, Math.max(lo - s, g)); }
+    rows.push(rows.shift()); }
+  const cy = (h - 1) / 2, cx = (w - 1) / 2, r0 = 1 / (cy * cy + cx * cx), ph = h / 2, pw = w / 2, cl = (i, n) => i < 0 ? 0 : i >= n ? n - 1 : i, out = new Float32Array(N * 4);
+  const cub = (t, k) => { k[0] = ((-0.5 * t + 1) * t - 0.5) * t; k[1] = (1.5 * t - 2.5) * t * t + 1; k[2] = ((-1.5 * t + 2) * t + 0.5) * t; k[3] = (0.5 * t - 0.5) * t * t; }, ky = [0, 0, 0, 0], kx = [0, 0, 0, 0];
+  for (let i = 0; i < N; i++) out[i * 4 + 1] = Math.min(G[i] / gain[1], 1);
+  for (const c of [0, 2, 3]) { const [dy, dx] = at[c], [k1, k3, k5] = K ? K[c] : [0, 0, 0], D = new Float32Array(ph * pw), g1 = 1 / gain[c];
+    for (let i = 0; i < ph; i++) for (let j = 0; j < pw; j++) { const y = 2 * i + dy, x = 2 * j + dx; let g;      // this colour minus green, where the lens put green's image of the same spot
+      if (!K) g = G[y * W + x]; else { const Y = y - cy, X = x - cx, r2 = (Y * Y + X * X) * r0, m = 1 / (1 + k1 + r2 * (k3 + r2 * k5)), sy = cy + Y * m, sx = cx + X * m, y0 = Math.floor(sy), x0 = Math.floor(sx);
+        cub(sy - y0, ky); cub(sx - x0, kx); g = 0; for (let a = 0; a < 4; a++) { const o = cl(y0 + a - 1, H) * W; g += ky[a] * (kx[0] * G[o + cl(x0 - 1, W)] + kx[1] * G[o + cl(x0, W)] + kx[2] * G[o + cl(x0 + 1, W)] + kx[3] * G[o + cl(x0 + 2, W)]); } }
+      D[i * pw + j] = v[(y + P) * S + x + P] - g; }
+    for (let y = 0, p = 0; y < H; y++) for (let x = 0; x < W; x++, p++) { let sy = y, sx = x;
+      if (K) { const Y = y - cy, X = x - cx, r2 = (Y * Y + X * X) * r0, m = 1 + k1 + r2 * (k3 + r2 * k5); sy = cy + Y * m; sx = cx + X * m; }
+      sy = Math.min(ph - 1, Math.max(0, (sy - dy) / 2)); sx = Math.min(pw - 1, Math.max(0, (sx - dx) / 2)); const y0 = Math.floor(sy), x0 = Math.floor(sx), ay = sy - y0, ax = sx - x0, a = y0 * pw + x0, xn = x0 < pw - 1 ? 1 : 0, yn = y0 < ph - 1 ? pw : 0;
+      out[p * 4 + c] = Math.min(1, (G[p] + (D[a] * (1 - ax) + D[a + xn] * ax) * (1 - ay) + (D[a + yn] * (1 - ax) + D[a + yn + xn] * ax) * ay) * g1); } }
+  return {img: out, w: W, h: H, clipFrac: clipN / N};
 }
 export function load4(d, half, C = null) {
-  if (C && d.focal) return load4CA(d, half, C);
-  const {raw, W, H, black, white, pattern} = d, h = H & ~1, w = W & ~1;
-  const sc = black.map(b => 1 / (white - b));
-  if (half) {
-    const oh = h / 2, ow = w / 2, out = new Float32Array(oh * ow * 4), clip = new Uint8Array(oh * ow);
-    for (let i = 0; i < oh; i++) for (let j = 0; j < ow; j++) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
-      const c = pattern[dy][dx], v = raw[(2 * i + dy) * W + 2 * j + dx];
-      out[(i * ow + j) * 4 + c] = (v - black[c]) * sc[c]; if (v >= white - 64) clip[i * ow + j] = 1;
-    }
-    return {img: out, w: ow, h: oh, clip};
+  if (!half) return demosaic(d, C);
+  if (C && d.focal) return load4CA(d, C);
+  const {raw, W, H, black, white, pattern} = d, oh = H >> 1, ow = W >> 1, sc = black.map(b => 1 / (white - b)), out = new Float32Array(oh * ow * 4), clip = new Uint8Array(oh * ow);
+  for (let i = 0; i < oh; i++) for (let j = 0; j < ow; j++) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) {
+    const c = pattern[dy][dx], v = raw[(2 * i + dy) * W + 2 * j + dx];
+    out[(i * ow + j) * 4 + c] = (v - black[c]) * sc[c]; if (v >= white - 64) clip[i * ow + j] = 1;
   }
-  const out = new Float32Array(H * W * 4), K = [1, 2, 1];
-  const mir = (i, n) => (i < 0 ? -i : i >= n ? 2 * n - 2 - i : i);
-  let clipN = 0;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const s = [0, 0, 0, 0], m = [0, 0, 0, 0];
-    for (let a = -1; a <= 1; a++) {
-      const yy = mir(y + a, H), ky = K[a + 1], prow = pattern[yy & 1];
-      for (let b = -1; b <= 1; b++) {
-        const xx = mir(x + b, W), c = prow[xx & 1], k = ky * K[b + 1], v = raw[yy * W + xx];
-        s[c] += k * (v - black[c]) * sc[c]; m[c] += k;
-      }
-    }
-    const o = (y * W + x) * 4; for (let c = 0; c < 4; c++) out[o + c] = s[c] / m[c];
-    if (raw[y * W + x] >= white - 64) clipN++;
-  }
-  return {img: out, w: W, h: H, clipFrac: clipN / (W * H)};
+  return {img: out, w: ow, h: oh, clip};
 }
 
 // ---------- white balance (wbcal.py) ----------
@@ -349,7 +369,7 @@ export function writeDNG(q, w, h, cfa, extra, model, thumb, orientation, date = 
     [279, 4, [img.length]], [284, 3, [1]], [305, 2, 'f828_to_3ch (web)\0'],
     [50706, 1, [1, 4, 0, 0]], [50707, 1, [1, 3, 0, 0]], [50708, 2, 'Sony ' + model + '\0'],
     [50714, 4, Array(spp).fill(0)], [50717, 4, Array(spp).fill(65535)]];
-  if (cfa) T.push([33421, 3, [2, 2]], [33422, 1, [0, 1, 1, 2]], [50710, 1, [0, 1, 2]], [50711, 3, [1]], [50713, 3, [1, 1]]);
+  if (cfa) T.push([33421, 3, [2, 2]], [33422, 1, [1, 0, 2, 1]], [50710, 1, [0, 1, 2]], [50711, 3, [1]], [50713, 3, [1, 1]]);
   T.push(...extra);
   const exif = date ? [[306, 2, date + '\0'], [34665, 4, [0]]] : null;
   if (exif) T.push(...exif);
@@ -374,7 +394,7 @@ function opcodeList3(C, focal) {   // WarpRectilinear: lens distortion, the same
 }
 
 // Written in the DNG's ImageDescription; raised when the same settings give different pixels (as f828_to_3ch.VERSION)
-export const VERSION = 5;
+export const VERSION = 6;
 // Is this DNG (its first bytes) this converter's, made with the same white balance, rotation and version? The name tells the rest.
 export function sameSettings(buf, n, rotate) {
   try {
@@ -502,7 +522,7 @@ export function* convertSteps(C, dec, opt) {   // the same, yielding [fraction, 
     if (opt.mode === 'bayer') {
       const y = Math.floor(i / L.w), x = i % L.w;
       if (y >= h || x >= w) continue;
-      const k = (y & 1) === 0 ? ((x & 1) === 0 ? 0 : 1) : ((x & 1) === 0 ? 1 : 2);
+      const k = (y & 1) === (x & 1) ? 1 : (y & 1) === 0 ? 0 : 2;      // as the sensor: G (E) R / B G
       q[y * w + x] = Math.round(Math.min(1, Math.max(0, out[i * 3 + k] / peak)) * 65535);
     } else for (let k = 0; k < 3; k++) q[i * 3 + k] = Math.round(Math.min(1, Math.max(0, out[i * 3 + k] / peak)) * 65535);
   }

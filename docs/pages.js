@@ -21,7 +21,7 @@ function help(el, {web, base = '', dcp}) {
   el.innerHTML = `
   <section class="hero"><h1>Four colours in, three out</h1>
     <p>The F828's sensor sees red, green, blue and <b class="em">emerald</b>. Most apps only understand three.</p>
-    <div class="flow"><div>${cells('ERBG', 6)}<b>.SRF raw</b><span>4 colours</span></div>${ic('go')}<div>${planes}<b>Mixed and calibrated</b><span>for this camera</span></div>${ic('go')}<div>${cells('RGGB', 6)}<b>.DNG</b><span>opens in your raw app</span></div></div></section>
+    <div class="flow"><div>${cells('ERBG', 6)}<b>.SRF raw</b><span>4 colours</span></div>${ic('go')}<div>${planes}<b>Mixed and calibrated</b><span>for this camera</span></div>${ic('go')}<div>${cells('GRBG', 6)}<b>.DNG</b><span>opens in your raw app</span></div></div></section>
 
   <div class="steps">
     <div>${ic('folder')}<b>1. Open</b><p>${web ? 'Drop raws on the page, or open a folder.' : 'Add a folder of raws with +.'}</p></div>
@@ -47,7 +47,7 @@ function help(el, {web, base = '', dcp}) {
     <div>${FIX.dn}<b>Denoise</b><p>Cleans the photo before saving. Leave it off to use Lightroom's own AI Denoise.</p></div></div>
 
   <h2>Bayer or Linear</h2>
-  <div class="tiles two"><div class="side">${cells('RGGB', 4)}<div><b>Bayer</b><p>Opens nearly everywhere, Resolve included. About 16 MB.</p></div></div>
+  <div class="tiles two"><div class="side">${cells('GRBG', 4)}<div><b>Bayer</b><p>Opens nearly everywhere, Resolve included. About 16 MB.</p></div></div>
     <div class="side">${planes}<div><b>Linear</b><p>Already demosaiced, for Camera Raw and Lightroom. About 49 MB.</p></div></div></div>
   <div class="card tight"><table class="t left"><tr><th>App</th><th>Save as</th><th>Profile look</th><th>Distortion fix</th></tr>
     <tr><td>Camera Raw, Lightroom</td><td>Bayer or Linear</td><td class="yes">${ic('check')}Yes</td><td class="yes">${ic('check')}Yes</td></tr>

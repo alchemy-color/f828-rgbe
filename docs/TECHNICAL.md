@@ -18,7 +18,12 @@ its calibration in HueSatMap / LookTable tables applied *after* the ForwardMatri
 one linear 3×4 matrix, which a 3-channel file can reproduce.
 
 ## 3. The converter (`scripts/f828_to_3ch.py`)
-1. **Demosaic** RGBE to four planes (bilinear per plane), or **half size**: one exact R,G,B,E per 2×2 cell.
+1. **Demosaic** RGBE to four planes (`demosaic.py`), or **half size**: one exact R,G,B,E per 2×2 cell. Emerald and green
+   sit on a checkerboard and see nearly the same light: emerald's slowly varying offset to green (7×7 pixels) is taken off,
+   the holes are filled along the direction with the least change (with the second derivative of the red or blue there),
+   and R, B and E follow as differences to that full-resolution green. Until version 5 each plane was interpolated
+   bilinearly from its own quarter of the pixels. On photos reduced 3× and mosaicked again with noise, the finest detail
+   kept rises from 56–59 % to 99–102 %, PSNR by 1.7 to 2.9 dB. Noise that bilinear blurred away shows again.
 2. **Project** 4 → 3 with a 3×4 matrix P (below) on the raw normalised by a reference neutral *n_ref* (the camera
    neutral at 5500 K): the DNG stores P·(raw / n_ref). **White balance is not baked in.** Each row of P is scaled so a
    clipped raw pixel lands exactly on the white level in all 3 channels: the raw app sees the clip and recovers
@@ -26,7 +31,7 @@ one linear 3×4 matrix, which a 3-channel file can reproduce.
 3. **Calibrate** (`wbcal.py`): AsShotNeutral for the photo, plus ColorMatrix / ForwardMatrix pairs at Standard A
    (2856 K) and D65, so the raw app interpolates white balance like for any camera.
 4. **Optional:** neural denoise of the 3-channel image; profile tables copied from a DCP (Adobe projection only).
-5. **Write** the DNG: Bayer mode re-mosaics to RGGB (most compatible), linear mode writes 3 samples per pixel.
+5. **Write** the DNG: Bayer mode re-mosaics (most compatible), with green where the sensor has green and emerald, linear mode writes 3 samples per pixel.
    IFD0 holds an sRGB preview (thumbnails in Finder / Resolve's browser), the SubIFD the raw;
    BaselineExposure, Orientation (rotation) and the options in ImageDescription. BaselineExposure matches Camera
    Raw's exposure for the native SRF (−1.28 EV against "raw = output", measured on DSC00297 pixel by pixel).
@@ -119,8 +124,12 @@ fringes at sharp edges: experimental.
 - The white-balanced 3-channel image → XYZ (the DNG's ForwardMatrix) → lin Rec.2020, scaled so the 99.5th percentile
   of green ≈ 1; 48 px overlapping tiles with feathered seams; per-tile, per-channel gain matching (the model's output
   gain is arbitrary); back to camera space; blended with the original by *amount*.
-- CPU only: Core ML returns NaN for this model. ≈ 14 s for a full 8 MP photo on an Apple-silicon Mac.
-- On an ISO 64 photo the high-frequency noise halves (high-pass σ 0.0051 → 0.0025) with the mean unchanged.
+- **Detail put back** (`keep_detail`): the model alone keeps only 43–50 % of the finest detail. What it removed is added
+  back where its local energy (5×5 pixels, with that of the denoised picture's own texture) stands well above the noise at
+  that brightness, measured in the photo's smoothest places. At full strength 93–96 % of the detail stays, and smooth
+  areas are as clean as from the model alone (simulated photos, low and higher noise).
+- On a Mac it runs on the graphics chip (Core ML, ML Program format; the older format returns NaN), about 1.5 s for a full
+  8 MP photo on an M1 Max; elsewhere on the CPU (`F828_DN=cpu` forces it, same result).
 - Works with Bayer and Linear output; Linear keeps every denoised value.
 
 ## 8. Embedded looks (`scripts/jpeg_look.py`, `data/looks/`)
@@ -196,7 +205,7 @@ true 496), over-subtracting R and G so shadows turn blue. The converter takes th
 - About 1 % of pixels in saturated or deep-shadow colours fall outside the 3-channel space and are clipped at 0
   (shown as "Negative" under Details in the desktop app).
 - Column noise in deep shadows (in the raw).
-- **Lens corrections.** Lateral CA is corrected per sensor plane (R, B and E against G) in the same bilinear step as the
+- **Lens corrections.** Lateral CA is corrected per sensor plane (R, B and E against G) in the
   demosaic, before the 4 → 3 mix: afterwards each DNG channel holds all four colours and a per-channel shift can no longer
   separate them. Model: a point at G radius r is found at r(1 + k1 + k3 r² + k5 r⁴), r = 1 at the half diagonal, fitted on
   177 raws at six focal lengths and interpolated in log f; on held-out photos at most 0.12 px is left. Emerald needs almost

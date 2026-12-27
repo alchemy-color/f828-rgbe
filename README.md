@@ -26,7 +26,7 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
 <p align="center"><img src="docs/img/app.jpg" width="900" alt="The converter: photo, histogram, white balance, profile and lens settings, filmstrip" title="The online converter with the sample raw. The desktop app looks the same, with your folders on the left"></p>
 
 ## Features
-- **Any raw app.** Bayer (RGGB) DNGs for Resolve, darktable and nearly everything else, or linear 3-channel DNGs for
+- **Any raw app.** Bayer DNGs for Resolve, darktable and nearly everything else, or linear 3-channel DNGs for
   Camera Raw, Lightroom and LibRaw. Apps other than Camera Raw and Lightroom read the colour matrices, not the looks.
 - **Looks like the SRF.** The four channels are mixed into Camera Raw's own colour space, so the DNG renders like the
   SRF does in Camera Raw.
@@ -37,6 +37,8 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   light. The online preview shows the DNG through the chosen profile.
 - **The profiles as files.** All four can be downloaded from the apps as `.dcp`, to switch between them in Camera Raw or
   Lightroom after converting ([how](#profiles-as-dcp-files)).
+- **Sharp.** Emerald and green together carry the fine detail, on half of the pixels, as green does in an ordinary camera
+  ([how](docs/TECHNICAL.md#3-the-converter-scriptsf828_to_3chpy)).
 - **Lens fixes.** Chromatic aberration is corrected per sensor colour, purple fringing (optional) in the pixels, and
   distortion with a DNG instruction.
 - **More highlight range than the SRF.** About 1 EV more before clipping in daylight, 0.4 EV under tungsten, where
@@ -45,7 +47,7 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   calibration, so presets and the temperature slider work in every app. The F828's own presets are matched; Temp and
   Tint sliders and a grey picker set your own, per photo, with copy / paste.
 - **Neural denoise (optional).** darktable's RawNIND model cleans the image before it is written, so the DNG
-  is clean in every app. Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
+  is clean in every app; fine texture the model smooths away is put back. Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
   AI **Denoise** (Enhance) on them, which Camera Raw greys out for the SRF (not on Linear 3ch DNGs either, which are
   already demosaiced).
 - **A simple app.** The preview runs on the graphics card, so sliders follow at once. Filmstrip, zoom, histogram, white
@@ -147,6 +149,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `gpu.js`, `denoise.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, graphics-card preview, neural denoise (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
 | `docs/pages.js`, `docs/style.css`, `docs/help/` | Help, Tech and the design, shared by both apps |
 | `scripts/f828_to_3ch.py` | the converter (CLI and module) |
+| `scripts/demosaic.py` | the full-size demosaic |
 | `scripts/lens.py` | distortion and chromatic aberration → `results/lens_f828.json` |
 | `scripts/wbcal.py` | white balance presets and the dual-illuminant calibration |
 | `scripts/ssf_estimate.py` | spectral sensitivities estimated from the chart shots; optimised matrices per illuminant |
@@ -166,7 +169,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
   calibration slots (Std. A and D65).
 - **Spectral sensitivities** are estimated from chart shots: no monochromator measurement exists for this sensor.
   Their shapes agree with the curves Lelong et al. measured in 2008.
-- **Demosaicing** is bilinear (Bayer DNGs re-mosaic it). About 1 % of pixels, in extreme colours, fall outside the
+- **Demosaicing** happens before the four colours are mixed, and Bayer DNGs re-mosaic the result. About 1 % of pixels, in extreme colours, fall outside the
   3-channel space and are clipped.
 - **Highlights past raw clip** (up to 1 EV in daylight, see [Dynamic range](#dynamic-range)) keep their detail, but
   green there is estimated low, so the brightest neutrals can lean magenta.

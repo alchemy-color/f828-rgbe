@@ -59,6 +59,30 @@ async function run(rgb, W, H, progress, url) {
   return out;
 }
 
+// Fine texture the model smoothed away, put back where it is clearly more than noise: scripts/neural_dn.py keep_detail. In place on d.
+function keepDetail(x, d, W, H) {
+  const N = W * H, F = () => new Float32Array(N), line = new Float32Array(Math.max(W, H));
+  const box = (a, r) => { const n = 2 * r + 1, run = (o, st, m) => { for (let i = 0; i < m; i++) line[i] = a[o + i * st]; let s = 0; for (let i = -r; i <= r; i++) s += line[Math.min(m - 1, Math.max(0, i))];
+    for (let i = 0; i < m; i++) { a[o + i * st] = s / n; s += line[Math.min(m - 1, i + r + 1)] - line[Math.max(0, i - r)]; } };
+    for (let i = 0; i < W; i++) run(i, W, H); for (let i = 0; i < H; i++) run(i * W, 1, W); return a; };
+  const rY = F(), Y = F(), E = F(), lum = (a, j) => 0.2627 * a[j] + 0.6780 * a[j + 1] + 0.0593 * a[j + 2];
+  for (let i = 0; i < N; i++) { Y[i] = lum(d, i * 3); rY[i] = lum(x, i * 3) - Y[i]; E[i] = rY[i] * rY[i]; }
+  box(E, 2); const T = box(new Float32Array(Y), 2); for (let i = 0; i < N; i++) T[i] = (Y[i] - T[i]) ** 2; box(T, 2);      // energy removed, texture kept
+  const pc = (a, q) => { const k = (a.length - 1) * q, f = Math.floor(k); return a[f] + (a[Math.min(a.length - 1, f + 1)] - a[f]) * (k - f); };
+  const some = []; for (let y = 0; y < H; y += 7) for (let i = 0; i < W; i += 7) some.push(Y[y * W + i]);
+  const lo = Math.max(pc(Float32Array.from(some).sort(), 0.01), 1e-4), level = v => Math.min(40, Math.max(0, 2 * Math.log2(Math.max(v, lo) / lo)));
+  const bins = Array.from({length: 41}, () => []), at = [], noise = [];                                                  // per half stop
+  for (let y = 0; y < H; y += 3) for (let i = 0; i < W; i += 3) { const p = y * W + i; bins[Math.floor(level(Y[p]))].push(p); }
+  bins.forEach((b, k) => { if (b.length <= 300) return; const t = pc(Float32Array.from(b, p => T[p]).sort(), 0.2); at.push(k + 0.5); noise.push(pc(Float32Array.from(b.filter(p => T[p] <= t), p => E[p]).sort(), 0.5)); });
+  if (!at.length) return d;
+  const w = F(), last = at.length - 1;
+  for (let i = 0; i < N; i++) { const l = level(Y[i]); let s; if (l <= at[0]) s = noise[0]; else if (l >= at[last]) s = noise[last]; else { let k = 0; while (at[k + 1] < l) k++; s = noise[k] + (noise[k + 1] - noise[k]) * (l - at[k]) / (at[k + 1] - at[k]); }
+    const q = Math.min(1, Math.max(0, ((E[i] + 0.5 * T[i]) / Math.max(s, 1e-12) - 1.5) / 2.5)); w[i] = q * q * (3 - 2 * q); }
+  box(w, 1);
+  for (let i = 0; i < N; i++) for (let j = i * 3, k = 0; k < 3; k++, j++) d[j] += w[i] * (0.25 * rY[i] + 0.75 * (x[j] - d[j]));      // colour noise a little less
+  return d;
+}
+
 // cam: Float32 W*H*3 white-balanced camera values (white = 1,1,1); M: camera -> XYZ D50. Returns blended by amount (0..1).
 // one run at a time: onnxruntime crashes when two sessions or runs overlap (e.g. denoise toggled quickly)
 let queue = Promise.resolve();
@@ -72,7 +96,7 @@ async function denoiseRun(cam, W, H, M, amount, progress, url) {
   const step = Math.max(1, Math.floor(N / 200000)); for (let i = 0; i < N; i += step) G.push(rgb[i * 3 + 1]); G.sort((a, b) => a - b);
   const scale = Math.max(G[Math.min(G.length - 1, Math.floor(0.995 * (G.length - 1)))], 1e-3);
   for (let i = 0; i < rgb.length; i++) rgb[i] /= scale;
-  const d = await run(rgb, W, H, progress, url), out = new Float32Array(N * 3);
+  const d = keepDetail(rgb, await run(rgb, W, H, progress, url), W, H), out = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) {
     const v = (Ai[k][0] * d[i * 3] + Ai[k][1] * d[i * 3 + 1] + Ai[k][2] * d[i * 3 + 2]) * scale;
     out[i * 3 + k] = amount >= 1 ? v : cam[i * 3 + k] + amount * (v - cam[i * 3 + k]);

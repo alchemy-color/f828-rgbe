@@ -258,6 +258,7 @@ function wbParams(path) {
 async function show(i) {
   if (typeof setPicking === 'function' && picking) setPicking(false);
   if (i < 0 || i >= files.length) return;
+  if (cur >= 0) going = i < cur ? -1 : 1;
   cur = i; curPath = files[i].path; document.querySelectorAll('.item').forEach(x => x.classList.toggle('cur', +x.dataset.i === i));
   document.querySelector(`.item[data-i="${i}"]`).scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
   const f = files[i]; 
@@ -272,22 +273,46 @@ function watch(cb) {                                    // follow a server job: 
   const job = `${Date.now()}-${++jobN}`, t = setInterval(async () => { try { const [f, what] = await (await fetch('/api/progress?job=' + job)).json(); if (what) cb(f, what); } catch (e) { /* the job itself reports */ } }, 180);
   return {job, stop: () => clearInterval(t)};
 }
+// Previews already fetched: the photos just seen and the next one, so moving through the filmstrip does not wait
+const seen = new Map(), KEEP = 6;
+function preview(key, job) {
+  let p = seen.get(key); seen.delete(key);
+  if (!p) { p = fetch(`/api/linear?${key}&job=${job}`).then(async r => r.ok ? {buf: await r.arrayBuffer(), w: +r.headers.get('X-W'), h: +r.headers.get('X-H'), dn: r.headers.get('X-DN') === '1',
+      n: r.headers.get('X-Neutral'), wb: r.headers.get('X-WB'), fullW: +r.headers.get('X-Full-W') || 0} : {error: (await r.json()).error});
+    p.then(x => { if (x.error || x.w > 1400) seen.delete(key); }, () => seen.delete(key)); }      // full-size ones are too big to keep
+  seen.set(key, p); while (seen.size > KEEP) seen.delete(seen.keys().next().value);
+  return p;
+}
+function keyOf(path, own, w) {                          // own = with the white balance chosen now (else as show() would set it for that photo)
+  const wb = own ? wbParams(path) : picks[path] ? 'n=' + picks[path].join(',') : 'wb=' + (wbMode === 'pick' ? 'asshot' : wbMode);
+  return `path=${encodeURIComponent(path)}&${wb}&proj=${$('#proj').value}&w=${w}&rot=${rotOf(path)}&distort=${$('#distort').checked ? 1 : 0}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}`;
+}
+let going = 1;                                          // the direction last moved in
+function ahead(id) {
+  if (converting || !Z.fit || dnAmt() > 0) return;
+  const v = visible(), i = v[v.indexOf(cur) + going]; if (i !== undefined) setTimeout(() => { if (id === reqId && !converting) preview(keyOf(files[i].path, false, 1400) + '&dn=0', '').catch(() => {}); }, 60);
+}
+const details = document.querySelector('#stats').closest('details'); let statsFor = '';
+async function stats() {                                // only worked out while Details is open
+  if (cur < 0 || !details.open) return;
+  const qs = `path=${encodeURIComponent(files[cur].path)}&${wbParams(files[cur].path)}&proj=${$('#proj').value}`; if (qs === statsFor) return; statsFor = qs;
+  try { const s = await (await fetch('/api/photostats?' + qs)).json(); if (statsFor === qs) showStats(s); } catch (e) { statsFor = ''; }
+}
+details.addEventListener('toggle', stats);
 async function refresh(_) {
   if (cur < 0) return;
   const f = files[cur], proj = $('#proj').value, want = dnAmt() > 0;
-  const pf = $('#pf').checked, key = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}&w=${Z.fit ? 1400 : 4000}&rot=${rotOf(f.path)}&distort=${$('#distort').checked ? 1 : 0}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}`;
+  const pf = $('#pf').checked, key = keyOf(f.path, true, Z.fit ? 1400 : 4000);
   if (!lin || lin.key !== key || (want && !lin.dn)) {
     const id = ++reqId, fresh = !lin || lin.path !== f.path; $('#vmsg').textContent = ''; $('#view').classList.toggle('stale', fresh);
     const w = watch((p, what) => { if (id === reqId) load(p, what + '…'); }); if (fresh || want || pf) load(0.03, 'Reading the raw…');
     try {
-    const qs = `path=${encodeURIComponent(f.path)}&${wbParams(f.path)}&proj=${proj}`;
-    const [r, st] = await Promise.all([fetch(`/api/linear?${key}&dn=${want ? 1 : 0}&job=${w.job}`), fetch(`/api/photostats?${qs}`).then(x => x.json())]);
+    const r = await preview(`${key}&dn=${want ? 1 : 0}`, w.job);
     if (id !== reqId) return;
-    if (!r.ok) { $('#prev').style.display = 'none'; $('#vmsg').textContent = (await r.json()).error; lin = null; return; }
-    const buf = await r.arrayBuffer(); if (id !== reqId) return;
-    const dn = r.headers.get('X-DN') === '1'; VIEW.set(buf, +r.headers.get('X-W'), +r.headers.get('X-H'), dn, r.headers.get('X-Neutral').split(',').map(Number));
-    lin = {key, path: f.path, dn}; fullW = +r.headers.get('X-Full-W') || 0;
-    syncTT(f.path, r.headers.get('X-Neutral')); showStats(st);
+    if (r.error) { $('#prev').style.display = 'none'; $('#vmsg').textContent = r.error; lin = null; return; }
+    VIEW.set(r.buf, r.w, r.h, r.dn, r.n.split(',').map(Number));
+    lin = {key, path: f.path, dn: r.dn, wb: r.wb}; fullW = r.fullW;
+    syncTT(f.path, r.n); stats(); ahead(id);
     } catch (e) { if (id === reqId) { $('#prev').style.display = 'none'; lin = null; $('#vmsg').textContent = "The app's server does not answer. Is it still running?"; } return; }
     finally { w.stop(); if (id === reqId) { loadEnd(); $('#view').classList.remove('stale'); } }
   }
@@ -314,8 +339,7 @@ function histogram() {
   const n = w * h; $('#hl').textContent = `${(100 * lo / n).toFixed(1)}%`; $('#hr').textContent = `${(100 * hi / n).toFixed(1)}%`;
 }
 function chips(a, d = 3) { return '<span class="chips">' + a.map((v, i) => `<span style="color:var(--c${'RGBE'[i]})">${(+v).toFixed(d)}</span>`).join('') + '</span>'; }
-let lastStats = {};
-function showStats(s) { lastStats = s || {};
+function showStats(s) {
   if (!s || s.error) { $('#stats').innerHTML = `<div>error</div><div>${esc(s && s.error)}</div>`; return; }
   const warn = (v, lim) => v > lim ? ' style="color:var(--warn)"' : '';
   $('#stats').innerHTML = `
@@ -510,7 +534,7 @@ function projState() {
 function namePreview() {
   const f = cur >= 0 ? files[cur] : null, stem = f ? f.name.replace(/\.srf$/i, '') : 'DSC00123';
   const dcpOpt = $('#dcp').selectedOptions[0];
-  const o = {mode, proj: $('#proj').value, wb: (wbMode === 'pick' && f && picks[f.path]) ? wbName(f.path) : (wbMode === 'pick' || wbMode === 'asshot' ? (lastStats.wb_setting || 'daylight') : wbMode),
+  const o = {mode, proj: $('#proj').value, wb: (wbMode === 'pick' && f && picks[f.path]) ? wbName(f.path) : (wbMode === 'pick' || wbMode === 'asshot' ? ((lin && lin.wb) || 'daylight') : wbMode),
              profile: $('#dcp').value ? dcpOpt.textContent.split(' (')[0].toLowerCase().replace(/ /g, '-') : 'calibrated',
              size: $('#half').checked ? 'half' : '', distort: $('#distort').checked ? 'distort' : '', ca: $('#ca').checked ? 'ca' : '',
              pf: $('#pf').checked ? 'defringe' : '', dn: dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '',

@@ -1,13 +1,13 @@
 """Sony DSC-F828 (RGBE 4-colour CFA) .SRF -> standard 3-channel DNG that Resolve & co. can read.
 
 Pipeline (same maths as Camera Raw's 4-colour path, so colour is preserved exactly for matrix profiles):
-  raw 4ch (R,G,B,E) -> black/white -> demosaic (bilinear per plane, or exact half-size)
+  raw 4ch (R,G,B,E) -> black/white -> demosaic (demosaic.py, or exact half-size)
   -> white balance in native 4ch space (diag 1/n)
   -> P (3x4): a "virtual 3-channel F828" = Adobe ForwardMatrix row space, rotated to be as close as possible to
      the camera's own R,G,B channels and normalised so white = (1,1,1)
   -> write DNG: 3 samples, ForwardMatrix1 = M (3x3) with M.P == FM exactly, ColorMatrix1 = inv(M), D50.
 Camera Raw itself reduces 4->3 with the 3x4 ForwardMatrix, so nothing Camera Raw uses is lost.
-Modes: linear (LinearRaw, 3 samples/pixel) or bayer (re-mosaicked RGGB CFA DNG: the most compatible).
+Modes: linear (LinearRaw, 3 samples/pixel) or bayer (re-mosaicked CFA DNG, green where the sensor has green and emerald: the most compatible).
 Optional --dcp copies a DCP's HueSatMap/LookTable/tone curve (e.g. the user's calibrated F828 DCP) into the DNG:
 those tables act after the FM in ProPhoto-linear, so they mean the same thing here.
 
@@ -17,9 +17,8 @@ usage: python f828_to_3ch.py in.SRF out.dng [--mode bayer|linear] [--wb asshot|d
 """
 import argparse, struct, sys, os
 import numpy as np, rawpy
-from scipy.ndimage import convolve
 sys.path.insert(0, os.path.dirname(__file__))
-import dcp_read
+import dcp_read, par
 
 # Adobe / dcraw / LibRaw F828 data (identical in all three; rows R,G,B,E; XYZ -> camera)
 CM_A = np.array([[0.8771, -0.3148, -0.0125], [-0.5926, 1.2567, 0.3815], [-0.0871, 0.1575, 0.6633], [-0.4678, 0.8486, 0.4548]])
@@ -68,40 +67,42 @@ def black_of(r):
 
 def load4(path, half=False, ca_focal=None):
     """-> (H,W,4) float, 1.0 = clip, planes R,G,B,E; plus clip mask.
-    ca_focal: focal length (mm) -> R, B and E are read at their laterally shifted positions (scripts/lens.py), in the same
-    bilinear step as the demosaic; the half size is then registered on G's sites instead of taking each site as it is."""
+    ca_focal: focal length (mm) -> R, B and E are read at their laterally shifted positions (scripts/lens.py), in the
+    demosaic (scripts/demosaic.py); the half size is then registered on G's sites instead of taking each site as it is."""
     r = rawpy.imread(path)
-    raw = r.raw_image_visible.astype(np.float32); col = r.raw_colors_visible
+    vis = r.raw_image_visible; col = r.raw_colors_visible
     black = black_of(r); white = float(r.white_level)
     assert r.num_colors == 4 and r.color_desc == b'RGBE', r.color_desc
-    norm = (raw - black[col]) / (white - black[col])
-    clip = raw >= white - 64
+    norm = np.empty(vis.shape, np.float32); clip = np.empty(vis.shape, bool); bk = np.tile(black[col[:2, :2]], (1, vis.shape[1] // 2 + 1))[:, :vis.shape[1]]
+    def level(a, b):                                   # strips start on even rows, so the 2x2 pattern stays in step
+        for k in (0, 1): v = vis[a + k:b:2].astype(np.float32); norm[a + k:b:2] = (v - bk[k]) / (white - bk[k]); clip[a + k:b:2] = v >= white - 64
+    par.rows(level, vis.shape[0]); raw = norm
+    if not half:
+        import demosaic
+        from scipy.ndimage import maximum_filter
+        coef = None
+        if ca_focal: import lens as L; coef = L.ca_coef(ca_focal)
+        return demosaic.full(norm, col[:2, :2], coef), maximum_filter(clip, 3, mode='mirror')
     if ca_focal:
         import lens as L
         from scipy.ndimage import map_coordinates
         coef = L.ca_coef(ca_focal); h, w = (s // 2 * 2 for s in raw.shape); cy, cx = (h - 1) / 2, (w - 1) / 2
         gy, gx = (int(v[0]) for v in np.where(col[:2, :2] == 1))
-        Y, X = (np.arange(gy, h, 2, np.float32), np.arange(gx, w, 2, np.float32)) if half else (np.arange(raw.shape[0], dtype=np.float32), np.arange(raw.shape[1], dtype=np.float32))
-        Y, X = Y[:, None] - cy, X[None] - cx; r2 = (Y * Y + X * X) / (cy * cy + cx * cx); out = np.empty(r2.shape + (4,), np.float32)
-        for dy in (0, 1):
-            for dx in (0, 1):
-                c = int(col[dy, dx]); k = coef[c]; m = 1 + k[0] + r2 * (k[1] + r2 * k[2])
-                out[..., c] = map_coordinates(norm[dy:h:2, dx:w:2], [(cy + Y * m - dy) / 2, (cx + X * m - dx) / 2], order=1, mode='nearest', prefilter=False)
-        if half: return out, np.maximum.reduce([clip[dy:h:2, dx:w:2] for dy in (0, 1) for dx in (0, 1)])
-        return out, convolve(clip.astype(np.float32), np.ones((3, 3), np.float32), mode='mirror') > 0
-    if half:                                           # exact: one R,G,B,E per 2x2 cell, no interpolation
-        h, w = (s // 2 * 2 for s in raw.shape)
-        out = np.zeros((h // 2, w // 2, 4), np.float32); cm = np.zeros((h // 2, w // 2), bool)
-        for dy in (0, 1):
-            for dx in (0, 1):
-                c = col[dy, dx]; out[..., c] = norm[dy:h:2, dx:w:2]; cm |= clip[dy:h:2, dx:w:2]
-        return out, cm
-    k = np.outer([1, 2, 1], [1, 2, 1]).astype(np.float32)   # bilinear for quarter-site planes
-    out = np.zeros(raw.shape + (4,), np.float32)
-    for c in range(4):
-        m = (col == c).astype(np.float32)
-        out[..., c] = convolve(norm * m, k, mode='mirror') / convolve(m, k, mode='mirror')
-    cm = convolve(clip.astype(np.float32), k, mode='mirror') > 0
+        Y, X = np.arange(gy, h, 2, np.float32), np.arange(gx, w, 2, np.float32)
+        Y, X = Y[:, None] - cy, X[None] - cx; out = np.empty((len(Y), X.shape[1], 4), np.float32)
+        def shift(a, b):
+            y = Y[a:b]; r2 = (y * y + X * X) / (cy * cy + cx * cx)
+            for dy in (0, 1):
+                for dx in (0, 1):
+                    c = int(col[dy, dx]); k = coef[c]; m = 1 + k[0] + r2 * (k[1] + r2 * k[2])
+                    out[a:b, :, c] = map_coordinates(norm[dy:h:2, dx:w:2], [(cy + y * m - dy) / 2, (cx + X * m - dx) / 2], order=1, mode='nearest', prefilter=False)
+        par.rows(shift, len(Y))
+        return out, np.maximum.reduce([clip[dy:h:2, dx:w:2] for dy in (0, 1) for dx in (0, 1)])
+    h, w = (s // 2 * 2 for s in raw.shape)             # exact: one R,G,B,E per 2x2 cell, no interpolation
+    out = np.zeros((h // 2, w // 2, 4), np.float32); cm = np.zeros((h // 2, w // 2), bool)
+    for dy in (0, 1):
+        for dx in (0, 1):
+            c = col[dy, dx]; out[..., c] = norm[dy:h:2, dx:w:2]; cm |= clip[dy:h:2, dx:w:2]
     return out, cm
 
 
@@ -175,15 +176,22 @@ def _ifd(T, start, img, next_ifd=0, sub=None, ptrs=None):
     return out + b"\0" * (len(out) % 2)
 
 
+_exif = {}
+def exif(path):
+    """What the converter needs from the EXIF, read by exiftool once per file (0.1 s a call)."""
+    import json, subprocess
+    try: key = (path, os.stat(path).st_mtime_ns)
+    except OSError: return {}
+    if key not in _exif:
+        try: _exif[key] = json.loads(subprocess.run(['exiftool', '-j', '-DateTimeOriginal', '-CreateDate', '-ModifyDate', '-LightSource', '-FocalLength#', '-FNumber#', path],
+                                                    capture_output=True, text=True, timeout=20).stdout)[0]
+        except Exception: return {}
+    return _exif[key]
+
+
 def exif_date(path):
     """Source shoot date (EXIF DateTimeOriginal, else CreateDate / ModifyDate) as Sony writes it."""
-    import subprocess
-    try:
-        out = subprocess.run(['exiftool', '-s3', '-DateTimeOriginal', '-CreateDate', '-ModifyDate', path],
-                             capture_output=True, text=True).stdout.splitlines()
-        return next((s.strip() for s in out if s.strip()), None)
-    except Exception:
-        return None
+    e = exif(path); return next((str(e[k]).strip() for k in ('DateTimeOriginal', 'CreateDate', 'ModifyDate') if str(e.get(k) or '').strip()), None)
 
 
 # Camera Raw renders the native SRF 1.28 EV below 'raw G = k -> Y = k' (DSC00297.tif vs its raw, pixel-aligned,
@@ -196,13 +204,13 @@ def write_dng(path, data, cfa, tags_extra, model, thumb=None, orientation=1, dat
     """IFD0 = 8-bit sRGB preview (what Finder / Resolve's browser show) + camera tags; SubIFD = the raw.
     `date` is copied into IFD0 DateTime and an EXIF IFD (DateTimeOriginal / DateTimeDigitized)."""
     h, w = data.shape[:2]; spp = 1 if cfa else 3
-    img = np.ascontiguousarray(data.astype('<u2')).tobytes()
+    img = np.ascontiguousarray(data.astype('<u2', copy=False)).tobytes()
     T = [(254, 4, [0]), (256, 4, [w]), (257, 4, [h]), (258, 3, [16] * spp), (259, 3, [1]), (262, 3, [32803 if cfa else 34892]),
          (271, 2, b"SONY\0"), (272, 2, (model + "\0").encode()), (273, 4, [0]), (274, 3, [orientation]), (277, 3, [spp]), (278, 4, [h]),
          (279, 4, [len(img)]), (284, 3, [1]), (305, 2, b"f828_to_3ch\0"),
          (50706, 1, [1, 4, 0, 0]), (50707, 1, [1, 3, 0, 0]), (50708, 2, ("Sony " + model + "\0").encode()),
          (50714, 4, [0] * spp), (50717, 4, [65535] * spp)]
-    if cfa: T += [(33421, 3, [2, 2]), (33422, 1, [0, 1, 1, 2]), (50710, 1, [0, 1, 2]), (50711, 3, [1]), (50713, 3, [1, 1])]
+    if cfa: T += [(33421, 3, [2, 2]), (33422, 1, [1, 0, 2, 1]), (50710, 1, [0, 1, 2]), (50711, 3, [1]), (50713, 3, [1, 1])]
     T += tags_extra
     exif_tags = []
     if date:
@@ -243,7 +251,7 @@ def profile_tags(dcp_path, name):
     return t
 
 
-VERSION = 5        # written in the DNG's ImageDescription; raised when the same settings give different pixels (4-5: new defringe)
+VERSION = 6        # written in the DNG's ImageDescription; raised when the same settings give different pixels (4-5: new defringe; 6: sharper demosaic)
 
 
 def dng_info(path):
@@ -273,33 +281,47 @@ def defringe3(a, half=False, strength=1.0, step=lambda f: None):
     Looked for on a copy whose blown green is rebuilt from R and B, as raw apps do when they recover highlights: thin wires
     against a white sky show their fringe only there. Slow gradients (clouds) and red or cyan edges are left alone. The
     mask is smooth, so noise cannot switch it on for single pixels; G is never touched. step(fraction): for a progress bar."""
-    from scipy.ndimage import uniform_filter, maximum_filter1d
-    a = np.asarray(a, np.float32); edge, near, wide = (2, 6, 12) if half else (4, 12, 24)
+    from scipy.ndimage import uniform_filter1d, maximum_filter1d
+    a = np.asarray(a, np.float32); H, W = a.shape[:2]; edge, near, wide = (2, 6, 12) if half else (4, 12, 24)
     done = [0]
     def tell(x): done[0] += 1; step(done[0] / 19); return x    # after each of the 18 filters
-    b1 = lambda x, r: uniform_filter(x, 2 * r + 1, mode='nearest')
+    def two(f, x, r):                                   # a square filter: down the columns, then along the rows
+        t = np.empty_like(x); out = np.empty_like(x)
+        par.rows(lambda i, j: f(x[:, i:j], 2 * r + 1, axis=0, mode='nearest', output=t[:, i:j]), W)
+        par.rows(lambda i, j: f(t[i:j], 2 * r + 1, axis=1, mode='nearest', output=out[i:j]), H); return out
+    def px(f, *xs, n=1):                                # per-pixel arithmetic; n images out
+        out = [np.empty((H, W), np.float32) for _ in range(n)]
+        def go(i, j):
+            v = f(*(x[i:j] for x in xs))
+            for o, w in zip(out, v if n > 1 else (v,)): o[i:j] = w
+        par.rows(go, H); return out if n > 1 else out[0]
+    b1 = lambda x, r: two(uniform_filter1d, x, r)
     small = lambda x: tell(b1(x, 1)); box = lambda x: tell(b1(b1(x, wide), wide))
-    top = lambda x, r: tell(maximum_filter1d(maximum_filter1d(x, 2 * r + 1, axis=0, mode='nearest'), 2 * r + 1, axis=1, mode='nearest'))
+    top = lambda x, r: tell(two(maximum_filter1d, x, r))
     ss = lambda x, lo, hi: (lambda t: t * t * (3 - 2 * t))(np.clip((x - lo) / (hi - lo), 0, 1))
-    R, G, B = (np.maximum(a[..., k], 0) for k in range(3))
-    known = 1 - small(ss(G, 0.8, 0.95))                 # near the clip the sky's colour means nothing
-    blown = ss(G, 0.93, 1.0); G = G + blown * np.maximum(0.5 * (R + B) - G, 0)
-    lines = lambda x: x if half else 0.5 * (x + b1(x, 1))
+    R, G, B, near_clip = px(lambda a: (*(np.maximum(a[..., k], 0) for k in range(3)), ss(np.maximum(a[..., 1], 0), 0.8, 0.95)), a, n=4)
+    known = px(lambda x: 1 - x, small(near_clip))       # near the clip the sky's colour means nothing
+    blown, G = px(lambda R, G, B: (bl := ss(G, 0.93, 1.0), G + bl * np.maximum(0.5 * (R + B) - G, 0)), R, G, B, n=2)
+    lines = lambda x: x if half else px(lambda x, s: 0.5 * (x + s), x, b1(x, 1))
     r, g, b = (tell(lines(x)) for x in (R, G, B))     # lightly: more would wash out lines 1-2 px wide
-    y = 0.2126 * r + 0.7152 * g + 0.0722 * b; yp = y + 0.01; far = top(y, near)
-    dark = np.maximum(ss(top(y, edge) / yp, 1.12, 1.4), ss(far / yp, 1.8, 2.8))    # a sharp edge close by, or a much brighter area near
-    eb, er = (b - g) / yp, (r - g) / yp                 # colour excess relative to the local brightness
-    q = ss(y / np.maximum(top(y, wide), 1e-3), 0.5, 0.75); wb, wd = q * (1 - dark), (1 - q) * (1 - dark)   # the two sides, away from the edge
+    y, yp = px(lambda r, g, b: (v := 0.2126 * r + 0.7152 * g + 0.0722 * b, v + 0.01), r, g, b, n=2); far = top(y, near)
+    dark = px(lambda e, f, yp: np.maximum(ss(e / yp, 1.12, 1.4), ss(f / yp, 1.8, 2.8)), top(y, edge), far, yp)    # a sharp edge close by, or a much brighter area near
+    eb, er = px(lambda r, g, b, yp: ((b - g) / yp, (r - g) / yp), r, g, b, yp, n=2)      # colour excess relative to the local brightness
+    def sides(y, t, dark): q = ss(y / np.maximum(t, 1e-3), 0.5, 0.75); return q * (1 - dark), (1 - q) * (1 - dark)
+    wb, wd = px(sides, y, top(y, wide), dark, n=2)      # the two sides, away from the edge
     nb, nd = box(wb), box(wd)
     def own(e):                                         # their colour excess: mean of the bright side, dominant one of the dark side
-        e = known * np.maximum(e, 0); d = wd * e
-        return np.maximum(box(wb * e) / (nb + 1e-3), box(d * e) / (box(d) + 0.04 * nd + 1e-3))
+        def parts(known, e, wb, wd): e = known * np.maximum(e, 0); d = wd * e; return wb * e, d * e, d
+        be, de, d = px(parts, known, e, wb, wd, n=3)
+        return px(lambda be, nb, de, d, nd: np.maximum(be / (nb + 1e-3), de / (d + 0.04 * nd + 1e-3)), box(be), nb, box(de), box(d), nd)
     ob, om = own(eb), own(er)
-    red = 0.35 * top(blown, near)                       # beside a blown area red clips last, so fringes there lean to pink
-    m = strength * small(top(ss(far, 0.1, 0.25) * dark, 1)) * ss(eb - ob, 0.02, 0.09) * ss(er, -0.3, -0.08) * ss(eb - er + red, -0.15, -0.03)
-    Y = 0.2126 * R + 0.7152 * G + 0.0722 * B; out = a.copy()
-    out[..., 0] -= m * np.maximum(R - G - om * Y, 0); out[..., 2] -= m * np.maximum(B - G - ob * Y, 0)
-    return out
+    red = top(blown, near)                              # beside a blown area red clips last, so fringes there lean to pink
+    at = small(top(px(lambda f, d: ss(f, 0.1, 0.25) * d, far, dark), 1)); out = np.empty_like(a)
+    def take(i, j):
+        s = np.s_[i:j]; m = strength * at[s] * ss(eb[s] - ob[s], 0.02, 0.09) * ss(er[s], -0.3, -0.08) * ss(eb[s] - er[s] + 0.35 * red[s], -0.15, -0.03)
+        Y = 0.2126 * R[s] + 0.7152 * G[s] + 0.0722 * B[s]; out[s] = a[s]
+        out[s][..., 0] -= m * np.maximum(R[s] - G[s] - om[s] * Y, 0); out[s][..., 2] -= m * np.maximum(B[s] - G[s] - ob[s] * Y, 0)
+    par.rows(take, H); return out
 
 
 def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='adobe', meta=None,
@@ -325,28 +347,31 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
     cal = wbcal.calibration(proj, look=bool(dcp))       # a look's tables expect Adobe's colour: matrices fitted to it
     P = cal['P']; model = model + cal['suffix']; n_ref = cal['n_ref']
     M, T = wbcal.scene_fm(cal, n)
-    wbi = img / n
+    wbi = None; H = img.shape[0]
     if (proj or '').startswith('edn-'):
         import emerald_dn
-        wbi = emerald_dn.denoise(wbi, n, emerald_dn.fm_full(proj[4:]), emerald_dn.RADIUS / (2 if half else 1))
+        wbi = img / n; wbi = emerald_dn.denoise(wbi, n, emerald_dn.fm_full(proj[4:]), emerald_dn.RADIUS / (2 if half else 1))
     asn = wbcal.as_shot(cal, n); stage(0.4, 'mixing the colours')
-    out = np.einsum('ij,hwj->hwi', P, wbi * (n / n_ref))   # stored 3ch: P (raw / n_ref)
+    out = np.empty(img.shape[:2] + (3,))                # stored 3ch: P (raw / n_ref)
+    def mix(a, b): out[a:b] = np.einsum('ij,hwj->hwi', P, (img[a:b] / n if wbi is None else wbi[a:b]) * (n / n_ref))
+    par.rows(mix, H)
     if denoise > 0:                                     # neural denoise (RawNIND), on the white-balanced 3ch image
         import neural_dn
         out = neural_dn.denoise(out / asn, M, denoise, progress or (lambda k, m: stage(0.4 + (0.2 if defringe else 0.4) * k / m, f'denoising {k} of {m}'))) * asn
     if defringe:                                        # experimental: magenta edge fringes, on the white-balanced image
         at = 0.6 if denoise > 0 else 0.4; tell = lambda f: stage(at + (0.8 - at) * f, 'removing purple fringing'); tell(0)
         out = asn * defringe3(out / asn, half, step=tell)
-    lost = dropped_variance(wbi, P); stage(0.8, 'writing the file')
+    lost = dropped_variance(img[::4, ::4] / n if wbi is None else wbi[::4, ::4], P, 1); stage(0.8, 'writing the file')
     peak = 1.0                                          # P is scaled so raw clip = white level in all 3 channels
     be = NATIVE_EV - np.log2((P @ (n / n_ref)).max())  # same brightness as Camera Raw on the native SRF
-    neg = (out < 0).mean()
-    q = np.clip(out / peak, 0, 1) * 65535
-    if mode == 'bayer':
-        h, w = (s // 2 * 2 for s in q.shape[:2]); cfa = np.empty((h, w), np.float32)
-        cfa[0::2, 0::2] = q[0:h:2, 0:w:2, 0]; cfa[0::2, 1::2] = q[0:h:2, 1:w:2, 1]
-        cfa[1::2, 0::2] = q[1:h:2, 0:w:2, 1]; cfa[1::2, 1::2] = q[1:h:2, 1:w:2, 2]
-        q = cfa
+    neg = sum(par.rows(lambda a, b: np.count_nonzero(out[a:b] < 0), H)) / out.size
+    h, w = (s // 2 * 2 for s in out.shape[:2]) if mode == 'bayer' else out.shape[:2]
+    q = np.empty((h, w) if mode == 'bayer' else (h, w, 3), '<u2')
+    def code(a, b):
+        if mode != 'bayer': q[a:b] = np.round(np.clip(out[a:b] / peak, 0, 1) * 65535); return
+        for dy, dx, c in ((0, 0, 1), (0, 1, 0), (1, 0, 2), (1, 1, 1)):    # as the sensor: G (E) R / B G
+            q[a + dy:b:2, dx::2] = np.round((np.clip(out[a + dy:b:2, dx:w:2, c] / peak, 0, 1) * 65535).astype(np.float32))
+    par.rows(code, h)
     tags = wbcal.tags(cal) + [(50728, 5, srat(asn)),
             (50730, 10, srat([be], 1000)), (50827, 2, (os.path.basename(src) + "\0").encode())]
     lens_info = None
@@ -364,8 +389,8 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
     if not dcp: tags += [(50936, 2, b'F828 Calibrated linear\0' if lin else b'F828 Calibrated\0'), (50941, 4, [0])]  # own matrices, named
     if lin: tags += [(50940, 11, [0.0, 0.0, 1.0, 1.0])]                                # ProfileToneCurve: identity (scene-linear)
     if dcp: tags += profile_tags(dcp, os.path.splitext(os.path.basename(dcp))[0] + " (3ch)")
-    thumb = thumbnail(np.clip(out / asn, 0, None), M)             # as Camera Raw renders it at As Shot
-    write_dng(dst, np.round(q), mode == 'bayer', tags, model, thumb=thumb, orientation=ORIENT[int(rotate) % 360], date=date)
+    st = max(1, out.shape[1] // 256); thumb = thumbnail(np.clip(out[::st, ::st] / asn, 0, None), M)             # as Camera Raw renders it at As Shot
+    write_dng(dst, q, mode == 'bayer', tags, model, thumb=thumb, orientation=ORIENT[int(rotate) % 360], date=date)
     return dict(neutral=n, P=P, M=M, wb_K=T, as_shot=asn, peak=peak, neg_frac=neg, clip_frac=clip.mean(), shape=q.shape, lost_frac=lost,
                 model='Sony ' + model)
 

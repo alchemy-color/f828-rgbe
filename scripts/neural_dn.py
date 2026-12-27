@@ -3,7 +3,7 @@
 Model: darktable's "rawdenoise-nind" (UtNet2 trained on RawNIND, B. Brummer / UCLouvain, GPL-3.0), linear variant:
 lin Rec.2020 in and out, 512x512 tiles, arbitrary output gain ("match_gain"). Downloaded from
 github.com/darktable-org/darktable-ai release-5.6.0 (rawdenoise-nind.dtmodel, sha256 d71b5f1e...), unpacked to
-MODEL_DIR by scripts/get_model.py. Runs on onnxruntime, CPU (Core ML gives NaN).
+MODEL_DIR by scripts/get_model.py. Runs on onnxruntime: the graphics chip on a Mac (Core ML), else the CPU.
 
 The converter hands over the white-balanced 3ch camera image and its ForwardMatrix M (camera -> XYZ D50); we go to
 lin Rec.2020, denoise in overlapping tiles with feathered seams, match the gain per channel, go back to camera space
@@ -23,7 +23,7 @@ TILE, OVL = 512, 48
 # XYZ (D50) -> lin Rec.2020 (D65), Bradford adaptation
 BRAD_D50_D65 = np.array([[0.9555766, -0.0230393, 0.0631636], [-0.0282895, 1.0099416, 0.0210077], [0.0122982, -0.0204830, 1.3299098]])
 XYZ_2020 = np.array([[1.7166512, -0.3556708, -0.2533663], [-0.6666844, 1.6164812, 0.0157685], [0.0176399, -0.0427706, 0.9421031]])
-_sess = None
+_sess = _cpu = None
 
 
 def missing():
@@ -41,9 +41,20 @@ def session():
     if _sess is None:
         import onnxruntime as ort
         o = ort.SessionOptions(); o.log_severity_level = 3
-        # CPU only: Core ML (FP16 on GPU / ANE) returns NaN with this model, as darktable notes for its Bayer variant
-        _sess = ort.InferenceSession(MODEL, o, providers=['CPUExecutionProvider'])
+        # Macs: the graphics chip through Core ML, as an ML Program (its older NeuralNetwork format returns NaN with this model)
+        if 'CoreMLExecutionProvider' in ort.get_available_providers() and os.environ.get('F828_DN') != 'cpu':
+            try: _sess = ort.InferenceSession(MODEL, o, providers=[('CoreMLExecutionProvider', {'ModelFormat': 'MLProgram', 'MLComputeUnits': 'CPUAndGPU'}), 'CPUExecutionProvider'])
+            except Exception: pass
+        _sess = _sess or cpu()
     return _sess
+
+
+def cpu():
+    global _cpu
+    if _cpu is None:
+        import onnxruntime as ort
+        o = ort.SessionOptions(); o.log_severity_level = 3; _cpu = ort.InferenceSession(MODEL, o, providers=['CPUExecutionProvider'])
+    return _cpu
 
 
 def _feather(n, ovl):
@@ -68,12 +79,39 @@ def run(rgb, progress=None):
         for xx in xs:
             t = np.ascontiguousarray(x[y:y + TILE, xx:xx + TILE].transpose(2, 0, 1)[None], np.float32)
             o = s.run(None, {name: t})[0][0].transpose(1, 2, 0)
+            if not np.isfinite(o).all(): o = cpu().run(None, {name: t})[0][0].transpose(1, 2, 0)      # never a hole in the photo
             ti = t[0].transpose(1, 2, 0)                # gain match per tile and channel (model gain is arbitrary)
             g = (ti.mean((0, 1)) + 1e-6) / (o.mean((0, 1)) + 1e-6)
             acc[y:y + TILE, xx:xx + TILE] += o * g * wt[..., None]; wsum[y:y + TILE, xx:xx + TILE] += wt
             k += 1
             if progress: progress(k, n)
     return (acc / wsum[..., None])[:H, :W]
+
+
+def keep_detail(x, d):
+    """The model also smooths fine texture. What it removed is put back where it is clearly more than noise: where its
+    local energy (with that of the denoised picture's own texture) stands above the noise at that brightness, measured in
+    the photo's smoothest places. Smooth areas stay clean. x, d: lin Rec.2020 before and after. (web/denoise.js has the same)"""
+    from scipy.ndimage import uniform_filter1d
+    import par
+    H, W = x.shape[:2]; lum = np.array([0.2627, 0.6780, 0.0593], np.float32)
+    def box(v, n):
+        t, o = np.empty((H, W), np.float32), np.empty((H, W), np.float32)
+        par.rows(lambda a, b: uniform_filter1d(v[:, a:b], n, axis=0, mode='nearest', output=t[:, a:b]), W)
+        par.rows(lambda a, b: uniform_filter1d(t[a:b], n, axis=1, mode='nearest', output=o[a:b]), H); return o
+    x = x.astype(np.float32, copy=False); d = d.astype(np.float32, copy=False); r = x - d; rY, Y = r @ lum, d @ lum
+    E, h = box(rY * rY, 5), Y - box(Y, 5); T = box(h * h, 5)      # energy removed, texture kept
+    lo = max(float(np.percentile(Y[::7, ::7], 1)), 1e-4); level = lambda v: np.clip(2 * np.log2(np.maximum(v, lo) / lo), 0, 40)
+    b, e, t = (v[::3, ::3].ravel() for v in (level(Y).astype(int), E, T)); at, noise = [], []      # per half stop
+    for k in range(41):
+        m = b == k
+        if m.sum() > 300: at.append(k + 0.5); noise.append(np.median(e[m][t[m] <= np.percentile(t[m], 20)]))
+    if not at: return d
+    w = np.empty((H, W), np.float32)
+    def go(i, j): q = np.clip(((E[i:j] + 0.5 * T[i:j]) / np.maximum(np.interp(level(Y[i:j]), at, noise), 1e-12) - 1.5) / 2.5, 0, 1); w[i:j] = q * q * (3 - 2 * q)
+    par.rows(go, H); w = box(w, 3); out = np.empty_like(d)
+    def put(i, j): out[i:j] = d[i:j] + w[i:j, :, None] * (0.25 * rY[i:j, :, None] + 0.75 * r[i:j])      # colour noise a little less
+    par.rows(put, H); return out
 
 
 def denoise(cam_wb, M, amount=1.0, progress=None):
@@ -83,6 +121,6 @@ def denoise(cam_wb, M, amount=1.0, progress=None):
     A = XYZ_2020 @ BRAD_D50_D65 @ M
     rgb = np.einsum('ij,hwj->hwi', A.astype(np.float32), cam_wb.astype(np.float32))
     scale = max(np.percentile(rgb[..., 1], 99.5), 1e-3)  # bring the bright end near 1, like a normalised raw
-    d = run(rgb / scale, progress) * scale
+    d = keep_detail(rgb / scale, run(rgb / scale, progress)) * scale
     out = np.einsum('ij,hwj->hwi', np.linalg.inv(A).astype(np.float32), d)
     return out if amount >= 1 else cam_wb + amount * (out - cam_wb)

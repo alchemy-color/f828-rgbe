@@ -61,11 +61,9 @@ def preset_neutral(name):
 
 def cct_of(n4):
     """Colour temperature whose curve-predicted neutral is closest to n4 (green/emerald-normalised log distance)."""
-    n4 = np.asarray(n4, float); best = (1e9, REF_T)
-    for T in range(2000, 12001, 25):
-        m = neutral_T(T); e = float(np.abs(np.log((m / m[1]) / (n4 / n4[1]))).sum())
-        if e < best[0]: best = (e, T)
-    return best[1]
+    n4 = np.asarray(n4, float); Ts, N = _table()
+    e = np.abs(np.log((N / N[:, 1:2]) / (n4 / n4[1]))).sum(1)
+    return int(Ts[np.argmin(e)]) if np.isfinite(e).any() else REF_T
 
 
 _TT = {}
@@ -125,14 +123,7 @@ def neutral(img, wb):
 
 def exif_wb(path):
     """Camera WB setting from EXIF -> preset name, or None (Auto: no multipliers are stored in the SRF)."""
-    import subprocess
-    try:
-        o = subprocess.run(['exiftool', '-s', '-s', '-s', '-LightSource', '-WhiteBalance', path], capture_output=True,
-                           text=True, timeout=10).stdout.split('\n')
-    except Exception:
-        return None
-    ls = o[0].strip() if o else ''
-    return EXIF_LS.get(ls)
+    return EXIF_LS.get(str(F.exif(path).get('LightSource', '')).strip())
 
 
 def _light_spd(key):

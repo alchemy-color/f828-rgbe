@@ -10,7 +10,7 @@ correlation on high-passed planes, on their true site positions).
 Radii: lensfun r = 1 at half the shorter side; DNG r = 1 at the farthest corner (4:3 -> factor 5/3).
 -> results/lens_f828.json, results/lens_ca.png
 """
-import json, os, re, subprocess, sys
+import json, os, re, sys
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -97,8 +97,8 @@ def _ca_job(a):
 
 
 def focal(path):
-    out = subprocess.run(['exiftool', '-s3', '-n', '-FocalLength', '-FNumber', path], capture_output=True, text=True).stdout.split()
-    return float(out[0]), float(out[1])
+    import f828_to_3ch as F
+    e = F.exif(path); return float(e['FocalLength']), float(e.get('FNumber') or 0)
 
 
 def fit_ca(rows, rmax=2051.7):
@@ -154,12 +154,14 @@ def warp_coeffs(f):
 def warp_preview(a, f):
     """Preview the DNG WarpRectilinear opcode: bilinear resampling on the same fitted radial curve."""
     from scipy.ndimage import map_coordinates
+    import par
     k, _ = warp_coeffs(f)
-    h, w = a.shape[:2]; yy, xx = np.mgrid[0:h, 0:w]
-    cy, cx = (h - 1) / 2, (w - 1) / 2
-    r2 = (np.hypot(yy - cy, xx - cx) / np.hypot(cy, cx)) ** 2; m = k[0] + r2 * (k[1] + r2 * (k[2] + r2 * k[3]))
-    at = [cy + (yy - cy) * m, cx + (xx - cx) * m]
-    return np.stack([map_coordinates(a[..., c], at, order=1, mode='nearest', prefilter=False) for c in range(3)], -1)
+    h, w = a.shape[:2]; cy, cx = (h - 1) / 2, (w - 1) / 2; X = np.arange(w)[None] - cx; out = np.empty_like(a)
+    def go(i, j):
+        Y = np.arange(i, j)[:, None] - cy; r2 = (Y * Y + X * X) / (cy * cy + cx * cx); m = k[0] + r2 * (k[1] + r2 * (k[2] + r2 * k[3]))
+        at = [cy + Y * m, cx + X * m]
+        for c in range(3): out[i:j, :, c] = map_coordinates(a[..., c], at, order=1, mode='nearest', prefilter=False)
+    par.rows(go, h); return out
 
 
 def opcode_list3(f):
