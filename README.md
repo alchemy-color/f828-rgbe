@@ -179,10 +179,9 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 - **Shoot date:** copied from the source EXIF into the exported DNG.
 - **Purple fringing:** a toggle in the apps and `--defringe` in the CLI, off by default; it takes blue-violet halos next
   to much brighter areas out of the DNG's red and blue.
-- **Saving:** the apps convert the selected photos, next to the raws, to Downloads or to a folder you choose, in a subfolder if
-  you like (online: not in Downloads). Existing files are never
-  overwritten: same settings = skipped, different ones get a number. Online, a chosen folder needs Chrome or Edge, and
-  saving next to the originals also raws opened with *Folder*; downloads are numbered by the browser.
+- **Saving:** the apps convert the selected photos, next to the raws or to a folder you choose, in a subfolder if you like.
+  Existing files are never overwritten: same settings = skipped, different ones get a number. Online this needs Chrome or
+  Edge, and *Next to raw* also needs raws opened with *Folder*; other browsers download the DNGs instead.
 - **Noise:** deep shadows show the sensor's column noise (faint vertical lines); it is in the raw. Denoised DNGs hold
   processed pixels.
 - **Comparing with the SRF in Camera Raw:** its As Shot white balance on SRFs is off, and its SRF shadows are a little

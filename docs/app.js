@@ -1,13 +1,14 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=60';
-import * as K from './convert.js?v=60';
-import * as G from './gpu.js?v=60';
-import * as DN from './denoise.js?v=60';
-import * as P from './pool.js?v=60';
+import {decode, readMeta, thumbBlob} from './srf.js?v=61';
+import * as K from './convert.js?v=61';
+import * as G from './gpu.js?v=61';
+import * as DN from './denoise.js?v=61';
+import * as P from './pool.js?v=61';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
-let converting = false, dest = 'download';                // dest: 'beside' (next to the original) | 'download' | 'folder' (destDir)
+let converting = false, dest = 'beside';                  // dest: 'beside' (next to the original) | 'folder' (destDir) | 'download' (only where the browser cannot choose folders)
+const PICK = !!window.showDirectoryPicker;                // Chrome, Edge
 let destDir = null;                                       // the chosen folder's handle
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 let C = null, photos = [], cur = -1, wbMode = 'asshot', mode = 'bayer', view = 'photo', infoMode = +(localStorage.getItem('f828info') ?? 1);
@@ -34,7 +35,7 @@ async function addFiles(list) {
     const t = thumbBlob(buf, meta);
     photos.push({name: f.name, file: f, dir, meta, thumb: t ? URL.createObjectURL(t) : '', rot: 0, pick: null, tt: null, sel: false, done: false});
   }
-  loadEnd(); if (list.some(x => x.dir) && dest !== 'folder') setDest('beside'); await markDone();
+  loadEnd(); await markDone();
   renderStrip(); if (photos.length > start) show(start); else if (first >= 0) show(first);
 }
 // Open folder…: Chrome / Edge give a folder handle (DNGs can go next to the raws); elsewhere the files are only read
@@ -117,9 +118,9 @@ function renderStrip() {
   const n = photos.filter(p => p.sel).length; $('#sel').disabled = !n || converting; $('#sel').textContent = converting ? 'Saving…' : n ? `Save ${plural(n, 'DNG')} to disk` : 'Save DNGs to disk'; saveNote(); $('#nsel').textContent = n ? n + ' selected' : ''; $('#selnone').hidden = !n; $('#selall').hidden = !photos.length;
 }
 function saveNote() {
-  const s = photos.filter(p => p.sel), n = s.length, lone = dest === 'beside' ? s.filter(p => !p.dir).length : 0, el = $('#savenote'); el.classList.toggle('warn', lone > 0);
+  const s = photos.filter(p => p.sel), n = s.length, lone = dest === 'beside' ? s.filter(p => !p.dir).length : 0, el = $('#savenote'); el.classList.remove('warn');
   el.textContent = !n ? (photos.length ? 'Select photos below' : '')
-    : lone ? 'Open the folder of these raws, or choose Downloads'
+    : lone ? 'Save will ask for a folder'
     : `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') + (subName() ? ', in ' + subName() : '') : dest === 'folder' ? 'in ' + destDir.name + (subName() ? ' / ' + subName() : '') : 'Downloads folder'}`;
 }
 let lastTick = -1;
@@ -362,18 +363,21 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- convert + save ----------
-function setDest(v) { dest = v; setSeg('#destseg', v); $('#subrow').hidden = v === 'download'; saveNote(); }      // a page cannot make folders in Downloads
+function setDest(v) {
+  dest = v; setSeg('#destseg', v); $('#destseg').hidden = $('#subrow').hidden = v === 'download'; const b = $('#destdir'); b.hidden = v !== 'folder';      // a page cannot make folders in Downloads
+  if (destDir) { b.lastChild.textContent = destDir.name; b.title = destDir.name + '\nClick to choose another. Browsers only tell a page the folder\'s name'; } saveNote();
+}
 const plainName = s => s.replace(/[/\\:*?"<>|\x00-\x1f]/g, '').trim().replace(/^\.+|\.+$/g, '').trim().slice(0, 60) || 'DNG';
 const subName = () => $('#sub').checked ? plainName($('#subname').value) : '';
 { const s = localStorage.getItem('f828sub'); if (s) { const [on, nm] = JSON.parse(s); $('#sub').checked = on; $('#subname').value = nm; } }
 ['#sub', '#subname'].forEach(s => $(s).addEventListener('change', async () => { $('#subname').value = plainName($('#subname').value); localStorage.setItem('f828sub', JSON.stringify([$('#sub').checked, $('#subname').value])); saveNote(); await markDone(); renderStrip(); }));
 $('#subname').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
-$('#subrow').hidden = true;
-$('#destseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v === 'folder') chooseDest(); else setDest(b.dataset.v); });
-async function chooseDest() {      // always asks, so a second click changes it
-  if (!window.showDirectoryPicker) { log('Choosing a folder needs Chrome or Edge', 'bad'); return; }
-  try { destDir = await window.showDirectoryPicker({mode: 'readwrite', id: 'f828-dngs'}); } catch (e) { if (e.name !== 'AbortError') log('Could not open the folder: ' + e.message, 'bad'); return; }
-  setDest('folder'); $('#destseg [data-v=folder]').title = destDir.name + ' (click to choose another)'; await markDone(); renderStrip();
+if (!PICK) setDest('download');
+$('#destseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v === 'folder' && (dest === 'folder' || !destDir)) chooseDest(); else setDest(b.dataset.v); });      // a click on the active one asks again
+$('#destdir').addEventListener('click', () => chooseDest());
+async function chooseDest() {      // -> true when one was chosen
+  try { destDir = await window.showDirectoryPicker({mode: 'readwrite', id: 'f828-dngs'}); } catch (e) { if (e.name !== 'AbortError') log('Could not open the folder: ' + e.message, 'bad'); return false; }
+  setDest('folder'); await markDone(); renderStrip(); return true;
 }
 const got = new Set();             // downloads of this session: name + white balance + rotation (a page cannot look into Downloads)
 // Never an existing file: made with the same settings -> null (skip), else the first free name with a number
@@ -386,7 +390,7 @@ async function freeName(dir, name, n, rot, date) {
 }
 async function convertOne(p, o, dn, disk, root, say) {     // o, dn: the options when Save was pressed; disk: into the folder root, else a download; say(fraction, what) -> 'ok' | 'exists'
   const n0 = K.neutral(C, o.wb); let name = fileName(p, o); const id = [name, n0.join(), o.rotate, p.file.lastModified].join('|');
-  if (disk && !root) throw new Error('open its folder first, or choose Downloads');
+  if (disk && !root) throw new Error('choose a folder first');
   let to = root; if (disk && subName()) to = await root.getDirectoryHandle(subName()).catch(e => { if (e.name === 'NotFoundError') return null; throw e; });      // made when there is something to save
   if (disk) { const nm = !to ? name : await freeName(to, name, n0, o.rotate, o.date); if (!nm) { p.done = true; log(`${p.name}: already saved with these settings`); return 'exists'; } name = nm; }
   else if (got.has(id)) { log(`${p.name}: already downloaded with these settings, skipped`); return 'exists'; }
@@ -406,6 +410,7 @@ async function convertOne(p, o, dn, disk, root, say) {     // o, dn: the options
   p.done = true; log(`Saved ${name} (${((performance.now() - t) / 1000).toFixed(1)} s)`, 'ok'); return 'ok';
 }
 $('#sel').addEventListener('click', async () => {
+  if (converting) return; if (dest === 'beside' && photos.some(p => p.sel && !p.dir) && !await chooseDest()) return;      // raws opened with Files: no folder known
   const disk = dest !== 'download', rootOf = dest === 'folder' ? (d => () => d)(destDir) : p => p.dir, dn = dnAmt(), jobs = photos.filter(p => p.sel).map(p => [p, opts(p)]), N = jobs.length, errs = []; if (!N || converting) return;
   converting = true; stopSaving = false; renderStrip(); let ok = 0, old = 0, k = 0;
   try {
@@ -426,12 +431,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=60')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=61')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=60')).json(); P.init(C);
+  C = await (await fetch('calib.json?v=61')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC

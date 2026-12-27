@@ -61,7 +61,7 @@ function help(el, {web, base = '', dcp}) {
 ${web ? `
   <h2>Online</h2>
   <div class="tiles two"><div><b>Private</b><p>Photos are converted on your computer and never uploaded. The sample photo comes from GitHub, and denoise loads its library from jsDelivr.</p></div>
-    <div><b>Saving to a folder</b><p><b>Next to raw</b> needs raws opened with <b>Folder</b>; <b>Folder…</b> lets you choose any. Both need Chrome or Edge. Chrome refuses Downloads itself, your home folder and iCloud Drive; a subfolder of Downloads works. <b>Subfolder</b>, under Output, keeps the DNGs in a folder of their own.</p></div>
+    <div><b>Saving to a folder</b><p><b>Next to raw</b> needs raws opened with <b>Folder</b>; <b>Folder…</b> lets you choose any. Both need Chrome or Edge; other browsers download the DNGs. Chrome refuses Downloads itself, your home folder and iCloud Drive; a subfolder of Downloads works. <b>Subfolder</b>, under Output, keeps the DNGs in a folder of their own.</p></div>
     <div><b>Adobe Standard</b><p>Adobe's profile can't be included. Choose <b>Adobe Standard: load yours</b> and pick <b>Sony DSC-F828 Adobe Standard.dcp</b> from Camera Raw's own profiles.</p></div>
     <div><b>Desktop app</b><p>There is also a version that runs on your Mac. <a href="${REPO}#quick-start" target="_blank" rel="noopener">How to set it up</a></p></div></div>` : ''}
   <h2>Keys</h2>

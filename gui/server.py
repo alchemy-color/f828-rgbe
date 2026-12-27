@@ -20,7 +20,7 @@ CONF_PATH = os.environ.get('F828_GUI_CONF') or os.path.join(HOME, 'Library/Appli
 ACR_PROFILES = os.path.join(HOME, 'Library/Application Support/Adobe/CameraRaw/CameraProfiles/F828 RGBE 3ch')
 DEFAULT = {
     'folders': [os.path.join(ROOT, f) if not os.path.isabs(os.path.expanduser(f)) else os.path.expanduser(f) for f in config.get('raw_folders')],
-    'dest': 'beside',               # beside (next to each raw) | download (~/Downloads) | folder (destdir)
+    'dest': 'beside',               # beside (next to each raw) | folder (destdir)
     'destdir': '',
     'sub': False, 'subname': 'DNG',  # save into a subfolder of that, with this name
 }
@@ -91,6 +91,7 @@ def wb_img(img, n, proj):
 def conf():
     try: c = {**DEFAULT, **json.load(open(CONF_PATH))}
     except Exception: c = dict(DEFAULT)
+    if c['dest'] == 'download': c.update(dest='folder', destdir=os.path.join(HOME, 'Downloads'))   # a choice of older versions
     return {k: c[k] for k in DEFAULT}
 
 
@@ -245,7 +246,7 @@ def folder_name(s):
 
 
 def dest_dir(src, c, sub=None):
-    d = os.path.dirname(src) if c['dest'] == 'beside' else c['destdir'] if c['dest'] == 'folder' else os.path.join(HOME, 'Downloads')
+    d = os.path.dirname(src) if c['dest'] == 'beside' else c['destdir']
     return os.path.join(d, folder_name(c['subname'])) if (c['sub'] if sub is None else sub) else d
 
 
@@ -399,7 +400,7 @@ class H(BaseHTTPRequestHandler):
                 return self.send({'n': list(map(float, n / n.max())), 'level': float(n.max())})
             if u.path == '/api/config':
                 c = conf()
-                if body.get('dest') in ('beside', 'download'): c['dest'] = body['dest']
+                if body.get('dest') == 'beside': c['dest'] = 'beside'
                 if body.get('dest') == 'folder' and c['destdir']: c['dest'] = 'folder'
                 if 'sub' in body: c['sub'] = bool(body['sub'])
                 if 'subname' in body: c['subname'] = folder_name(body['subname'])
