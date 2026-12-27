@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=59">
+<link rel="stylesheet" href="style.css?v=60">
 <style>
   #view #prev { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
 </style>
@@ -61,7 +61,7 @@
     <label class="sw">Distortion<input type="checkbox" id="distort" checked></label><label class="sw">Chromatic aberration<input type="checkbox" id="ca" checked></label><label class="sw">Purple fringing<input type="checkbox" id="pf"></label></section>
   <section class="grp"><h3>Output</h3>
     <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Opens in Resolve and nearly every raw app">Bayer</button><button data-v="linear" title="Already demosaiced: Camera Raw, Lightroom">Linear</button></div>
-    <div class="seg" id="destseg"><button data-v="beside" title="Needs Chrome or Edge, and raws opened with Folder">Next to raw</button><button data-v="download" class="on">Downloads</button></div>
+    <div class="seg" id="destseg"><button data-v="beside" title="Needs Chrome or Edge, and raws opened with Folder">Next to raw</button><button data-v="download" class="on">Downloads</button><button data-v="folder" title="Choose a folder. Needs Chrome or Edge">Folder…</button></div>
     <div id="subrow"><label class="sw" title="Saves the DNGs in a folder of their own">Subfolder<input type="checkbox" id="sub"></label><input type="text" id="subname" value="DNG" maxlength="60" spellcheck="false" autocomplete="off" aria-label="Subfolder name"></div></section>
   <section class="grp"><details class="more"><summary>Details</summary><div class="kv" id="stats"></div></details></section>
   </div>
@@ -73,7 +73,7 @@
   <div class="stripbar"><b id="where">Photos</b><span class="dim" id="nshown"></span><span class="grow"></span><span id="nsel"></span><button class="link" id="selall">Select all</button><button class="link" id="selnone">Clear</button></div>
   <div id="list"></div>
 </footer>
-<script src="pages.js?v=59"></script>
-<script type="module" src="app.js?v=59"></script>
+<script src="pages.js?v=60"></script>
+<script type="module" src="app.js?v=60"></script>
 </body>
 </html>

@@ -267,8 +267,10 @@ def dng_info(path):
     return None
 
 
-def same_settings(info, n, rotate):
-    """The file name carries the options; what it cannot tell apart is the white balance's exact value, rotation and version."""
+def same_settings(info, n, rotate, date=None):
+    """The file name carries the options; what it cannot tell apart is the white balance's exact value, rotation and version,
+    and another photo with the same number (its shoot date)."""
+    if info and date and info.get('date') and info['date'] != date: return False
     return bool(info) and info.get('f828_rgbe') == VERSION and (info.get('rotate') or 0) == rotate % 360 and \
         len(info.get('neutral_RGBE') or []) == 4 and np.allclose(info['neutral_RGBE'], n, atol=2e-4)
 

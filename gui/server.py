@@ -20,7 +20,8 @@ CONF_PATH = os.environ.get('F828_GUI_CONF') or os.path.join(HOME, 'Library/Appli
 ACR_PROFILES = os.path.join(HOME, 'Library/Application Support/Adobe/CameraRaw/CameraProfiles/F828 RGBE 3ch')
 DEFAULT = {
     'folders': [os.path.join(ROOT, f) if not os.path.isabs(os.path.expanduser(f)) else os.path.expanduser(f) for f in config.get('raw_folders')],
-    'dest': 'beside',               # beside (next to each raw) | download (~/Downloads)
+    'dest': 'beside',               # beside (next to each raw) | download (~/Downloads) | folder (destdir)
+    'destdir': '',
     'sub': False, 'subname': 'DNG',  # save into a subfolder of that, with this name
 }
 DCPS = config.looks()   # (label, path): looks embedded in the DNG (Profile menu); 'Calibrated' = none
@@ -244,7 +245,7 @@ def folder_name(s):
 
 
 def dest_dir(src, c, sub=None):
-    d = os.path.dirname(src) if c['dest'] == 'beside' else os.path.join(HOME, 'Downloads')
+    d = os.path.dirname(src) if c['dest'] == 'beside' else c['destdir'] if c['dest'] == 'folder' else os.path.join(HOME, 'Downloads')
     return os.path.join(d, folder_name(c['subname'])) if (c['sub'] if sub is None else sub) else d
 
 
@@ -254,7 +255,7 @@ def out_path(src, c, body):
     name = ''.join(ch for ch in f"{stem}_{options_of(body)['opts']}" if ch not in '/:\0'); i = 1
     n = np.asarray(body['n'], float) if body.get('n') is not None else neutral_for(None, body.get('wb')); n = n / n.max()
     while os.path.exists(p := os.path.join(folder, name + (f'-{i}' if i > 1 else '') + '.dng')):
-        if F.same_settings(F.dng_info(p), n, int(body.get('rot') or 0)): return p, 'exists'
+        if F.same_settings(F.dng_info(p), n, int(body.get('rot') or 0), F.exif_date(src)): return p, 'exists'
         i += 1
     return p, None
 
@@ -399,12 +400,17 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/config':
                 c = conf()
                 if body.get('dest') in ('beside', 'download'): c['dest'] = body['dest']
+                if body.get('dest') == 'folder' and c['destdir']: c['dest'] = 'folder'
                 if 'sub' in body: c['sub'] = bool(body['sub'])
                 if 'subname' in body: c['subname'] = folder_name(body['subname'])
                 if 'folders' in body: c['folders'] = [os.path.expanduser(f.strip()) for f in body['folders'] if f.strip()]
                 save_conf(c); return self.send({'ok': True, 'subname': c['subname']})
             if u.path == '/api/choose_folder':               # native macOS folder dialog on this Mac
                 p, e = osa_choose(body.get('prompt', 'Choose a folder'))
+                return self.send({'path': p} if p else {'error': e} if e else {'cancelled': True})
+            if u.path == '/api/choose_dest':                 # the folder DNGs are saved to
+                p, e = osa_choose('Save the DNGs in')
+                if p: c = conf(); c.update(dest='folder', destdir=p); save_conf(c)
                 return self.send({'path': p} if p else {'error': e} if e else {'cancelled': True})
             if u.path == '/api/reveal':
                 p = os.path.realpath(body.get('path', ''))
@@ -426,6 +432,7 @@ class H(BaseHTTPRequestHandler):
                     p = it['path']
                     if not allowed(p): res.append({'path': p, 'error': 'not allowed'}); continue
                     body_i = {**body, 'n': it.get('n'), 'wbname': it.get('wbname'), 'rot': it.get('rot'), 'wb': resolve_wb(p, body.get('wb', 'asshot'))}
+                    if c['dest'] == 'folder' and not os.path.isdir(c['destdir']): res.append({'path': p, 'error': f"The folder {os.path.basename(c['destdir'])} is not there. Choose another"}); continue
                     dst, why = out_path(p, c, body_i)
                     if why == 'exists': res.append({'path': p, 'dst': dst, 'skipped': 'exists'}); continue
                     wb = it.get('n') or body_i['wb']; t = time.time()

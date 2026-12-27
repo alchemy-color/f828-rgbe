@@ -1,13 +1,14 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=59';
-import * as K from './convert.js?v=59';
-import * as G from './gpu.js?v=59';
-import * as DN from './denoise.js?v=59';
-import * as P from './pool.js?v=59';
+import {decode, readMeta, thumbBlob} from './srf.js?v=60';
+import * as K from './convert.js?v=60';
+import * as G from './gpu.js?v=60';
+import * as DN from './denoise.js?v=60';
+import * as P from './pool.js?v=60';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
-let converting = false, dest = 'download';                // dest: 'beside' (next to the original) | 'download'
+let converting = false, dest = 'download';                // dest: 'beside' (next to the original) | 'download' | 'folder' (destDir)
+let destDir = null;                                       // the chosen folder's handle
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 let C = null, photos = [], cur = -1, wbMode = 'asshot', mode = 'bayer', view = 'photo', infoMode = +(localStorage.getItem('f828info') ?? 1);
 let Lca = null, L = null, Lkey = null, dec = null, Lfull = null;   // current photo's decoded raw, half image, full image (when zoomed)
@@ -33,7 +34,7 @@ async function addFiles(list) {
     const t = thumbBlob(buf, meta);
     photos.push({name: f.name, file: f, dir, meta, thumb: t ? URL.createObjectURL(t) : '', rot: 0, pick: null, tt: null, sel: false, done: false});
   }
-  loadEnd(); if (list.some(x => x.dir)) setDest('beside'); await markDone();
+  loadEnd(); if (list.some(x => x.dir) && dest !== 'folder') setDest('beside'); await markDone();
   renderStrip(); if (photos.length > start) show(start); else if (first >= 0) show(first);
 }
 // Open folder…: Chrome / Edge give a folder handle (DNGs can go next to the raws); elsewhere the files are only read
@@ -53,7 +54,7 @@ $('#folder').addEventListener('change', async e => { const l = [...e.target.file
   if (l.length) await addFiles(l); else log('No .SRF raws in that folder', 'bad'); });
 ['#addfolder', '#openfolder'].forEach(s => $(s).addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); openFolder(); }));
 async function markDone() {        // DNG badge: the folder already holds a DNG of this raw
-  const by = new Map(); for (const p of photos) if (p.dir) by.set(p.dir, [...(by.get(p.dir) || []), p]);
+  const by = new Map(); for (const p of photos) if (p.dir) by.set(p.dir, [...(by.get(p.dir) || []), p]); if (destDir) by.set(destDir, photos);
   for (const [dir, ps] of by) { const names = []; try { for await (const k of dir.keys()) if (/\.dng$/i.test(k)) names.push(k); } catch (e) { continue; }
     if (subName()) try { for await (const k of (await dir.getDirectoryHandle(subName())).keys()) if (/\.dng$/i.test(k)) names.push(k); } catch (e) { /* not made yet */ }
     for (const p of ps) if (names.some(k => k.startsWith(p.name.replace(/\.srf$/i, '') + '_'))) p.done = true; }
@@ -119,7 +120,7 @@ function saveNote() {
   const s = photos.filter(p => p.sel), n = s.length, lone = dest === 'beside' ? s.filter(p => !p.dir).length : 0, el = $('#savenote'); el.classList.toggle('warn', lone > 0);
   el.textContent = !n ? (photos.length ? 'Select photos below' : '')
     : lone ? 'Open the folder of these raws, or choose Downloads'
-    : `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') + (subName() ? ', in ' + subName() : '') : 'Downloads folder'}`;
+    : `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') + (subName() ? ', in ' + subName() : '') : dest === 'folder' ? 'in ' + destDir.name + (subName() ? ' / ' + subName() : '') : 'Downloads folder'}`;
 }
 let lastTick = -1;
 $('#list').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; const i = +it.dataset.i;
@@ -361,28 +362,33 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- convert + save ----------
-function setDest(v) { dest = v; setSeg('#destseg', v); $('#subrow').hidden = v !== 'beside'; saveNote(); }      // a page cannot make folders in Downloads
+function setDest(v) { dest = v; setSeg('#destseg', v); $('#subrow').hidden = v === 'download'; saveNote(); }      // a page cannot make folders in Downloads
 const plainName = s => s.replace(/[/\\:*?"<>|\x00-\x1f]/g, '').trim().replace(/^\.+|\.+$/g, '').trim().slice(0, 60) || 'DNG';
 const subName = () => $('#sub').checked ? plainName($('#subname').value) : '';
 { const s = localStorage.getItem('f828sub'); if (s) { const [on, nm] = JSON.parse(s); $('#sub').checked = on; $('#subname').value = nm; } }
 ['#sub', '#subname'].forEach(s => $(s).addEventListener('change', async () => { $('#subname').value = plainName($('#subname').value); localStorage.setItem('f828sub', JSON.stringify([$('#sub').checked, $('#subname').value])); saveNote(); await markDone(); renderStrip(); }));
 $('#subname').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 $('#subrow').hidden = true;
-$('#destseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setDest(b.dataset.v); });
+$('#destseg').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v === 'folder') chooseDest(); else setDest(b.dataset.v); });
+async function chooseDest() {      // always asks, so a second click changes it
+  if (!window.showDirectoryPicker) { log('Choosing a folder needs Chrome or Edge', 'bad'); return; }
+  try { destDir = await window.showDirectoryPicker({mode: 'readwrite', id: 'f828-dngs'}); } catch (e) { if (e.name !== 'AbortError') log('Could not open the folder: ' + e.message, 'bad'); return; }
+  setDest('folder'); $('#destseg [data-v=folder]').title = destDir.name + ' (click to choose another)'; await markDone(); renderStrip();
+}
 const got = new Set();             // downloads of this session: name + white balance + rotation (a page cannot look into Downloads)
 // Never an existing file: made with the same settings -> null (skip), else the first free name with a number
-async function freeName(dir, name, n, rot) {
+async function freeName(dir, name, n, rot, date) {
   for (let i = 1; ; i++) {
     const nm = i > 1 ? name.replace(/\.dng$/, `-${i}.dng`) : name; let h;
     try { h = await dir.getFileHandle(nm); } catch (e) { if (e.name === 'NotFoundError') return nm; throw e; }
-    if (K.sameSettings(await (await h.getFile()).slice(0, 4 << 20).arrayBuffer(), n, rot)) return null;
+    if (K.sameSettings(await (await h.getFile()).slice(0, 4 << 20).arrayBuffer(), n, rot, date)) return null;
   }
 }
-async function convertOne(p, o, dn, beside, say) {     // o, dn: the options when Save was pressed; say(fraction, what) -> 'ok' | 'exists'
+async function convertOne(p, o, dn, disk, root, say) {     // o, dn: the options when Save was pressed; disk: into the folder root, else a download; say(fraction, what) -> 'ok' | 'exists'
   const n0 = K.neutral(C, o.wb); let name = fileName(p, o); const id = [name, n0.join(), o.rotate, p.file.lastModified].join('|');
-  if (beside && !p.dir) throw new Error('open its folder first, or choose Downloads');
-  let to = p.dir; if (beside && subName()) to = await p.dir.getDirectoryHandle(subName()).catch(e => { if (e.name === 'NotFoundError') return null; throw e; });      // made when there is something to save
-  if (beside) { const nm = !to ? name : await freeName(to, name, n0, o.rotate); if (!nm) { p.done = true; log(`${p.name}: already saved with these settings`); return 'exists'; } name = nm; }
+  if (disk && !root) throw new Error('open its folder first, or choose Downloads');
+  let to = root; if (disk && subName()) to = await root.getDirectoryHandle(subName()).catch(e => { if (e.name === 'NotFoundError') return null; throw e; });      // made when there is something to save
+  if (disk) { const nm = !to ? name : await freeName(to, name, n0, o.rotate, o.date); if (!nm) { p.done = true; log(`${p.name}: already saved with these settings`); return 'exists'; } name = nm; }
   else if (got.has(id)) { log(`${p.name}: already downloaded with these settings, skipped`); return 'exists'; }
   say(0.05, 'reading the raw'); await tick();
   const d = p === Lkey ? dec : Object.assign(decode(await p.file.arrayBuffer()), {focal: p.meta.focal});
@@ -395,24 +401,24 @@ async function convertOne(p, o, dn, beside, say) {     // o, dn: the options whe
     for (let i = 0; i < dd.length; i++) dd[i] *= a[i % 3]; o.out3 = dd; await tick();
   }
   const at = dn > 0 ? 0.8 : 0.35, r = await P.convert(d, o, f => say(at + (0.85 - at) * f, 'removing purple fringing')); say(0.85, 'writing the file'); await tick();
-  if (beside) { if (!to) to = await p.dir.getDirectoryHandle(subName(), {create: true}); const fh = await to.getFileHandle(name, {create: true}); try { const w = await fh.createWritable(); await w.write(r.blob); await w.close(); } catch (e) { await to.removeEntry(name).catch(() => {}); throw e; } }
+  if (disk) { if (!to) to = await root.getDirectoryHandle(subName(), {create: true}); const fh = await to.getFileHandle(name, {create: true}); try { const w = await fh.createWritable(); await w.write(r.blob); await w.close(); } catch (e) { await to.removeEntry(name).catch(() => {}); throw e; } }
   else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); got.add(id); }
   p.done = true; log(`Saved ${name} (${((performance.now() - t) / 1000).toFixed(1)} s)`, 'ok'); return 'ok';
 }
 $('#sel').addEventListener('click', async () => {
-  const beside = dest === 'beside', dn = dnAmt(), jobs = photos.filter(p => p.sel).map(p => [p, opts(p)]), N = jobs.length, errs = []; if (!N || converting) return;
+  const disk = dest !== 'download', rootOf = dest === 'folder' ? (d => () => d)(destDir) : p => p.dir, dn = dnAmt(), jobs = photos.filter(p => p.sel).map(p => [p, opts(p)]), N = jobs.length, errs = []; if (!N || converting) return;
   converting = true; stopSaving = false; renderStrip(); let ok = 0, old = 0, k = 0;
   try {
-    if (beside) for (const d of new Set(jobs.map(([p]) => p.dir).filter(Boolean)))
+    if (disk) for (const d of new Set(jobs.map(([p]) => rootOf(p)).filter(Boolean)))
       if (await d.requestPermission({mode: 'readwrite'}) !== 'granted') { errs.push(`${d.name}: the browser was not allowed to save there`); log(errs[0], 'bad'); return; }
     for (const [p, o] of jobs) {
       if (stopSaving) break; k++; const say = (f, what) => cardSaving(k, N, p.name, f, what); say(0, 'starting');
-      try { await convertOne(p, o, dn, beside, say) === 'ok' ? ok++ : old++; } catch (e) { errs.push(`${p.name}: ${e.message}`); log(`${p.name}: not saved, ${e.message}`, 'bad'); }
+      try { await convertOne(p, o, dn, disk, rootOf(p), say) === 'ok' ? ok++ : old++; } catch (e) { errs.push(`${p.name}: ${e.message}`); log(`${p.name}: not saved, ${e.message}`, 'bad'); }
       renderStrip();
     }
   } finally {
-    converting = false; renderStrip(); const dirs = [...new Set(jobs.map(([p]) => p.dir && p.dir.name + (subName() ? ' / ' + subName() : '')).filter(Boolean))];
-    cardDone({ok, old, errs, left: errs.length && !k ? 0 : N - ok - old - errs.length, where: beside ? dirs.length > 1 ? dirs.length + ' folders' : dirs[0] : 'Downloads folder', verb: beside ? 'saved' : 'sent to Downloads'});
+    converting = false; renderStrip(); const dirs = [...new Set(jobs.map(([p]) => rootOf(p) && rootOf(p).name + (subName() ? ' / ' + subName() : '')).filter(Boolean))];
+    cardDone({ok, old, errs, left: errs.length && !k ? 0 : N - ok - old - errs.length, where: disk ? dirs.length > 1 ? dirs.length + ' folders' : dirs[0] : 'Downloads folder', verb: disk ? 'saved' : 'sent to Downloads'});
   }
 });
 function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim'); if (ph) ph.remove(); const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = s; $('#log').prepend(d); }
@@ -420,12 +426,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=59')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=60')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=59')).json(); P.init(C);
+  C = await (await fetch('calib.json?v=60')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC

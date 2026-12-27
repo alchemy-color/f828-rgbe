@@ -402,12 +402,12 @@ function opcodeList3(C, focal) {   // WarpRectilinear: lens distortion, the same
 // Written in the DNG's ImageDescription; raised when the same settings give different pixels (as f828_to_3ch.VERSION)
 export const VERSION = 6;
 // Is this DNG (its first bytes) this converter's, made with the same white balance, rotation and version? The name tells the rest.
-export function sameSettings(buf, n, rotate) {
+export function sameSettings(buf, n, rotate, date = '') {
   try {
     const v = new DataView(buf); if (v.getUint32(0, true) !== 0x2A4949) return false; const o = v.getUint32(4, true);
     for (let i = 0, k = v.getUint16(o, true); i < k; i++) { const e = o + 2 + 12 * i; if (v.getUint16(e, true) !== 270) continue;
       const j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, v.getUint32(e + 8, true), v.getUint32(e + 4, true))).split('\0')[0].replace('F828 RGBE ', ''));
-      return j.f828_rgbe === VERSION && (j.rotate || 0) === (rotate || 0) % 360 && j.neutral_RGBE.every((x, q) => Math.abs(x - n[q]) < 2e-4); }
+      return !(date && j.date && j.date !== date) && j.f828_rgbe === VERSION && (j.rotate || 0) === (rotate || 0) % 360 && j.neutral_RGBE.every((x, q) => Math.abs(x - n[q]) < 2e-4); }
   } catch (e) { /* not ours */ }
   return false;
 }
