@@ -103,3 +103,50 @@ async function denoiseRun(cam, W, H, M, amount, progress, url) {
   }
   return out;
 }
+
+// ---------- 2x upscaling: port of scripts/upscale.py (LiteRAWFormer, MIT; see models/README.md) ----------
+const UP_URL = new URL('models/upscale_x2.onnx', import.meta.url).href, UT = 256, UO = 16, UB = 4;
+let upS = null, upBackend = '';
+async function upSession(force) {
+  if (upS && !force) return upS;
+  if (!ort) { ort = await import(ORT + 'ort.webgpu.min.mjs'); ort.env.wasm.wasmPaths = ORT; ort.env.logLevel = 'error'; }
+  const eps = force === 'wasm' || !navigator.gpu ? ['wasm'] : ['webgpu', 'wasm'];
+  upS = await ort.InferenceSession.create(UP_URL, {executionProviders: eps, graphOptimizationLevel: 'all'}); upBackend = eps[0]; return upS;
+}
+// x: Float32 W*H*3, the DNG's stored 3 channels -> its 16-bit pixels at 2x (Bayer: one value each, as the sensor G R / B G; else three)
+export function upscale(...args) { const r = queue.then(() => upscaleRun(...args)); queue = r.catch(() => {}); return r; }
+async function upscaleRun(x, W, H, bayer, peak, progress) {
+  let s = await upSession(); const at = n => { const v = []; for (let i = 0; i <= n - UT; i += UT - 2 * UO) v.push(i); if (v[v.length - 1] !== n - UT) v.push(n - UT); return v; };
+  const Hp = Math.max(UT, H + 2 * UO), Wp = Math.max(UT, W + 2 * UO), ys = at(Hp), xs = at(Wp), T2 = 2 * UT, P = UT * UT, Q = T2 * T2, W2 = 2 * W, H2 = 2 * H, ch = bayer ? 1 : 3, o2 = 2 * UO;
+  const f = new Float32Array(T2).fill(1); for (let i = 0; i < o2; i++) f[i] = f[T2 - 1 - i] = (i + 1) / (o2 + 1);
+  const sum = (n, v) => { const w = new Float32Array(2 * n); for (const a of v) for (let i = 0; i < T2; i++) w[2 * a + i] += f[i]; return w; }, wy = sum(Hp, ys), wx = sum(Wp, xs);
+  const q = new Uint16Array(W2 * H2 * ch), acc = new Float32Array(T2 * W2 * ch), t = new Float32Array(4 * P), d = new Float32Array(P), line = new Float32Array(UT);      // acc: the rows of one row of tiles
+  const blur = () => { const run = (o, st) => { for (let i = 0; i < UT; i++) line[i] = d[o + i * st]; for (let i = 0; i < UT; i++) { let v = 0; for (let k = -UB; k <= UB; k++) v += line[Math.min(UT - 1, Math.max(0, i + k))]; d[o + i * st] = v / (2 * UB + 1); } };
+    for (let i = 0; i < UT; i++) run(i, UT); for (let i = 0; i < UT; i++) run(i * UT, 1); };
+  let k = 0; const n = ys.length * xs.length;
+  for (let r = 0; r < ys.length; r++) {
+    const y0 = ys[r], top = 2 * y0 - o2;                      // output row of the tile's first row
+    for (const x0 of xs) {
+      for (let y = 0; y < UT; y++) { const sy = reflect(y0 + y - UO, H); for (let i = 0; i < UT; i++) { const si = (sy * W + reflect(x0 + i - UO, W)) * 3, ti = y * UT + i; t[ti] = x[si]; t[P + ti] = t[2 * P + ti] = x[si + 1]; t[3 * P + ti] = x[si + 2]; } }
+      let o;
+      for (;;) { o = (await s.run({[s.inputNames[0]]: new ort.Tensor('float32', t, [1, 4, UT, UT])}))[s.outputNames[0]].data;
+        if (upBackend === 'webgpu' && !Number.isFinite(o[0] + o[Q] + o[3 * Q] + o[Q >> 1])) { s = await upSession('wasm'); continue; } break; }
+      const left = 2 * x0 - o2;
+      for (let c = 0; c < 3; c++) {
+        const val = c === 1 ? i => (o[Q + i] + o[2 * Q + i]) / 2 : c ? i => o[3 * Q + i] : i => o[i], src = c ? (c + 1) * P : 0;
+        for (let y = 0; y < UT; y++) for (let i = 0; i < UT; i++) { const j = 2 * y * T2 + 2 * i; d[y * UT + i] = t[src + y * UT + i] - (val(j) + val(j + 1) + val(j + T2) + val(j + T2 + 1)) / 4; }
+        blur();                                              // the local mean stays the input's
+        for (let y = 0; y < T2; y++) { const Y = top + y; if (Y < 0 || Y >= H2) continue;
+          for (let i = 0; i < T2; i++) { const X = left + i; if (X < 0 || X >= W2) continue;
+            if (bayer) { if (((Y & 1) === (X & 1) ? 1 : Y & 1 ? 2 : 0) === c) acc[y * W2 + X] += (val(y * T2 + i) + d[(y >> 1) * UT + (i >> 1)]) * f[y] * f[i]; }
+            else acc[(y * W2 + X) * 3 + c] += (val(y * T2 + i) + d[(y >> 1) * UT + (i >> 1)]) * f[y] * f[i]; } }
+      }
+      k++; if (progress) progress(k, n); await new Promise(z => setTimeout(z, 0));
+    }
+    const done = r + 1 < ys.length ? 2 * (ys[r + 1] - y0) : T2;      // rows no later tile touches
+    for (let y = 0; y < done; y++) { const Y = top + y; if (Y < 0 || Y >= H2) continue;
+      for (let X = 0; X < W2; X++) { const w = wy[Y + o2] * wx[X + o2] * peak; for (let c = 0; c < ch; c++) q[(Y * W2 + X) * ch + c] = Math.round(Math.min(1, Math.max(0, acc[(y * W2 + X) * ch + c] / w)) * 65535); } }
+    acc.copyWithin(0, done * W2 * ch); acc.fill(0, (T2 - done) * W2 * ch);
+  }
+  return q;
+}

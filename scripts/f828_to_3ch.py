@@ -327,7 +327,7 @@ def defringe3(a, half=False, strength=1.0, step=lambda f: None):
 
 
 def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='adobe', meta=None,
-            lens=None, denoise=0.0, progress=None, rotate=0, defringe=False, distortion=None, ca=None, stage=None):
+            lens=None, denoise=0.0, progress=None, rotate=0, defringe=False, distortion=None, ca=None, stage=None, upscale=False):
     # stage(fraction, what): called as the work moves on, for a progress bar
     stage = stage or (lambda f, what: None); stage(0.05, 'reading the raw')
     # lens is the legacy master switch; distortion and ca are independent. None means on.
@@ -363,7 +363,11 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
     if defringe:                                        # experimental: magenta edge fringes, on the white-balanced image
         at = 0.6 if denoise > 0 else 0.4; tell = lambda f: stage(at + (0.8 - at) * f, 'removing purple fringing'); tell(0)
         out = asn * defringe3(out / asn, half, step=tell)
-    lost = dropped_variance(img[::4, ::4] / n if wbi is None else wbi[::4, ::4], P, 1); stage(0.8, 'writing the file')
+    lost = dropped_variance(img[::4, ::4] / n if wbi is None else wbi[::4, ::4], P, 1)
+    if upscale:                                         # 2x (LiteRAWFormer), last: on the clean picture
+        import upscale as U
+        at = 0.45 if denoise > 0 or defringe else 0.4; out = U.upscale(out, lambda k, m: stage(at + (0.95 - at) * k / m, f'upscaling {k} of {m}')); H = out.shape[0]
+    stage(0.95 if upscale else 0.8, 'writing the file')
     peak = 1.0                                          # P is scaled so raw clip = white level in all 3 channels
     be = NATIVE_EV - np.log2((P @ (n / n_ref)).max())  # same brightness as Camera Raw on the native SRF
     neg = sum(par.rows(lambda a, b: np.count_nonzero(out[a:b] < 0), H)) / out.size
@@ -386,6 +390,7 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
             'neutral_RGBE': [round(float(v), 5) for v in n], 'dcp': os.path.basename(dcp) if dcp else None,
             'half': bool(half), 'denoise': round(float(denoise), 2), 'defringe': bool(defringe), 'rotate': int(rotate) % 360,
             'source': os.path.basename(src), 'date': date, **(meta or {})}
+    if upscale: info['upscale'] = 2
     if lens_info: info['lens'] = lens_info
     tags.append((270, 2, ('F828 RGBE ' + json.dumps(info, ensure_ascii=True) + '\0').encode()))
     if not dcp: tags += [(50936, 2, b'F828 Calibrated linear\0' if lin else b'F828 Calibrated\0'), (50941, 4, [0])]  # own matrices, named
@@ -408,11 +413,13 @@ if __name__ == '__main__':
     a.add_argument('--lens', action='store_true', help=argparse.SUPPRESS)   # accepted for scripts; default is now on
     a.add_argument('--rotate', type=int, default=0, choices=[0, 90, 180, 270], help='clockwise; written as the DNG Orientation tag')
     a.add_argument('--denoise', type=float, default=0.0, help='neural denoise amount 0..1 (RawNIND model; 0 = off)')
+    a.add_argument('--upscale', action='store_true', help='2x the size (LiteRAWFormer model), after denoise')
     a.add_argument('--proj', default='adobe', help='adobe | <light> | rgb-<light> | edn-<light>; light = ' + ' | '.join(OPT_LIGHTS))
     o = a.parse_args()
+    if o.upscale and o.half: a.error('--upscale works on the full size, not with --half')
     np.set_printoptions(precision=4, suppress=True)
     both = not o.no_lens
     r = convert(o.src, o.dst, o.mode, o.wb, o.dcp, o.half, proj=o.proj,
                 distortion=both and not o.no_distortion, ca=both and not o.no_ca,
-                denoise=o.denoise, rotate=o.rotate, defringe=o.defringe)
+                denoise=o.denoise, rotate=o.rotate, defringe=o.defringe, upscale=o.upscale)
     for k, v in r.items(): print(k, v)

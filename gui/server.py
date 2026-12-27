@@ -234,9 +234,10 @@ def options_of(body):
          'wb': (body.get('wbname') or 'grey') if body.get('n') is not None else (body.get('wb') or 'daylight'),
          'profile': dcp_slug(body.get('dcp')), 'size': 'half' if body.get('half') else 'full',
          'distort': 'distort' if distortion else '', 'ca': 'ca' if ca else '', 'pf': 'defringe' if body.get('defringe') else '',
-         'dn': f"nr{round(100 * float(body.get('denoise') or 0))}" if float(body.get('denoise') or 0) > 0 else ''}
+         'dn': f"nr{round(100 * float(body.get('denoise') or 0))}" if float(body.get('denoise') or 0) > 0 else '',
+         'up': 'x2' if body.get('upscale') else ''}
     o['opts'] = '_'.join(v for v in (o['mode'], '' if proj == 'adobe' else proj, o['wb'], o['profile'], 'half' if body.get('half') else '',
-                                     o['distort'], o['ca'], o['pf'], o['dn']) if v)      # the same names as the online app
+                                     o['distort'], o['ca'], o['pf'], o['dn'], o['up']) if v)      # the same names as the online app
     return o
 
 
@@ -297,7 +298,7 @@ class H(BaseHTTPRequestHandler):
                                   'folders_ok': [os.path.isdir(f) for f in c['folders']],
                                   'projections': [{'key': k, 'label': v} for k, v in PROJ_LABELS.items() if k == 'adobe' or has_ssf],
                                   'acr_profiles': ACR_PROFILES, 'acr_installed': os.path.isdir(ACR_PROFILES),
-                                  'denoise_missing': __import__('neural_dn').missing(),
+                                  'denoise_missing': __import__('neural_dn').missing(), 'upscale_missing': __import__('upscale').missing(),
                                   'n_profiles': len(glob.glob(os.path.join(ROOT, 'profiles', '*.dcp')))})
             if u.path == '/api/dcp':                         # one profile for the converted DNGs, as a .dcp download
                 import make_profiles
@@ -438,7 +439,7 @@ class H(BaseHTTPRequestHandler):
                     if why == 'exists': res.append({'path': p, 'dst': dst, 'skipped': 'exists'}); continue
                     wb = it.get('n') or body_i['wb']; t = time.time()
                     try:
-                        meta = {k: v for k, v in options_of(body_i).items() if k not in ('opts', 'distort', 'ca', 'lens', 'pf', 'dn')}
+                        meta = {k: v for k, v in options_of(body_i).items() if k not in ('opts', 'distort', 'ca', 'lens', 'pf', 'dn', 'up')}
                         meta.update(source=os.path.basename(p), neutral=None if it.get('n') is None else [round(x, 5) for x in it['n']])
                         dist, ca = lens_flags(body)
                         os.makedirs(os.path.dirname(dst), exist_ok=True)
@@ -446,7 +447,7 @@ class H(BaseHTTPRequestHandler):
                         r = F.convert(p, part, body.get('mode', 'bayer'), wb, dcp, bool(body.get('half')), proj=proj,
                                       meta=meta, distortion=dist, ca=ca,
                                       denoise=min(1.0, max(0.0, float(body.get('denoise') or 0))),
-                                      rotate=int(it.get('rot') or 0) % 360, defringe=bool(body.get('defringe')),
+                                      rotate=int(it.get('rot') or 0) % 360, defringe=bool(body.get('defringe')), upscale=bool(body.get('upscale')),
                                       stage=lambda f, what: prog(body.get('job'), f, what))
                         os.rename(part, dst)
                         res.append({'path': p, 'dst': dst, 'sec': round(time.time() - t, 1), 'neg': round(100 * r['neg_frac'], 2),

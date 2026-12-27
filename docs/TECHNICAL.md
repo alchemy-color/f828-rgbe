@@ -200,6 +200,21 @@ few of them catch light in bright frames: its R/G black grows with exposure (G 5
 true 496), over-subtracting R and G so shadows turn blue. The converter takes the median of the same columns
 (492–498 in every file checked); all fits were redone with it.
 
+### Upscaling 2×
+Optional, off by default, the last step before the file is written (after denoise and purple fringing). Model:
+LiteRAWFormer (1.9 M parameters, MIT), a raw super-resolution network from the NTIRE 2025 challenge, trained on DSLR raws.
+
+- **How it is fed.** It expects four Bayer planes, but its training shrank each plane on its own, so the colours lie closer
+  together than on a sensor. On a Bayer picture it did worse than bicubic (-3 to -5 dB). It gets every full-size plane of the
+  demosaiced picture instead (R, G, G, B) and gives them back at twice the size.
+- **Accuracy.** Three photos shrunk to half and enlarged again, against the original (PSNR, square-root encoded):
+  37.0 / 38.9 / 42.6 dB, against 36.1 / 38.2 / 41.6 for bicubic. RealPLKSR gave 36.5 / 38.0 / 41.6 and
+  a cross-hatch pattern in skies.
+- **Colour.** The network shifts very dark tones (red up to 4 %), so the local mean is set back to the input's: within 0.4 % in
+  the darkest tones, 0.1 % elsewhere.
+- **Both apps** give the same file within 2/65535. The gain is real but moderate: detail the lens and sensor never caught
+  does not come back.
+
 ## 9. Known limits
 - Bilinear demosaicing inside the converter (Bayer mode re-mosaics an already interpolated image). `--half` (CLI) is exact.
 - About 1 % of pixels in saturated or deep-shadow colours fall outside the 3-channel space and are clipped at 0

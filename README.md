@@ -50,6 +50,8 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   is clean in every app; fine texture the model smooths away is put back. Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
   AI **Denoise** (Enhance) on them, which Camera Raw greys out for the SRF (not on Linear 3ch DNGs either, which are
   already demosaiced).
+- **Upscale 2× (optional).** A raw super-resolution network (LiteRAWFormer) makes 32 MP DNGs, after denoise. It sharpens edges
+  without inventing texture, and colours stay as they were. About a minute a photo on a recent Mac; Bayer files grow to 65 MB.
 - **A simple app.** The preview runs on the graphics card, so sliders follow at once. Filmstrip, zoom, histogram, white
   balance picker, rotation, batch saving with progress, and file names that record every option. A visual **Help** page,
   and a **Tech** page with the sensor's curves, colour accuracy, dynamic range and lens measurements.
@@ -137,7 +139,7 @@ They apply to the converted DNGs, not to the original SRFs.
 python scripts/f828_to_3ch.py samples/DSC01867.SRF out.dng --mode bayer --wb asshot
 python scripts/f828_to_3ch.py in.SRF out.dng --mode linear --denoise 0.5 --rotate 90
 ```
-Neural denoise works out of the box: `requirements.txt` installs `onnxruntime`, and the model is in `docs/models/`.
+Neural denoise works out of the box: `requirements.txt` installs `onnxruntime`, and the model is in `docs/models/`. `--upscale` (2×) too.
 
 More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the folder chooser uses macOS dialogs
 (elsewhere, type paths into `config.local.json`, see [config.example.json](config.example.json)).
@@ -155,6 +157,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `scripts/ssf_estimate.py` | spectral sensitivities estimated from the chart shots; optimised matrices per illuminant |
 | `scripts/chart_eval.py` | colour error on the charts (ΔE00) |
 | `scripts/neural_dn.py`, `get_model.py` | optional neural denoise |
+| `scripts/upscale.py` | optional 2× upscaling |
 | `scripts/emerald_dn.py` | experimental emerald-denoise projection |
 | `scripts/emerald_figs.py` | the emerald figures above |
 | `scripts/trace_lelong.py` | traces the only published F828 sensitivity curves (Lelong et al. 2008) |
@@ -190,6 +193,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 
 ## Licence
 Code, documents, chart measurements and sample raws: [MIT](LICENSE).
+The upscaling model is [LiteRAWFormer](https://github.com/Luciennnnnnn/LiteRAWFormer) (MIT), converted to ONNX.
 The neural denoise model is darktable's `rawdenoise-nind` (GPL-3.0, B. Brummer, UCLouvain): both apps use an
 unmodified copy of its linear variant in `docs/models/` (see [its notice](docs/models/README.md)); `get_model.py`
 downloads the original archive. The traced Lelong et al. 2008 curves are derived from a CC BY article (see

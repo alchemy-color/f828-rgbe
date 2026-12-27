@@ -1,9 +1,9 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=61';
-import * as K from './convert.js?v=61';
-import * as G from './gpu.js?v=61';
-import * as DN from './denoise.js?v=61';
-import * as P from './pool.js?v=61';
+import {decode, readMeta, thumbBlob} from './srf.js?v=62';
+import * as K from './convert.js?v=62';
+import * as G from './gpu.js?v=62';
+import * as DN from './denoise.js?v=62';
+import * as P from './pool.js?v=62';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -121,7 +121,7 @@ function saveNote() {
   const s = photos.filter(p => p.sel), n = s.length, lone = dest === 'beside' ? s.filter(p => !p.dir).length : 0, el = $('#savenote'); el.classList.remove('warn');
   el.textContent = !n ? (photos.length ? 'Select photos below' : '')
     : lone ? 'Save will ask for a folder'
-    : `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') + (subName() ? ', in ' + subName() : '') : dest === 'folder' ? 'in ' + destDir.name + (subName() ? ' / ' + subName() : '') : 'Downloads folder'}`;
+    : `${Math.round(n * (mode === 'linear' ? 49 : 16.4) * ($('#up').checked ? 4 : 1))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') + (subName() ? ', in ' + subName() : '') : dest === 'folder' ? 'in ' + destDir.name + (subName() ? ' / ' + subName() : '') : 'Downloads folder'}`;
 }
 let lastTick = -1;
 $('#list').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; const i = +it.dataset.i;
@@ -223,6 +223,7 @@ async function previewDN(p, n, pr, Lr, full) {
   const c = dnCache; return blend(c.cam, await c.job, dnAmt());
 }
 $('#dn').addEventListener('change', () => { namePreview(); refresh(); });
+$('#up').addEventListener('change', () => { namePreview(); saveNote(); $('#upnote').textContent = $('#up').checked && !navigator.gpu ? 'Slow in this browser' : ''; });
 let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').value = $('#dnamt').value; namePreview(); if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 150); } });
 
 function stats(p, n, pr) {
@@ -340,10 +341,10 @@ function opts(p) {
   const wb = wbOf(p);
   const lk = $('#look').value, lkName = lk === '' ? 'calibrated' : lk === 'lin' ? 'calibrated-linear' : C.looks[+lk].label.toLowerCase().replace(/ /g, '-');
   return {mode, proj: proj(), wb, half: $('#half').checked, distortion: $('#distort').checked, ca: $('#ca').checked,
-    defringe: $('#pf').checked, date: p.meta.dateExif || '', rotate: p.rot, name: p.name, look: lk,
+    defringe: $('#pf').checked, upscale: $('#up').checked, date: p.meta.dateExif || '', rotate: p.rot, name: p.name, look: lk,
     tokens: [mode, Array.isArray(wb) ? (p.tt ? p.tt.T + 'K' + (p.tt.tint ? (p.tt.tint > 0 ? '+' : '') + p.tt.tint : '') : 'grey') : wb, lkName,
       $('#distort').checked ? 'distort' : '', $('#ca').checked ? 'ca' : '', $('#pf').checked ? 'defringe' : '',
-      dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : ''].filter(Boolean)};
+      dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', $('#up').checked ? 'x2' : ''].filter(Boolean)};
 }
 const fileName = (p, o = opts(p)) => p.name.replace(/\.srf$/i, '') + '_' + o.tokens.join('_') + '.dng';
 function namePreview() { $('#sel').title = cur >= 0 ? fileName(photos[cur]) : ''; }
@@ -401,10 +402,20 @@ async function convertOne(p, o, dn, disk, root, say) {     // o, dn: the options
     const n = n0; o.denoise = dn;
     o.L = K.emeraldDN(C, o.half ? K.load4(d, true, o.ca ? C : null) : p === Lkey && Lfull && Lca === !!(o.ca && d.focal) ? Lfull : await P.full(d, o.ca), o.proj, n, o.half);
     const {cam, M, a} = camOf(o.L, o.proj, n);
-    const dd = await DN.denoise(cam, o.L.w, o.L.h, M, o.denoise, (k, m) => say(0.3 + 0.5 * k / m, `denoising ${k} of ${m}`));
+    const dd = await DN.denoise(cam, o.L.w, o.L.h, M, o.denoise, (k, m) => say(0.3 + (o.upscale ? 0.1 : 0.5) * k / m, `denoising ${k} of ${m}`));
     for (let i = 0; i < dd.length; i++) dd[i] *= a[i % 3]; o.out3 = dd; await tick();
   }
-  const at = dn > 0 ? 0.8 : 0.35, r = await P.convert(d, o, f => say(at + (0.85 - at) * f, 'removing purple fringing')); say(0.85, 'writing the file'); await tick();
+  const at = dn > 0 ? 0.8 : 0.35; let r;
+  if (o.upscale) {      // the DNG's 3 channels at full size, then 2x
+    const S = K.setup(C, o), a = S.asn, w = d.W, h = d.H, x = o.out3 || K.project3(C, p === Lkey && Lfull && Lca === !!(o.ca && d.focal) ? Lfull : await P.full(d, o.ca), o.proj);
+    if (o.defringe) { for (let i = 0; i < x.length; i++) x[i] /= a[i % 3]; await P.defringe(x, w, h, false, f => say(0.35 + 0.1 * f, 'removing purple fringing')); for (let i = 0; i < x.length; i++) x[i] *= a[i % 3]; }
+    o.out3 = o.L = null; const u = await DN.upscale(x, w, h, o.mode === 'bayer', S.p.peak, (k, m) => say(0.45 + 0.5 * k / m, `upscaling ${k} of ${m}`));
+    const W = 2 * w, H = 2 * h, st = Math.max(1, Math.floor(W / 256)), tl = []; let neg = 0;      // the small preview inside the DNG
+    for (let y = 0; y < H; y += st) for (let i = 0; i < W; i += st) for (let k = 0; k < 3; k++) tl.push(Math.max(0, x[((y >> 1) * w + (i >> 1)) * 3 + k] / a[k]));
+    for (let i = 0; i < x.length; i += 3) if (x[i] < 0 || x[i + 1] < 0 || x[i + 2] < 0) neg += 4;
+    r = K.finish(C, d, o, S, {q: u, tl: Float32Array.from(tl), neg, w: W, h: H});
+  } else r = await P.convert(d, o, f => say(at + (0.85 - at) * f, 'removing purple fringing'));
+  say(o.upscale ? 0.96 : 0.85, 'writing the file'); await tick();
   if (disk) { if (!to) to = await root.getDirectoryHandle(subName(), {create: true}); const fh = await to.getFileHandle(name, {create: true}); try { const w = await fh.createWritable(); await w.write(r.blob); await w.close(); } catch (e) { await to.removeEntry(name).catch(() => {}); throw e; } }
   else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); got.add(id); }
   p.done = true; log(`Saved ${name} (${((performance.now() - t) / 1000).toFixed(1)} s)`, 'ok'); return 'ok';
@@ -431,12 +442,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=61')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=62')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=61')).json(); P.init(C);
+  C = await (await fetch('calib.json?v=62')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC

@@ -1,6 +1,6 @@
 // One background worker of pool.js: a strip of a photo, or a raw to open.
-import * as K from './convert.js?v=61';
-import {decode} from './srf.js?v=61';
+import * as K from './convert.js?v=62';
+import {decode} from './srf.js?v=62';
 let C = null;
 const ops = {
   async open({file, focal, ca}) { const dec = Object.assign(decode(await file.arrayBuffer()), {focal}), L = K.load4(dec, true, ca ? C : null); return [{dec, L}, [dec.raw.buffer, L.img.buffer, L.clip.buffer]]; },

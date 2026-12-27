@@ -10,6 +10,7 @@ const svg = (t, s) => `<svg viewBox="0 0 120 64" role="img" aria-label="${t}">${
 const grid = f => { let d = ''; for (let k = 0; k <= 4; k++) { const line = (h, o) => { let s = ''; for (let i = 0; i <= 12; i++) { const a = i / 6 - 1, b = k / 2 - 1, m = 1 - f * (a * a + b * b); s += (i ? 'L' : 'M') + ((h ? a : b) * 24 * m + o).toFixed(1) + ' ' + ((h ? b : a) * 24 * m + 32).toFixed(1); } return s; }; d += line(1, 28 + 0) + line(0, 28 + 0); } return d; };
 const arrow = '<path d="M56 32h8m-3-3 3 3-3 3" stroke="#77777e" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
 const FIX = {
+  up: svg('A coarse edge before, a fine one after', `<rect x="4" y="8" width="48" height="48" rx="5" fill="#33454f"/>${Array.from({length: 6}, (_, i) => `<rect x="${4 + i * 8}" y="${48 - i * 8}" width="8" height="${8 + i * 8}" fill="#98989f"/>`).join('')}${arrow}<g transform="translate(64 0)"><rect x="4" y="8" width="48" height="48" rx="5" fill="#33454f"/>${Array.from({length: 24}, (_, i) => `<rect x="${4 + i * 2}" y="${54 - i * 2}" width="2" height="${2 + i * 2}" fill="#53dcc5"/>`).join('')}</g>`),
   ca: svg('Colour edges before and after', `<g style="mix-blend-mode:screen"><circle cx="26" cy="32" r="16" fill="#e0564a"/><circle cx="29" cy="32" r="16" fill="#5cc45c" style="mix-blend-mode:screen"/><circle cx="32" cy="32" r="16" fill="#4f86e8" style="mix-blend-mode:screen"/></g>${arrow}<circle cx="91" cy="32" r="16" fill="#e9e9ea"/>`),
   pf: svg('Purple halo before and after', `<rect x="4" y="8" width="48" height="48" rx="5" fill="#e9e9ea"/><path d="M15 56 30 8M36 56 30 30" stroke="#9a63ee" stroke-width="9" opacity=".65"/><path d="M15 56 30 8M36 56 30 30" stroke="#232326" stroke-width="4"/>${arrow}<rect x="68" y="8" width="48" height="48" rx="5" fill="#e9e9ea"/><path d="M79 56 94 8M100 56 94 30" stroke="#232326" stroke-width="4"/>`),
   dist: svg('Curved grid before, straight after', `<path d="${grid(.13)}" stroke="#98989f" fill="none" stroke-width="1.3"/>${arrow}<g transform="translate(64 0)"><path d="${grid(0)}" stroke="#53dcc5" fill="none" stroke-width="1.3"/></g>`),
@@ -44,7 +45,8 @@ function help(el, {web, base = '', dcp}) {
     <div>${FIX.ca}<b>Chromatic aberration</b><p>Lines the colours up again. Works in every app.</p></div>
     <div>${FIX.pf}<b>Purple fringing</b><p>Removes violet halos next to bright areas. Works in every app.</p></div>
     <div>${FIX.dist}<b>Distortion</b><p>Straightens lines. Camera Raw and Lightroom apply it.</p></div>
-    <div>${FIX.dn}<b>Denoise</b><p>Cleans the photo before saving. Leave it off to use Lightroom's own AI Denoise.</p></div></div>
+    <div>${FIX.dn}<b>Denoise</b><p>Cleans the photo before saving. Leave it off to use Lightroom's own AI Denoise.</p></div>
+    <div>${FIX.up}<b>Upscale 2×</b><p>32 MP instead of 8, made after denoise. Sharper edges, no invented texture. Takes about a minute and four times the space.</p></div></div>
 
   <h2>Bayer or Linear</h2>
   <div class="tiles two"><div class="side">${cells('GRBG', 4)}<div><b>Bayer</b><p>Opens nearly everywhere, Resolve included. About 16 MB.</p></div></div>
@@ -60,7 +62,7 @@ function help(el, {web, base = '', dcp}) {
   <p>Existing files are never overwritten. Saving again with the same settings is skipped; a different version gets a new name.</p>
 ${web ? `
   <h2>Online</h2>
-  <div class="tiles two"><div><b>Private</b><p>Photos are converted on your computer and never uploaded. The sample photo comes from GitHub, and denoise loads its library from jsDelivr.</p></div>
+  <div class="tiles two"><div><b>Private</b><p>Photos are converted on your computer and never uploaded. The sample photo comes from GitHub, and denoise and upscale load their library from jsDelivr.</p></div>
     <div><b>Saving to a folder</b><p><b>Next to raw</b> needs raws opened with <b>Folder</b>; <b>Folder…</b> lets you choose any. Both need Chrome or Edge; other browsers download the DNGs. Chrome refuses Downloads itself, your home folder and iCloud Drive; a subfolder of Downloads works. <b>Subfolder</b>, under Output, keeps the DNGs in a folder of their own.</p></div>
     <div><b>Adobe Standard</b><p>Adobe's profile can't be included. Choose <b>Adobe Standard: load yours</b> and pick <b>Sony DSC-F828 Adobe Standard.dcp</b> from Camera Raw's own profiles.</p></div>
     <div><b>Desktop app</b><p>There is also a version that runs on your Mac. <a href="${REPO}#quick-start" target="_blank" rel="noopener">How to set it up</a></p></div></div>` : ''}
@@ -114,7 +116,7 @@ function tech(el, d) {
   const step = (i, a, b) => `<div>${ic(i)}<b>${a}</b><span>${b}</span></div>`;
   el.innerHTML = `
   <h1>Under the hood</h1>
-  <div class="pipe">${step('grid', 'Read', '4 colour planes, true black')}${step('target', 'Align', 'CA fixed per colour')}${step('mix', 'Mix', '4 colours to 3')}${step('spark', 'Clean', 'denoise, fringing (optional)')}${step('dl', 'Write', 'DNG with white balance, matrices and profile as tags')}</div>
+  <div class="pipe">${step('grid', 'Read', '4 colour planes, true black')}${step('target', 'Align', 'CA fixed per colour')}${step('mix', 'Mix', '4 colours to 3')}${step('spark', 'Clean', 'denoise, fringing, 2× (optional)')}${step('dl', 'Write', 'DNG with white balance, matrices and profile as tags')}</div>
   <div class="stats"><div><b>8 MP</b><span>Sony ICX456, 2/3″, 14-bit</span></div><div><b>10.2 EV</b><span>raw dynamic range, ISO 64</span></div><div><b>+0.95 EV</b><span>more highlights than the SRF in Camera Raw, daylight</span></div><div><b>1.5–2.7</b><span>ΔE00 on the charts, Calibrated profile</span></div><div><b>0.12 px</b><span>most CA left after correction</span></div></div>
 
   <h2>The sensor</h2>

@@ -568,7 +568,7 @@ export function finish(C, dec, opt, {lin, look, p, n, M, T, asn}, {q, tl, neg, w
     [50728, 5, srat(asn)], [50730, 10, srat([(C.native_ev ?? p.native_ev ?? -1.28) - Math.log2(Math.max(...mv(P, n.map((v, i) => v / nr[i]))))], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
   const info = {f828_rgbe: VERSION, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: look ? look.label : null,
     half: !!opt.half, denoise: +(opt.denoise || 0).toFixed(2), defringe: !!opt.defringe, rotate: opt.rotate || 0,
-    source: opt.name || '', date: opt.date || '', converter: 'web', ...(opt.meta || {})};
+    source: opt.name || '', date: opt.date || '', converter: 'web', ...(opt.meta || {})}; if (opt.upscale) info.upscale = 2;
   const distortion = opt.distortion !== false && opt.lens !== false, chroma = opt.ca !== false && opt.lens !== false;
   if (dec.focal && (distortion || chroma)) {      // distortion: DNG opcode; CA: already in the pixels (load4)
     const lc = distortion ? opcodeList3(C, dec.focal) : null; if (lc) extra.push([51022, 7, lc.bytes]);
