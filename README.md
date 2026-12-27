@@ -39,7 +39,7 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   Lightroom after converting ([how](#profiles-as-dcp-files)).
 - **Sharp.** Emerald and green together carry the fine detail, on half of the pixels, as green does in an ordinary camera
   ([how](docs/TECHNICAL.md#3-the-converter-scriptsf828_to_3chpy)).
-- **Lens fixes.** Chromatic aberration is corrected per sensor colour, purple fringing (optional) in the pixels, and
+- **Lens fixes.** Chromatic aberration is corrected per sensor colour, purple fringing in the pixels, and
   distortion with a DNG instruction.
 - **More highlight range than the SRF.** About 1 EV more before clipping in daylight, 0.4 EV under tungsten, where
   Camera Raw on the SRF flattens and fringes; shadows are the same ([Dynamic range](#dynamic-range)).
@@ -180,7 +180,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
   colours are mixed), so it works in every app. Distortion is a WarpRectilinear opcode: Camera Raw / Lightroom and Apple
   RAW apply it, Resolve is untested. Vignetting still needs flat fields.
 - **Shoot date:** copied from the source EXIF into the exported DNG.
-- **Purple fringing:** a toggle in the apps and `--defringe` in the CLI, off by default; it takes blue-violet halos next
+- **Purple fringing:** on by default in the apps, `--defringe` in the CLI; it takes blue-violet halos next
   to much brighter areas out of the DNG's red and blue.
 - **Saving:** the apps convert the selected photos, next to the raws or to a folder you choose, in a subfolder if you like.
   Existing files are never overwritten: same settings = skipped, different ones get a number. Online this needs Chrome or
