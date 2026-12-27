@@ -146,7 +146,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | Path | What |
 |---|---|
 | `gui/` | the desktop app: `server.py` (local web server) + `index.html` |
-| `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `gpu.js`, `denoise.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, graphics-card preview, neural denoise (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
+| `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `gpu.js`, `denoise.js`, `pool.js`, `worker.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, graphics-card preview, work shared by all processor cores, neural denoise (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
 | `docs/pages.js`, `docs/style.css`, `docs/help/` | Help, Tech and the design, shared by both apps |
 | `scripts/f828_to_3ch.py` | the converter (CLI and module) |
 | `scripts/demosaic.py` | the full-size demosaic |
@@ -179,7 +179,8 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 - **Shoot date:** copied from the source EXIF into the exported DNG.
 - **Purple fringing:** a toggle in the apps and `--defringe` in the CLI, off by default; it takes blue-violet halos next
   to much brighter areas out of the DNG's red and blue.
-- **Saving:** the apps convert the selected photos, next to the raws or to Downloads. Existing files are never
+- **Saving:** the apps convert the selected photos, next to the raws or to Downloads, in a subfolder if you like
+  (online: next to the raws only). Existing files are never
   overwritten: same settings = skipped, different ones get a number. Online, saving next to the originals needs
   Chrome or Edge and raws opened with *Folder*; downloads are numbered by the browser.
 - **Noise:** deep shadows show the sensor's column noise (faint vertical lines); it is in the raw. Denoised DNGs hold

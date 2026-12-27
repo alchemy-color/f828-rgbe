@@ -48,10 +48,16 @@ function load4CA(d, C) {
 }
 // Full size: the same as scripts/demosaic.py (explained there). Green and emerald together carry the detail, the other
 // colours follow as differences to that full-resolution green. C (with d.focal): lateral CA correction, as load4CA.
+// d may be a strip of the photo (pool.js): y0 = its first row (even), fullH = the photo's height, mean = meansOf(the photo).
+export function meansOf(d) {      // mean of each colour, black 0, clip 1
+  if (d.mean) return d.mean; const {raw, W, H, black, white, pattern} = d, h = H & ~1, w = W & ~1, m = [];
+  for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) { const c = pattern[dy][dx]; let s = 0; for (let y = dy; y < h; y += 2) for (let x = dx; x < w; x += 2) s += raw[y * W + x] - black[c]; m[c] = s / (white - black[c]) / (h * w / 4); }
+  return d.mean = m;
+}
 function demosaic(d, C) {
-  const {raw, W, H, black, white, pattern} = d, h = H & ~1, w = W & ~1, N = W * H, K = C && d.focal ? caCoef(C, d.focal) : null, at = [];
+  const {raw, W, H, black, white, pattern, y0: top = 0} = d, h = H & ~1, w = W & ~1, fh = (d.fullH || H) & ~1, mean = meansOf(d), N = W * H, K = C && d.focal ? caCoef(C, d.focal) : null, at = [];
   for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) at[pattern[y][x]] = [y, x];
-  const sc = black.map(b => 1 / (white - b)), mean = at.map(([dy, dx], c) => { let s = 0; for (let y = dy; y < h; y += 2) for (let x = dx; x < w; x += 2) s += raw[y * W + x] - black[c]; return s * sc[c] / (h * w / 4); });
+  const sc = black.map(b => 1 / (white - b));
   const gain = mean.map(v => Math.min(8, Math.max(0.125, mean[1] / Math.max(v, 1e-6)))), P = 6, S = W + 2 * P, R = H + 2 * P;      // P: mirrored margin
   const mir = (i, n) => i < 0 ? -i : i >= n ? 2 * n - 2 - i : i, lim = white - 64; let clipN = 0;
   const v = new Float32Array(S * R), G = new Float32Array(N), [gy, gx] = at[1];
@@ -73,7 +79,7 @@ function demosaic(d, C) {
       const g = (w0 * (0.5 * (u + l) + 0.25 * (c - v[p - 2 * S] - v[p + 2 * S])) + w1 * (0.5 * (a + b) + 0.25 * (c - v[p - 2] - v[p + 2]))) / (w0 + w1);
       const lo = Math.min(u, l, a, b), hi = Math.max(u, l, a, b), s = 0.5 * (hi - lo); G[y * W + x] = Math.min(hi + s, Math.max(lo - s, g)); }
     rows.push(rows.shift()); }
-  const cy = (h - 1) / 2, cx = (w - 1) / 2, r0 = 1 / (cy * cy + cx * cx), ph = h / 2, pw = w / 2, cl = (i, n) => i < 0 ? 0 : i >= n ? n - 1 : i, out = new Float32Array(N * 4);
+  const cy = (fh - 1) / 2 - top, cx = (w - 1) / 2, r0 = 1 / (((fh - 1) / 2) ** 2 + cx * cx), ph = h / 2, pw = w / 2, cl = (i, n) => i < 0 ? 0 : i >= n ? n - 1 : i, out = new Float32Array(N * 4);
   const cub = (t, k) => { k[0] = ((-0.5 * t + 1) * t - 0.5) * t; k[1] = (1.5 * t - 2.5) * t * t + 1; k[2] = ((-1.5 * t + 2) * t + 0.5) * t; k[3] = (0.5 * t - 0.5) * t * t; }, ky = [0, 0, 0, 0], kx = [0, 0, 0, 0];
   for (let i = 0; i < N; i++) out[i * 4 + 1] = Math.min(G[i] / gain[1], 1);
   for (const c of [0, 2, 3]) { const [dy, dx] = at[c], [k1, k3, k5] = K ? K[c] : [0, 0, 0], D = new Float32Array(ph * pw), g1 = 1 / gain[c];
@@ -421,18 +427,33 @@ export function lensWarpRGB(rgb, w, h, focal, C) {   // preview of the DNG's dis
 
 // Purple-fringe reduction on the white-balanced linear image, in place: f828_to_3ch.defringe3 (see there)
 function boxN(a, w, h, r, times = 2) {   // scipy uniform_filter(2r+1, mode 'nearest'), applied `times`, in place
-  const n = 2 * r + 1, line = new Float32Array(Math.max(w, h));
-  const run = (o, st, m) => { for (let i = 0; i < m; i++) line[i] = a[o + i * st]; let s = 0; for (let i = -r; i <= r; i++) s += line[Math.min(m - 1, Math.max(0, i))];
-    for (let i = 0; i < m; i++) { a[o + i * st] = s / n; s += line[Math.min(m - 1, i + r + 1)] - line[Math.max(0, i - r)]; } };
-  for (let t = 0; t < times; t++) { for (let y = 0; y < h; y++) run(y * w, 1, w); for (let x = 0; x < w; x++) run(x, w, h); }
+  const n = 2 * r + 1, line = new Float32Array(w), sum = new Float64Array(w), past = new Float32Array((r + 1) * w), last = new Float32Array(w);
+  for (let t = 0; t < times; t++) {
+    for (let y = 0; y < h; y++) { const o = y * w; for (let i = 0; i < w; i++) line[i] = a[o + i]; let s = 0; for (let i = -r; i <= r; i++) s += line[Math.min(w - 1, Math.max(0, i))];
+      for (let i = 0; i < w; i++) { a[o + i] = s / n; s += line[Math.min(w - 1, i + r + 1)] - line[Math.max(0, i - r)]; } }
+    // down the columns, a row at a time: the rows already overwritten are kept in `past`
+    sum.fill(0); for (let i = -r; i <= r; i++) { const o = Math.min(h - 1, Math.max(0, i)) * w; for (let x = 0; x < w; x++) sum[x] += a[o + x]; }
+    last.set(a.subarray((h - 1) * w, h * w));
+    for (let y = 0; y < h; y++) { const o = y * w, e = (y + r + 1) * w, k = y % (r + 1), old = Math.max(0, y - r) % (r + 1) * w; past.set(a.subarray(o, o + w), k * w);
+      if (y + r + 1 < h) for (let x = 0; x < w; x++) { const s = sum[x]; a[o + x] = s / n; sum[x] = s + (a[e + x] - past[old + x]); }
+      else for (let x = 0; x < w; x++) { const s = sum[x]; a[o + x] = s / n; sum[x] = s + (last[x] - past[old + x]); } }
+  }
   return a;
 }
 function maxN(src, w, h, r) {      // running maximum, radius r, 'nearest' borders
-  const a = new Float32Array(src), line = new Float32Array(Math.max(w, h)), q = new Int32Array(Math.max(w, h));
-  const run = (o, st, m) => { for (let i = 0; i < m; i++) line[i] = a[o + i * st]; let hd = 0, tl = 0;
-    for (let i = 0; i < m + r; i++) { if (i < m) { while (tl > hd && line[q[tl - 1]] <= line[i]) tl--; q[tl++] = i; } const c = i - r; if (c >= 0) { while (q[hd] < c - r) hd++; a[o + c * st] = line[q[hd]]; } } };
-  for (let y = 0; y < h; y++) run(y * w, 1, w); for (let x = 0; x < w; x++) run(x, w, h);
-  return a;
+  const a = new Float32Array(src.length), out = new Float32Array(src.length), q = new Int32Array(w), n = 2 * r + 1;
+  for (let y = 0; y < h; y++) { const o = y * w; let hd = 0, tl = 0;
+    for (let i = 0; i < w + r; i++) { if (i < w) { const v = src[o + i]; while (tl > hd && src[o + q[tl - 1]] <= v) tl--; q[tl++] = i; } const c = i - r; if (c >= 0) { while (q[hd] < c - r) hd++; a[o + c] = src[o + q[hd]]; } } }
+  // down the columns, a row at a time: blocks of n rows, the maximum from each row to its block's end and from the next block's start
+  const end = new Float32Array(n * w), beg = new Float32Array(w), row = j => (j - r) * w, has = j => j >= r && j < h + r;
+  for (let b = 0; b < h; b += n) {
+    for (let k = n - 1; k >= 0; k--) { const e = k * w, p = row(b + k), v = has(b + k); for (let x = 0; x < w; x++) { let m = k < n - 1 ? end[e + w + x] : -Infinity; if (v && a[p + x] > m) m = a[p + x]; end[e + x] = m; } }
+    beg.fill(-Infinity);
+    for (let k = 0; k < n && b + k < h; k++) { const o = (b + k) * w, e = k * w;
+      if (k && has(b + n + k - 1)) { const p = row(b + n + k - 1); for (let x = 0; x < w; x++) if (a[p + x] > beg[x]) beg[x] = a[p + x]; }
+      for (let x = 0; x < w; x++) out[o + x] = end[e + x] > beg[x] ? end[e + x] : beg[x]; }
+  }
+  return out;
 }
 export function defringeRGB(rgb, w, h, half) { for (const _ of defringeSteps(rgb, w, h, half)); return rgb; }
 export function* defringeSteps(rgb, w, h, half) {   // the same, yielding the fraction done after each filter, for a progress bar
@@ -497,35 +518,43 @@ export function makeDCP(C, sel, proj = 'adobe') {
 }
 
 export function convert(C, dec, opt) { const g = convertSteps(C, dec, opt); let r; do r = g.next(); while (!r.done); return r.value; }
-export function* convertSteps(C, dec, opt) {   // the same, yielding [fraction, what] while it reduces purple fringing
+// What a conversion needs to know before the pixels
+export function setup(C, opt) {
   const lin = opt.look === 'lin', look = opt.look != null && opt.look !== '' && !lin ? C.looks[+opt.look] : null;   // embedded look (Real / Standard SOOC)
-  const p0 = C.projections[opt.proj], p = look ? {...p0, slots: p0.look_slots} : p0, O3 = opt.out3 || null;   // out3: precomputed (denoised) project3
-  const wbName = Array.isArray(opt.wb) ? 'grey' : opt.wb, n = neutral(C, opt.wb);
-  const L = opt.L || emeraldDN(C, load4(dec, opt.half, opt.ca !== false && opt.lens !== false ? C : null), opt.proj, n, opt.half);   // opt.L: already loaded (and edn-filtered)
-  const asn = asShot(p, n), {FM: M, T} = sceneFM(C, p, n), P = p.P, nr = p.n_ref, peak = p.peak;
-  const N = L.w * L.h, PP = P.map(r => r.map((v, c) => v / nr[c]));
-  const h = opt.mode === 'bayer' ? L.h & ~1 : L.h, w = opt.mode === 'bayer' ? L.w & ~1 : L.w;
-  const q = new Uint16Array(opt.mode === 'bayer' ? h * w : N * 3); let neg = 0;
-  const out = new Float32Array(N * 3);
-  const thumbStep = Math.max(1, Math.floor(L.w / 256)), tw = Math.ceil(L.w / thumbStep), th = Math.ceil(L.h / thumbStep), tl = new Float32Array(tw * th * 3);
-  for (let y = 0; y < L.h; y++) {
-    for (let x = 0; x < L.w; x++) {
-      const i = y * L.w + x, o = i * 4, j = i * 3;
-      if (O3) for (let k = 0; k < 3; k++) out[j + k] = O3[j + k];
-      else for (let k = 0; k < 3; k++) out[j + k] = PP[k][0] * L.img[o] + PP[k][1] * L.img[o + 1] + PP[k][2] * L.img[o + 2] + PP[k][3] * L.img[o + 3];
-      if (y % thumbStep === 0 && x % thumbStep === 0) { const t = ((y / thumbStep) * tw + x / thumbStep) * 3; for (let k = 0; k < 3; k++) tl[t + k] = Math.max(0, out[j + k] / asn[k]); }
-    }
-  }
-  if (opt.defringe) { for (let i = 0; i < out.length; i++) out[i] /= asn[i % 3]; yield [0, 'removing purple fringing']; for (const f of defringeSteps(out, L.w, L.h, opt.half)) yield [f, 'removing purple fringing']; for (let i = 0; i < out.length; i++) out[i] *= asn[i % 3]; }
-  for (let i = 0; i < N; i++) {
-    if (out[i * 3] < 0 || out[i * 3 + 1] < 0 || out[i * 3 + 2] < 0) neg++;
-    if (opt.mode === 'bayer') {
-      const y = Math.floor(i / L.w), x = i % L.w;
-      if (y >= h || x >= w) continue;
+  const p0 = C.projections[opt.proj], p = look ? {...p0, slots: p0.look_slots} : p0, n = neutral(C, opt.wb), {FM: M, T} = sceneFM(C, p, n);
+  return {lin, look, p, n, M, T, asn: asShot(p, n), ca: opt.ca !== false && opt.lens !== false};
+}
+// The DNG's pixels of rows a..b, worked out from rows y0..y1 (a strip, pool.js, or everything) of a w x h photo: from the 4 colours (img) or
+// a stored 3-channel image (O3, denoised). Yields the fraction done while it reduces purple fringing.
+export function* pixels(C, S, opt, img, O3, {a, b, y0, y1, w, h}) {
+  const {p, asn} = S, peak = p.peak, PP = p.P.map(r => r.map((v, c) => v / p.n_ref[c])), bayer = opt.mode === 'bayer', N = w * (y1 - y0), out = new Float32Array(N * 3);
+  const qw = bayer ? w & ~1 : w, qh = bayer ? Math.min(b, h & ~1) - a : b - a, q = new Uint16Array(bayer ? qh * qw : qh * qw * 3); let neg = 0;
+  const st = Math.max(1, Math.floor(w / 256)), tw = Math.ceil(w / st), t0 = Math.ceil(a / st), tl = new Float32Array(tw * (Math.ceil(b / st) - t0) * 3);
+  if (O3) out.set(O3); else for (let i = 0, o = 0, j = 0; i < N; i++, o += 4, j += 3) for (let k = 0; k < 3; k++) out[j + k] = PP[k][0] * img[o] + PP[k][1] * img[o + 1] + PP[k][2] * img[o + 2] + PP[k][3] * img[o + 3];
+  for (let y = t0 * st, t = 0; y < b; y += st) for (let x = 0; x < w; x += st, t += 3) { const j = ((y - y0) * w + x) * 3; for (let k = 0; k < 3; k++) tl[t + k] = Math.max(0, out[j + k] / asn[k]); }
+  if (opt.defringe) { for (let i = 0; i < out.length; i++) out[i] /= asn[i % 3]; yield 0; yield* defringeSteps(out, w, y1 - y0, opt.half); for (let i = 0; i < out.length; i++) out[i] *= asn[i % 3]; }
+  for (let y = a; y < b; y++) for (let x = 0; x < w; x++) {
+    const i = ((y - y0) * w + x) * 3; if (out[i] < 0 || out[i + 1] < 0 || out[i + 2] < 0) neg++;
+    if (bayer) { if (y - a >= qh || x >= qw) continue;
       const k = (y & 1) === (x & 1) ? 1 : (y & 1) === 0 ? 0 : 2;      // as the sensor: G (E) R / B G
-      q[y * w + x] = Math.round(Math.min(1, Math.max(0, out[i * 3 + k] / peak)) * 65535);
-    } else for (let k = 0; k < 3; k++) q[i * 3 + k] = Math.round(Math.min(1, Math.max(0, out[i * 3 + k] / peak)) * 65535);
+      q[(y - a) * qw + x] = Math.round(Math.min(1, Math.max(0, out[i + k] / peak)) * 65535);
+    } else for (let k = 0; k < 3; k++) q[((y - a) * w + x) * 3 + k] = Math.round(Math.min(1, Math.max(0, out[i + k] / peak)) * 65535);
   }
+  return {q, neg, tl};
+}
+export function join(parts, w, h, mode) {      // strips, in order -> one result
+  const cat = (T, k) => { const o = new T(parts.reduce((s, r) => s + r[k].length, 0)); let i = 0; for (const r of parts) { o.set(r[k], i); i += r[k].length; } return o; };
+  return {q: cat(Uint16Array, 'q'), tl: cat(Float32Array, 'tl'), neg: parts.reduce((s, r) => s + r.neg, 0), w, h};
+}
+export function* convertSteps(C, dec, opt) {   // the same, yielding [fraction, what] while it reduces purple fringing
+  const S = setup(C, opt), L = opt.L || emeraldDN(C, load4(dec, opt.half, S.ca ? C : null), opt.proj, S.n, opt.half);   // opt.L: already loaded (and edn-filtered); opt.out3: precomputed (denoised) project3
+  const g = pixels(C, S, opt, L.img, opt.out3 || null, {a: 0, b: L.h, y0: 0, y1: L.h, w: L.w, h: L.h}); let r; while (!(r = g.next()).done) yield [r.value, 'removing purple fringing'];
+  return finish(C, dec, opt, S, {...r.value, w: L.w, h: L.h});
+}
+// The pixels (pixels(), or join() of strips) -> the DNG
+export function finish(C, dec, opt, {lin, look, p, n, M, T, asn}, {q, tl, neg, w: W, h: H}) {
+  const wbName = Array.isArray(opt.wb) ? 'grey' : opt.wb, {P, n_ref: nr} = p, h = opt.mode === 'bayer' ? H & ~1 : H, w = opt.mode === 'bayer' ? W & ~1 : W;
+  const thumbStep = Math.max(1, Math.floor(W / 256)), tw = Math.ceil(W / thumbStep), th = Math.ceil(H / thumbStep);
   // thumbnail: as Camera Raw renders it at As Shot (auto exposure)
   const A = mm(XYZ_D50_TO_SRGB_THUMB, M), tn = tw * th, Ys = new Float32Array(tn);
   for (let i = 0; i < tn; i++) Ys[i] = M[1][0] * tl[i * 3] + M[1][1] * tl[i * 3 + 1] + M[1][2] * tl[i * 3 + 2];
@@ -546,8 +575,8 @@ export function* convertSteps(C, dec, opt) {   // the same, yielding [fraction, 
     info.lens = {focal_mm: dec.focal, zoom: lc ? +lc.zoom.toFixed(4) : 1, distortion, ca: chroma};
   }
   extra.push([270, 2, 'F828 RGBE ' + JSON.stringify(info) + '\0']);
-  const blob = writeDNG(q, w, opt.mode === 'bayer' ? h : L.h, opt.mode === 'bayer', extra, p.model, {data: tdata, w: tw, h: th}, ORIENT[(opt.rotate || 0) % 360], opt.date || '');
-  return {blob, wb_K: T, neg: neg / N, w, h: opt.mode === 'bayer' ? h : L.h, model: 'Sony ' + p.model};
+  const blob = writeDNG(q, w, h, opt.mode === 'bayer', extra, p.model, {data: tdata, w: tw, h: th}, ORIENT[(opt.rotate || 0) % 360], opt.date || '');
+  return {blob, wb_K: T, neg: neg / (W * H), w, h, model: 'Sony ' + p.model};
 }
 
 // ---------- emerald denoise (scripts/emerald_dn.py) ----------

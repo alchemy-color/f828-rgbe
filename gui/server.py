@@ -21,6 +21,7 @@ ACR_PROFILES = os.path.join(HOME, 'Library/Application Support/Adobe/CameraRaw/C
 DEFAULT = {
     'folders': [os.path.join(ROOT, f) if not os.path.isabs(os.path.expanduser(f)) else os.path.expanduser(f) for f in config.get('raw_folders')],
     'dest': 'beside',               # beside (next to each raw) | download (~/Downloads)
+    'sub': False, 'subname': 'DNG',  # save into a subfolder of that, with this name
 }
 DCPS = config.looks()   # (label, path): looks embedded in the DNG (Profile menu); 'Calibrated' = none
 PROJ_LABELS = {'adobe': "Adobe matrix space (exact with Camera Raw + all profiles)",
@@ -237,7 +238,14 @@ def options_of(body):
     return o
 
 
-def dest_dir(src, c): return os.path.dirname(src) if c['dest'] == 'beside' else os.path.join(HOME, 'Downloads')
+def folder_name(s):
+    """One plain folder name: no path separators, not hidden."""
+    return ''.join(ch for ch in str(s) if ch not in '/\\:*?"<>|' and ch >= ' ').strip().strip('.').strip()[:60] or 'DNG'
+
+
+def dest_dir(src, c, sub=None):
+    d = os.path.dirname(src) if c['dest'] == 'beside' else os.path.join(HOME, 'Downloads')
+    return os.path.join(d, folder_name(c['subname'])) if (c['sub'] if sub is None else sub) else d
 
 
 def out_path(src, c, body):
@@ -302,7 +310,7 @@ class H(BaseHTTPRequestHandler):
                         st = os.stat(p); stem = os.path.splitext(os.path.basename(p))[0]
                         if p in seen: continue                       # a folder and its parent are both listed
                         seen.add(p)
-                        done = bool(glob.glob(os.path.join(glob.escape(dest_dir(p, c)), glob.escape(stem) + '_*.dng')))
+                        done = any(glob.glob(os.path.join(glob.escape(dest_dir(p, c, sub)), glob.escape(stem) + '_*.dng')) for sub in (False, True))
                         out.append({'path': p, 'name': os.path.basename(p), 'folder': os.path.relpath(os.path.dirname(p), f),
                                     'root': f, 'mtime': st.st_mtime, 'size': st.st_size, 'done': done})
                 out.sort(key=lambda d: (d['root'], d['folder'], d['name']))
@@ -391,8 +399,10 @@ class H(BaseHTTPRequestHandler):
             if u.path == '/api/config':
                 c = conf()
                 if body.get('dest') in ('beside', 'download'): c['dest'] = body['dest']
+                if 'sub' in body: c['sub'] = bool(body['sub'])
+                if 'subname' in body: c['subname'] = folder_name(body['subname'])
                 if 'folders' in body: c['folders'] = [os.path.expanduser(f.strip()) for f in body['folders'] if f.strip()]
-                save_conf(c); return self.send({'ok': True})
+                save_conf(c); return self.send({'ok': True, 'subname': c['subname']})
             if u.path == '/api/choose_folder':               # native macOS folder dialog on this Mac
                 p, e = osa_choose(body.get('prompt', 'Choose a folder'))
                 return self.send({'path': p} if p else {'error': e} if e else {'cancelled': True})
@@ -423,6 +433,7 @@ class H(BaseHTTPRequestHandler):
                         meta = {k: v for k, v in options_of(body_i).items() if k not in ('opts', 'distort', 'ca', 'lens', 'pf', 'dn')}
                         meta.update(source=os.path.basename(p), neutral=None if it.get('n') is None else [round(x, 5) for x in it['n']])
                         dist, ca = lens_flags(body)
+                        os.makedirs(os.path.dirname(dst), exist_ok=True)
                         part = dst + '.part'             # a DNG only gets its name once it is complete
                         r = F.convert(p, part, body.get('mode', 'bayer'), wb, dcp, bool(body.get('half')), proj=proj,
                                       meta=meta, distortion=dist, ca=ca,

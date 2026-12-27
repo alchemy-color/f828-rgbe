@@ -56,7 +56,8 @@
     <label class="sw">Distortion<input type="checkbox" id="distort" checked></label><label class="sw">Chromatic aberration<input type="checkbox" id="ca" checked></label><label class="sw">Purple fringing<input type="checkbox" id="pf"></label></section>
   <section class="grp"><h3>Output</h3>
     <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Opens in Resolve and nearly every raw app">Bayer</button><button data-v="linear" title="Already demosaiced: Camera Raw, Lightroom">Linear</button></div>
-    <div class="seg" id="destseg"><button data-v="beside">Next to raw</button><button data-v="download">Downloads</button></div></section>
+    <div class="seg" id="destseg"><button data-v="beside">Next to raw</button><button data-v="download">Downloads</button></div>
+    <div id="subrow"><label class="sw" title="Saves the DNGs in a folder of their own">Subfolder<input type="checkbox" id="sub"></label><input type="text" id="subname" value="DNG" maxlength="60" spellcheck="false" autocomplete="off" aria-label="Subfolder name"></div></section>
   <section class="grp"><details class="more"><summary>Details</summary><div class="kv" id="stats"></div></details></section>
   </div>
   <div class="foot"><button class="btn prim big" id="sel" disabled>Save DNGs to disk</button><div class="note" id="savenote"></div></div>
@@ -146,7 +147,7 @@ function setSeg(id, v) { if ($(id).tagName === 'SELECT') { $(id).value = v; retu
 
 async function init() {
   [cfg] = await Promise.all([fetch('/api/config').then(r => r.json()), VIEW.init()]);
-  setSeg('#destseg', cfg.dest);
+  setSeg('#destseg', cfg.dest); $('#sub').checked = !!cfg.sub; $('#subname').value = cfg.subname || 'DNG';
   for (const d of cfg.dcps) { const o = new Option(d.label + (d.ok ? '' : ' (missing)'), d.path); o.disabled = !d.ok; $('#dcp').add(o); }
   for (const p of cfg.projections) if (p.key.startsWith('rgb-')) $('#light').add(new Option(p.label.replace(/^R,G,B only, fitted for /, ''), p.key.slice(4)));
   setDefaults();
@@ -233,7 +234,7 @@ function badges(i) {
 function toggleSel(i, on) { const p = files[i].path; on ? selected.add(p) : selected.delete(p);
   const el = document.querySelector(`.item[data-i="${i}"]`); el.querySelector('.tick').setAttribute('aria-checked', on); el.classList.toggle('sel', on); selCount(); }
 function saveNote() {
-  const n = selected.size; $('#savenote').textContent = n ? `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${cfg.dest === 'download' ? 'Downloads folder' : 'next to the raw' + (n > 1 ? 's' : '')}` : 'Select photos below';
+  const n = selected.size; $('#savenote').textContent = n ? `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${cfg.dest === 'download' ? 'Downloads folder' : 'next to the raw' + (n > 1 ? 's' : '')}${cfg.sub ? ', in ' + cfg.subname : ''}` : 'Select photos below';
 }
 let scQ = false;
 function selCount() { if (scQ) return; scQ = true; queueMicrotask(() => { scQ = false; selCountNow(); }); }   // once per change, also for Tick all
@@ -550,6 +551,8 @@ $('#prev').addEventListener('click', () => setTimeout(namePreview, 300));
 // Where the DNGs go
 $('#destseg').addEventListener('click', async e => { const b = e.target.closest('button'); if (!b) return;
   cfg.dest = b.dataset.v; setSeg('#destseg', cfg.dest); await post('/api/config', {dest: cfg.dest}); await loadList(); });
+['#sub', '#subname'].forEach(s => $(s).addEventListener('change', async () => { cfg.sub = $('#sub').checked; const r = await post('/api/config', {sub: cfg.sub, subname: $('#subname').value}); cfg.subname = $('#subname').value = r.subname || 'DNG'; saveNote(); await loadList(); }));
+$('#subname').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 async function saveDCP(nm) {                             // a profile as a .dcp file
   const r = await fetch('/api/dcp?name=' + encodeURIComponent(nm));
   if (!r.ok) { log(`${nm} is not ours to share. Pick another profile`, 'bad'); return; }

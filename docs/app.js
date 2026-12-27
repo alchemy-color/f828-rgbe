@@ -1,8 +1,9 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=58';
-import * as K from './convert.js?v=58';
-import * as G from './gpu.js?v=58';
-import * as DN from './denoise.js?v=58';
+import {decode, readMeta, thumbBlob} from './srf.js?v=59';
+import * as K from './convert.js?v=59';
+import * as G from './gpu.js?v=59';
+import * as DN from './denoise.js?v=59';
+import * as P from './pool.js?v=59';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -10,6 +11,14 @@ let converting = false, dest = 'download';                // dest: 'beside' (nex
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 let C = null, photos = [], cur = -1, wbMode = 'asshot', mode = 'bayer', view = 'photo', infoMode = +(localStorage.getItem('f828info') ?? 1);
 let Lca = null, L = null, Lkey = null, dec = null, Lfull = null;   // current photo's decoded raw, half image, full image (when zoomed)
+const opened = new Map(), KEEP = 4;                      // photos already decoded: the ones just seen and the next one
+let going = 1, fullJob = null;                           // direction last moved in; the full-size image being made
+function open(p, ca) {
+  let o = opened.get(p); opened.delete(p); if (!o || o.ca !== ca) { o = {ca, job: P.open(p.file, p.meta.focal, ca)}; o.job.then(() => { o.ready = true; }, () => { if (opened.get(p) === o) opened.delete(p); }); }
+  opened.set(p, o); while (opened.size > KEEP) opened.delete(opened.keys().next().value); return o;
+}
+const wantCA = p => !!($('#ca').checked && p.meta.focal);      // CA is corrected while the raw is read
+function ahead() { const p = photos[cur + going]; if (p && !converting && !opened.has(p)) { const now = photos[cur]; open(p, wantCA(p)).job.catch(() => {}); if (opened.has(now)) open(now, opened.get(now).ca); } }
 
 // ---------- loading ----------
 // list: File, or {file, dir} with the folder's handle (Open folder…), which is what lets a DNG be saved next to its raw
@@ -46,6 +55,7 @@ $('#folder').addEventListener('change', async e => { const l = [...e.target.file
 async function markDone() {        // DNG badge: the folder already holds a DNG of this raw
   const by = new Map(); for (const p of photos) if (p.dir) by.set(p.dir, [...(by.get(p.dir) || []), p]);
   for (const [dir, ps] of by) { const names = []; try { for await (const k of dir.keys()) if (/\.dng$/i.test(k)) names.push(k); } catch (e) { continue; }
+    if (subName()) try { for await (const k of (await dir.getDirectoryHandle(subName())).keys()) if (/\.dng$/i.test(k)) names.push(k); } catch (e) { /* not made yet */ }
     for (const p of ps) if (names.some(k => k.startsWith(p.name.replace(/\.srf$/i, '') + '_'))) p.done = true; }
 }
 $('#files').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
@@ -109,7 +119,7 @@ function saveNote() {
   const s = photos.filter(p => p.sel), n = s.length, lone = dest === 'beside' ? s.filter(p => !p.dir).length : 0, el = $('#savenote'); el.classList.toggle('warn', lone > 0);
   el.textContent = !n ? (photos.length ? 'Select photos below' : '')
     : lone ? 'Open the folder of these raws, or choose Downloads'
-    : `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') : 'Downloads folder'}`;
+    : `${Math.round(n * (mode === 'linear' ? 49 : 16.4))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') + (subName() ? ', in ' + subName() : '') : 'Downloads folder'}`;
 }
 let lastTick = -1;
 $('#list').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; const i = +it.dataset.i;
@@ -124,7 +134,7 @@ function proj() { return 'adobe'; }   // one colour method: Camera Raw's own 4-c
 function wbOf(p) { return p.pick && (wbMode === 'pick' || p !== photos[cur]) ? p.pick   // a photo keeps its own white balance unless a preset is chosen while it is on screen
    : wbMode === 'asshot' || wbMode === 'pick' ? (p.meta.wb || 'daylight') : wbMode; }
 async function show(i) {
-  if (i < 0 || i >= photos.length) return; cur = i; const p = photos[i];
+  if (i < 0 || i >= photos.length) return; if (cur >= 0 && i !== cur) going = i < cur ? -1 : 1; cur = i; const p = photos[i];
   if (p.pick && wbMode !== 'pick') { wbMode = 'pick'; setSeg('#wbseg', 'pick'); } else if (!p.pick && wbMode === 'pick') { wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); }
   renderStrip(); document.querySelector(`.item[data-i="${i}"]`)?.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
   setPicking(false); showInfo(); if (view !== 'photo') setView('photo'); zoom(true); await refresh();
@@ -137,12 +147,15 @@ let refreshN = 0, pfCache = {p: null, key: '', cam: null};   // the last defring
 async function refresh() {
   if (cur < 0) return; const p = photos[cur], my = ++refreshN;
   let from = 0; const fresh = Lkey !== p, step = async (f, t) => { from = f; load(f, t); await tick(); };
-  if (fresh) { $('#view').classList.add('stale'); await step(0.08, 'Reading the raw…'); if (photos[cur] !== p) return; }
+  const ca = wantCA(p);
   try {
-    if (Lkey !== p) { const b = await p.file.arrayBuffer(); if (photos[cur] !== p) return; await step(0.3, 'Decoding…'); if (photos[cur] !== p) return; dec = decode(b); dec.focal = p.meta.focal; L = Lfull = null; Lkey = p; }
-    const ca = $('#ca').checked && p.meta.focal ? C : null; if (Lca !== !!ca) { L = Lfull = null; Lca = !!ca; }      // CA is corrected while the raw is read
-    if (!L) { await step(0.6, 'Rendering…'); if (photos[cur] !== p || Lkey !== p) return; L = K.load4(dec, true, ca); }
-    if (wantFull() && !Lfull) { await step(0.7, 'Full resolution…'); if (photos[cur] !== p || Lkey !== p) return; Lfull = K.load4(dec, false, ca); }
+    if (Lkey !== p || Lca !== ca) {
+      const o = open(p, ca); if (!o.ready) { if (fresh) $('#view').classList.add('stale'); await step(0.3, 'Decoding…'); }
+      const r = await o.job; if (photos[cur] !== p || wantCA(p) !== ca) return;
+      if (Lkey !== p || Lca !== ca) { dec = r.dec; L = r.L; Lfull = fullJob = null; Lkey = p; Lca = ca; }
+    }
+    if (wantFull() && !Lfull) { await step(0.7, 'Full resolution…'); if (photos[cur] !== p || Lkey !== p || Lca !== ca) return;
+      const job = fullJob = fullJob || P.full(dec, ca), f = await job; if (fullJob !== job) return; Lfull = f; }
   } catch (e) { loadEnd(); $('#view').classList.remove('stale'); $('#prev').style.display = 'none'; log(`${p.name}: ${e.message}`, 'bad'); return; }
   const full = wantFull(), Lb = full ? Lfull : L;
   const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : (+$('#ev').value);
@@ -157,7 +170,7 @@ async function refresh() {
       if (pf) {
         const say = async f => { load(from + (1 - from) * f, 'Removing purple fringing…'); await tick(); return refreshN === my && photos[cur] === p; };
         if (!await say(0)) return;                      // a newer refresh has taken over
-        for (const f of K.defringeSteps(cam, Lr.w, Lr.h, !full)) if (!await say(f)) return;
+        await P.defringe(cam, Lr.w, Lr.h, !full, f => { if (refreshN === my) load(from + (1 - from) * f, 'Removing purple fringing…'); }); if (refreshN !== my || photos[cur] !== p) return;
       }
       if (warp) K.lensWarpRGB(cam, Lr.w, Lr.h, p.meta.focal, C);
       if (pf) pfCache = {p, key, cam};
@@ -176,7 +189,7 @@ async function refresh() {
   cvs.style.display = 'block'; shownFull = full; applyZ();
   const pe = $('#auto').checked ? 0 : aev ? Math.round(e2 * 10) / 10 : +$('#ev').value; $('#ev').value = pe;
   if (document.activeElement !== $('#evout')) $('#evout').value = pe.toFixed(1);
-  stats(p, n, pr); namePreview(); loadEnd(); $('#view').classList.remove('stale');
+  stats(p, n, pr); namePreview(); loadEnd(); $('#view').classList.remove('stale'); setTimeout(ahead, 60);
 }
 // GPU preview (WebGL2) when the browser has it; ?cpu in the address forces the processor path
 const gpuOn = !/[?&]cpu\b/.test(location.search) && G.init($('#prev'));
@@ -348,7 +361,13 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- convert + save ----------
-function setDest(v) { dest = v; setSeg('#destseg', v); saveNote(); }
+function setDest(v) { dest = v; setSeg('#destseg', v); $('#subrow').hidden = v !== 'beside'; saveNote(); }      // a page cannot make folders in Downloads
+const plainName = s => s.replace(/[/\\:*?"<>|\x00-\x1f]/g, '').trim().replace(/^\.+|\.+$/g, '').trim().slice(0, 60) || 'DNG';
+const subName = () => $('#sub').checked ? plainName($('#subname').value) : '';
+{ const s = localStorage.getItem('f828sub'); if (s) { const [on, nm] = JSON.parse(s); $('#sub').checked = on; $('#subname').value = nm; } }
+['#sub', '#subname'].forEach(s => $(s).addEventListener('change', async () => { $('#subname').value = plainName($('#subname').value); localStorage.setItem('f828sub', JSON.stringify([$('#sub').checked, $('#subname').value])); saveNote(); await markDone(); renderStrip(); }));
+$('#subname').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+$('#subrow').hidden = true;
 $('#destseg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setDest(b.dataset.v); });
 const got = new Set();             // downloads of this session: name + white balance + rotation (a page cannot look into Downloads)
 // Never an existing file: made with the same settings -> null (skip), else the first free name with a number
@@ -362,22 +381,21 @@ async function freeName(dir, name, n, rot) {
 async function convertOne(p, o, dn, beside, say) {     // o, dn: the options when Save was pressed; say(fraction, what) -> 'ok' | 'exists'
   const n0 = K.neutral(C, o.wb); let name = fileName(p, o); const id = [name, n0.join(), o.rotate, p.file.lastModified].join('|');
   if (beside && !p.dir) throw new Error('open its folder first, or choose Downloads');
-  if (beside) { const nm = await freeName(p.dir, name, n0, o.rotate); if (!nm) { p.done = true; log(`${p.name}: already saved with these settings`); return 'exists'; } name = nm; }
+  let to = p.dir; if (beside && subName()) to = await p.dir.getDirectoryHandle(subName()).catch(e => { if (e.name === 'NotFoundError') return null; throw e; });      // made when there is something to save
+  if (beside) { const nm = !to ? name : await freeName(to, name, n0, o.rotate); if (!nm) { p.done = true; log(`${p.name}: already saved with these settings`); return 'exists'; } name = nm; }
   else if (got.has(id)) { log(`${p.name}: already downloaded with these settings, skipped`); return 'exists'; }
   say(0.05, 'reading the raw'); await tick();
   const d = p === Lkey ? dec : Object.assign(decode(await p.file.arrayBuffer()), {focal: p.meta.focal});
   const t = performance.now(); say(0.3, dn ? 'preparing the denoise' : 'converting'); await tick();
   if (dn > 0) {
     const n = n0; o.denoise = dn;
-    o.L = K.emeraldDN(C, K.load4(d, o.half, o.ca ? C : null), o.proj, n, o.half);
+    o.L = K.emeraldDN(C, o.half ? K.load4(d, true, o.ca ? C : null) : p === Lkey && Lfull && Lca === !!(o.ca && d.focal) ? Lfull : await P.full(d, o.ca), o.proj, n, o.half);
     const {cam, M, a} = camOf(o.L, o.proj, n);
     const dd = await DN.denoise(cam, o.L.w, o.L.h, M, o.denoise, (k, m) => say(0.3 + 0.5 * k / m, `denoising ${k} of ${m}`));
     for (let i = 0; i < dd.length; i++) dd[i] *= a[i % 3]; o.out3 = dd; await tick();
   }
-  const at = dn > 0 ? 0.8 : 0.35, g = K.convertSteps(C, d, o); let s;
-  while (!(s = g.next()).done) { say(at + (0.85 - at) * s.value[0], s.value[1]); await tick(); }
-  const r = s.value; say(0.85, 'writing the file'); await tick();
-  if (beside) { const fh = await p.dir.getFileHandle(name, {create: true}); try { const w = await fh.createWritable(); await w.write(r.blob); await w.close(); } catch (e) { await p.dir.removeEntry(name).catch(() => {}); throw e; } }
+  const at = dn > 0 ? 0.8 : 0.35, r = await P.convert(d, o, f => say(at + (0.85 - at) * f, 'removing purple fringing')); say(0.85, 'writing the file'); await tick();
+  if (beside) { if (!to) to = await p.dir.getDirectoryHandle(subName(), {create: true}); const fh = await to.getFileHandle(name, {create: true}); try { const w = await fh.createWritable(); await w.write(r.blob); await w.close(); } catch (e) { await to.removeEntry(name).catch(() => {}); throw e; } }
   else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); got.add(id); }
   p.done = true; log(`Saved ${name} (${((performance.now() - t) / 1000).toFixed(1)} s)`, 'ok'); return 'ok';
 }
@@ -393,7 +411,7 @@ $('#sel').addEventListener('click', async () => {
       renderStrip();
     }
   } finally {
-    converting = false; renderStrip(); const dirs = [...new Set(jobs.map(([p]) => p.dir && p.dir.name).filter(Boolean))];
+    converting = false; renderStrip(); const dirs = [...new Set(jobs.map(([p]) => p.dir && p.dir.name + (subName() ? ' / ' + subName() : '')).filter(Boolean))];
     cardDone({ok, old, errs, left: errs.length && !k ? 0 : N - ok - old - errs.length, where: beside ? dirs.length > 1 ? dirs.length + ' folders' : dirs[0] : 'Downloads folder', verb: beside ? 'saved' : 'sent to Downloads'});
   }
 });
@@ -402,12 +420,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=58')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=59')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=58')).json();
+  C = await (await fetch('calib.json?v=59')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC
