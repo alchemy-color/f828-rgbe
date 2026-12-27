@@ -8,6 +8,12 @@
 <style>
   #view { display:flex; align-items:center; justify-content:center; } #view #prev { max-width:100%; max-height:100%; display:block; flex:none; transform-origin:0 0; will-change:transform; }
   #view.zoomed #prev { position:absolute; left:0; top:0; }   /* fixed origin: the view must not move when the full-size image arrives */
+  .uprow { display:none; } .grp:has(#up:checked) .uprow { display:block; } .uprow .seg { margin:4px 0 2px; } .uprow.std #updnrow, .grp:has(#dn:disabled) .dnrow { display:none !important; } #updnrow h4 { margin:8px 0 0; font-size:12px; font-weight:400; color:var(--dim); }
+  #cmp { position:absolute; inset:0; z-index:4; display:none; background:#161618; overflow:hidden; cursor:grab; touch-action:none; } #cmp.on { display:block; } #cmp.drag { cursor:grabbing; }
+  #cmp canvas { position:absolute; left:0; top:0; transform-origin:0 0; } #cmp canvas + canvas { clip-path:inset(0 0 0 var(--at)); }
+  #cmp .bar { position:absolute; top:0; bottom:0; width:32px; margin-left:-16px; left:var(--at); cursor:ew-resize; } #cmp .bar::before { content:''; position:absolute; left:15px; top:0; bottom:0; width:2px; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.6); }
+  #cmp .bar::after { content:'‹ ›'; position:absolute; top:50%; left:0; width:32px; height:32px; margin-top:-16px; border-radius:50%; background:#fff; color:#222; font:600 15px/30px system-ui; text-align:center; box-shadow:0 1px 6px rgba(0,0,0,.5); }
+  #cmp .lb { position:absolute; bottom:10px; padding:4px 11px; border-radius:12px; background:rgba(30,30,33,.85); color:#f2f2f3; font-size:12px; pointer-events:none; } #cmp .lb.a { left:10px; } #cmp .lb.b { right:10px; }
 </style>
 </head>
 <body>
@@ -24,7 +30,7 @@
 
 <main>
   <div id="stage">
-    <div id="view"><div class="msg" id="vmsg"></div><img id="prev" alt="" style="display:none"><div id="mark"></div></div>
+    <div id="view"><div class="msg" id="vmsg"></div><img id="prev" alt="" style="display:none"><div id="mark"></div><div id="cmp"><canvas></canvas><canvas></canvas><div class="bar"></div><span class="lb a">8 MP, enlarged</span><span class="lb b">4-channel 2×</span></div></div>
     <div id="capt" class="pill">Click something grey or white</div>
     <div id="info"></div>
     <div id="load" aria-hidden="true"><div class="tr"><i></i></div><span></span></div>
@@ -34,7 +40,8 @@
     <div id="help"></div>
   </div>
   <div class="toolbar">
-    <div class="seg" id="zoomctl"><button data-z="fit" class="on" title="Fit (Z)">Fit</button><button data-z="0.5" title="50 %">50</button><button data-z="1" title="100 % (Z)">100</button><button data-z="2" title="200 %">200</button></div><span id="zpct"></span>
+    <div class="seg" id="zoomctl"><button data-z="fit" class="on" title="Fit (Z)">Fit</button><button data-z="0.5" title="50 %">50</button><button data-z="1" title="100 % (Z)">100</button><button data-z="2" title="200 %">200</button><button data-z="4" title="400 %">400</button></div><span id="zpct"></span>
+    <button class="btn" id="cmpbtn" title="Compare the 4-channel upscale at 100 % or closer (B)">Before / after</button>
     <button class="ib" id="rotl" title="Rotate left ([)" aria-label="Rotate left ([)"><svg class="i"><use href="#i-rotl"/></svg></button><button class="ib" id="rotr" title="Rotate right (])" aria-label="Rotate right (])"><svg class="i"><use href="#i-rotr"/></svg></button><button class="ib" id="infobtn" title="Photo info (I)" aria-label="Photo info (I)"><svg class="i"><use href="#i-info"/></svg></button>
   </div>
 </main>
@@ -51,8 +58,12 @@
   <section class="grp"><h3>Profile</h3>
     <div class="row" style="margin:3px 0 4px"><select id="dcp" aria-label="Profile" title="The look Camera Raw and Lightroom open the DNG with"><option value="">Calibrated</option><option value="linear">Calibrated linear</option></select><details class="menu"><summary class="ib" title="Profile files" aria-label="Profile files"><svg class="i"><use href="#i-dots"/></svg></summary><div class="pop"><button id="dcpdl"><svg class="i"><use href="#i-dl"/></svg>Download as DCP</button><button id="install"><svg class="i"><use href="#i-install"/></svg>Install in Camera Raw</button><button id="revealProf"><svg class="i"><use href="#i-folder"/></svg>Show installed</button></div></details></div></section>
   <section class="grp"><label class="sw h" title="Neural denoise, written into the DNG">Denoise<input type="checkbox" id="dn"></label>
-    <div class="slider dnrow"><span>Amount</span><input type="range" id="dnamt" min="0" max="100" step="5" value="50" aria-label="Denoise amount"><input type="number" class="num" id="dnout" step="5" min="0" max="100" value="50" aria-label="Denoise amount value"></div><div class="note" id="dnnote"></div></section>
-  <section class="grp"><label class="sw h" title="32 MP instead of 8, made when saving. The preview stays as it is">Upscale 2×<input type="checkbox" id="up"></label><div class="note" id="upnote"></div></section>
+    <div class="slider dnrow" title="Brightness noise. Lower keeps more fine grain"><span>Luma</span><input type="range" id="dnl" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise luma"><input type="number" class="num" id="dnlout" step="5" min="0" max="100" value="50" aria-label="Denoise luma value"></div>
+    <div class="slider dnrow" title="Colour noise"><span>Chroma</span><input type="range" id="dnc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Denoise chroma"><input type="number" class="num" id="dncout" step="5" min="0" max="100" value="100" aria-label="Denoise chroma value"></div>
+    <div class="slider dnrow" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="dnb" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise blotches"><input type="number" class="num" id="dnbout" step="5" min="0" max="100" value="50" aria-label="Denoise blotches value"></div><div class="note" id="dnnote"></div></section>
+  <section class="grp"><label class="sw h" title="32 MP instead of 8, made when saving. Before / after shows it">Upscale 2×<input type="checkbox" id="up"></label>
+    <div class="uprow"><div class="seg" id="upseg"><button data-v="4ch" class="on" title="Made for the F828: reads all four sensor colours, removes noise too">4-channel</button><button data-v="std" title="General upscaler, slower">Standard</button></div>
+    <div id="updnrow"><h4>Denoise</h4><div class="slider" title="Brightness noise. Lower keeps more fine grain"><span>Luma</span><input type="range" id="upl" min="0" max="100" step="5" value="50" data-d="50" aria-label="Upscale denoise luma"><input type="number" class="num" id="uplout" step="5" min="0" max="100" value="50" aria-label="Upscale denoise luma value"></div><div class="slider" title="Colour noise"><span>Chroma</span><input type="range" id="upc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Upscale denoise chroma"><input type="number" class="num" id="upcout" step="5" min="0" max="100" value="100" aria-label="Upscale denoise chroma value"></div><div class="slider" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="upb" min="0" max="100" step="5" value="0" data-d="0" aria-label="Upscale denoise blotches"><input type="number" class="num" id="upbout" step="5" min="0" max="100" value="0" aria-label="Upscale denoise blotches value"></div></div></div><div class="note" id="upnote"></div></section>
   <section class="grp"><h3>Lens</h3>
     <label class="sw">Distortion<input type="checkbox" id="distort" checked></label><label class="sw">Chromatic aberration<input type="checkbox" id="ca" checked></label><label class="sw">Purple fringing<input type="checkbox" id="pf" checked></label></section>
   <section class="grp"><h3>Output</h3>
@@ -83,7 +94,7 @@ const wbName = p => tts[p] ? tts[p].T + 'K' + (tts[p].tint ? (tts[p].tint > 0 ? 
 const rots = JSON.parse(localStorage.getItem('f828rots') || '{}');     // path -> clockwise degrees, written as DNG Orientation
 const rotOf = p => rots[p] || 0;
 function rotate(d) { if (cur < 0) return; const p = files[cur].path, r = (rotOf(p) + d + 360) % 360;
-  if (r) rots[p] = r; else delete rots[p]; localStorage.setItem('f828rots', JSON.stringify(rots)); thumbRot(cur); badges(cur); Z.fit = true; refresh(); }
+  if (r) rots[p] = r; else delete rots[p]; localStorage.setItem('f828rots', JSON.stringify(rots)); CMP.close(); thumbRot(cur); badges(cur); Z.fit = true; refresh(); }
 function thumbRot(i) { const el = document.querySelector(`.item[data-i="${i}"] img`); if (el) { const r = rotOf(files[i].path); el.style.transform = r ? `rotate(${r}deg)` + (r % 180 ? ' scale(.57)' : '') : ''; } }
 const selected = new Set();
 const hidden = new Set(JSON.parse(localStorage.getItem('f828hidden') || '[]'));  // removed from the list; files untouched
@@ -93,18 +104,27 @@ let reqId = 0;
 // The server sends the DNG's white-balanced 3 channels once (float16, plus the denoised version when Denoise is on). They are
 // drawn here through the chosen profile by the online app's renderer: gpu.js, or convert.js without WebGL2 or with ?cpu.
 const VIEW = (() => {
-  const cv = document.createElement('canvas'); let drawn = false, K, G, C, gpu = false, D = null, mix = {};
+  const cv = document.createElement('canvas'); let drawn = false, K, G, C, gpu = false, D = null, mix = {}, G2 = null, cv2 = null;
   Object.defineProperty(cv, 'naturalWidth', {get: () => drawn ? cv.width : 0});      // the view code asks for these
   Object.defineProperty(cv, 'naturalHeight', {get: () => drawn ? cv.height : 0});
   cv.id = 'prev'; cv.style.display = 'none'; document.getElementById('prev').replaceWith(cv);
   let half; const f16 = u => { if (!half) { half = new Float32Array(65536); for (let i = 0; i < 65536; i++) { const e = i >> 10 & 31, m = i & 1023; half[i] = (i >> 15 ? -1 : 1) * (e ? (1 + m / 1024) * 2 ** (e - 15) : m * 2 ** -24); } }
     const o = new Float32Array(u.length); for (let i = 0; i < u.length; i++) o[i] = half[u[i]]; return o; };
   return {
-    async init() { [K, G, C] = await Promise.all([import('/convert.js'), import('/gpu.js'), fetch('/api/calib').then(r => r.json())]); gpu = !/[?&]cpu\b/.test(location.search) && G.init(cv); },
+    async initPair() { cv2 = document.createElement('canvas'); G2 = gpu ? await import('/gpu.js?pair') : null; if (G2 && !G2.init(cv2)) G2 = null; },      // own GL context
+    pair(d, proj, look, ev) {                            // before over after, in one picture so both get the same highlights
+      const cam = d.cam || (d.cam = f16(new Uint16Array(d.buf))), L = {w: d.w, h: 2 * d.h}, prof = {look, ev, auto: false};
+      if (G2) G2.render(cv2, C, L, proj, D.n, 0, cam, prof); else { const r = K.render(C, L, proj, D.n, null, 0, cam, prof); cv2.width = L.w; cv2.height = L.h; cv2.getContext('2d').putImageData(r.image, 0, 0); }
+      return cv2;
+    },
+    async init() { [K, G, C] = await Promise.all([import('/convert.js'), import('/gpu.js'), fetch('/api/calib').then(r => r.json())]); gpu = !/[?&]cpu\b/.test(location.search) && G.init(cv); await this.initPair(); },
     set(buf, w, h, hasDn, n) { const N = w * h * 3; mix = {}; D = {w, h, n, base: f16(new Uint16Array(buf, 0, N)), den: hasDn ? f16(new Uint16Array(buf, N * 2, N)) : null}; },
-    draw(proj, look, ev, auto, amt) {                    // returns the exposure used
+    draw(proj, look, ev, auto, [l, c]) {                     // returns the exposure used
       let cam = D.base;
-      if (D.den && amt > 0) { if (mix.amt !== amt) { const a = D.base, b = D.den, o = new Float32Array(a.length); for (let i = 0; i < o.length; i++) o[i] = a[i] + amt * (b[i] - a[i]); mix = {amt, o}; } cam = mix.o; }
+      if (D.den && (l > 0 || c > 0)) { const k = l + '/' + c;      // the change in brightness by l, the rest by c: as neural_dn.blend
+        if (mix.k !== k) { const a = D.base, b = D.den, o = new Float32Array(a.length);
+          for (let i = 0; i < o.length; i += 3) { const r = b[i] - a[i], g = b[i + 1] - a[i + 1], u = b[i + 2] - a[i + 2], y = (l - c) * (.25 * r + .65 * g + .1 * u); o[i] = a[i] + c * r + y; o[i + 1] = a[i + 1] + c * g + y; o[i + 2] = a[i + 2] + c * u + y; }
+          mix = {k, o}; } cam = mix.o; }
       const L = {w: D.w, h: D.h}, prof = {look, ev: auto ? 0 : ev, auto}; let e;
       if (gpu) e = G.render(cv, C, L, proj, D.n, 0, cam, prof).ev;
       else { const r = K.render(C, L, proj, D.n, null, 0, cam, prof); cv.width = D.w; cv.height = D.h; cv.getContext('2d').putImageData(r.image, 0, 0); e = r.ev; }
@@ -154,6 +174,7 @@ async function init() {
   for (const p of cfg.projections) if (p.key.startsWith('rgb-')) $('#light').add(new Option(p.label.replace(/^R,G,B only, fitted for /, ''), p.key.slice(4)));
   setDefaults();
   if (cfg.upscale_missing) { $('#up').disabled = true; $('#upnote').textContent = cfg.upscale_missing === 'model' ? 'Model not installed' : 'onnxruntime not installed'; }
+  if (cfg.decoder_missing) { $('#upseg').style.display = $('#updnrow').style.display = $('#cmpbtn').style.display = 'none'; upKind = 'std'; } upState();
   if (cfg.denoise_missing) { $('#dn').disabled = true; $('#dnnote').textContent = cfg.denoise_missing === 'model' ? 'Model not installed' : 'onnxruntime not installed'; $('#dnnote').title = 'See README: Neural denoise'; }
   await loadList(); namePreview();
   const v = visible(); if (v.length) show(v[0]);
@@ -261,6 +282,7 @@ function wbParams(path) {
 }
 async function show(i) {
   if (typeof setPicking === 'function' && picking) setPicking(false);
+  CMP.close();
   if (i < 0 || i >= files.length) return;
   if (cur >= 0) going = i < cur ? -1 : 1;
   cur = i; curPath = files[i].path; document.querySelectorAll('.item').forEach(x => x.classList.toggle('cur', +x.dataset.i === i));
@@ -278,9 +300,9 @@ function watch(cb) {                                    // follow a server job: 
   return {job, stop: () => clearInterval(t)};
 }
 // Previews already fetched, so a switch set back, a photo just seen or the next one shows at once. The least used go first
-// when they pass BUDGET. A slot is the key without a hand-set white balance: while a slider moves, only its last picture stays.
+// when they pass BUDGET. A slot is the key without a hand-set white balance and the blotch amount: while a slider moves, only its last picture stays.
 const seen = new Map(), BUDGET = 400e6;                 // slot -> {key, p, ready, bytes}; 9 MB at Fit, 49 MB zoomed in, twice that with denoise
-const slotOf = key => key.replace(/&n=[^&]*/, '&n=');
+const slotOf = key => key.replace(/&n=[^&]*/, '&n=').replace(/&blotch=[^&]*/, '');
 function cached(key) {                                  // a denoised one also holds the picture without denoise
   for (const k of key.endsWith('&dn=0') ? [key, key.slice(0, -1) + '1'] : [key]) { const e = seen.get(slotOf(k)); if (e && e.key === k && (k === key || e.ready)) return e; }
 }
@@ -295,11 +317,11 @@ function preview(key, job) {
 function trim() { let n = 0; for (const e of seen.values()) n += e.bytes; for (const [s, e] of seen) { if (n <= BUDGET || seen.size < 2) return; if (e.ready) { seen.delete(s); n -= e.bytes; } } }
 function keyOf(path, own, w) {                          // own = with the white balance chosen now (else as show() would set it for that photo)
   const wb = own ? wbParams(path) : picks[path] ? 'n=' + picks[path].join(',') : 'wb=' + (wbMode === 'pick' ? 'asshot' : wbMode);
-  return `path=${encodeURIComponent(path)}&${wb}&proj=${$('#proj').value}&w=${w}&rot=${rotOf(path)}&distort=${$('#distort').checked ? 1 : 0}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}`;
+  return `path=${encodeURIComponent(path)}&${wb}&proj=${$('#proj').value}&w=${w}&rot=${rotOf(path)}&distort=${$('#distort').checked ? 1 : 0}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}&blotch=${decOn() ? 0 : blAmt()}`;
 }
 let going = 1;                                          // the direction last moved in
 function ahead(id) {
-  if (converting || !Z.fit || dnAmt() > 0) return;
+  if (converting || !Z.fit || dnOn()) return;
   const v = visible(), i = v[v.indexOf(cur) + going]; if (i !== undefined) setTimeout(() => { if (id === reqId && !converting) preview(keyOf(files[i].path, false, 1400) + '&dn=0', '').catch(() => {}); }, 60);
 }
 const details = document.querySelector('#stats').closest('details'); let statsFor = '';
@@ -311,7 +333,7 @@ async function stats() {                                // only worked out while
 details.addEventListener('toggle', stats);
 async function refresh(_) {
   if (cur < 0) return;
-  const f = files[cur], proj = $('#proj').value, want = dnAmt() > 0;
+  const f = files[cur], proj = $('#proj').value, want = dnOn();
   const pf = $('#pf').checked, key = keyOf(f.path, true, Z.fit ? 1400 : 4000);
   if (!lin || lin.key !== key || (want && !lin.dn)) {
     const id = ++reqId, fresh = !lin || lin.path !== f.path; $('#vmsg').textContent = ''; $('#view').classList.toggle('stale', fresh);
@@ -327,9 +349,9 @@ async function refresh(_) {
     } catch (e) { if (id === reqId) { $('#prev').style.display = 'none'; lin = null; $('#vmsg').textContent = "The app's server does not answer. Is it still running?"; } return; }
     finally { w.stop(); if (id === reqId) { loadEnd(); $('#view').classList.remove('stale'); } }
   }
-  $('#ev').value = VIEW.draw(proj, lookOf(), +$('#ev').value, $('#auto').checked, lin.dn ? dnAmt() : 0); histogram(); applyZ();
+  $('#ev').value = VIEW.draw(proj, lookOf(), +$('#ev').value, $('#auto').checked, lin.dn && dnOn() ? dnAmt() : [0, 0]); histogram(); applyZ();
   if (document.activeElement !== $('#evout')) $('#evout').value = (+$('#ev').value).toFixed(1);
-  namePreview();
+  namePreview(); CMP.update();
 }
 // Lightroom-style histogram of the preview (sRGB), channels added with 'lighter' so overlaps turn grey / white
 function histogram() {
@@ -414,6 +436,7 @@ function zoomTo(r, cx, cy) {
 }
 $('#rotl').addEventListener('click', () => rotate(-90)); $('#rotr').addEventListener('click', () => rotate(90));
 $('#zoomctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  if (CMP.on) { if (+b.dataset.z >= 1) return CMP.zoom(+b.dataset.z); CMP.close(); }
   if (b.dataset.z === 'fit') { Z.fit = true; applyZ(); } else zoomTo(+b.dataset.z); });
 $('#view').addEventListener('wheel', e => { if (view !== 'photo' || !$('#prev').naturalWidth) return; e.preventDefault();
   if (!e.ctrlKey && !Z.fit) { Z.tx -= e.deltaX; Z.ty -= e.deltaY; applyZ(); return; }   // zoomed: scroll moves (pinch / ctrl+scroll zooms)
@@ -456,7 +479,7 @@ $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh
 // reset buttons: preview exposure, denoise
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
 $('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = true; fire('#auto', 'change'); });
-$('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
+$('#dnreset').addEventListener('click', () => { slReset('dnl'); slReset('dnc'); $('#dn').checked = false; fire('#dn', 'change'); });
 
 // ---- Temp / Tint (Lightroom-style), typed values, double-click resets, copy / paste white balance ----
 const M0 = 500, M1 = 1e6 / 12000;                                  // the Temp slider is even in mired
@@ -499,30 +522,90 @@ function wbPaste() {
 }
 $('#wbcopy').addEventListener('click', wbCopy); $('#wbpaste').addEventListener('click', wbPaste);
 $('#evout').addEventListener('change', () => { $('#ev').value = Math.min(6, Math.max(-4, +$('#evout').value || 0)); $('#auto').checked = false; refresh(); });
-$('#dnout').addEventListener('change', () => { $('#dnamt').value = Math.min(100, Math.max(0, Math.round((+$('#dnout').value || 50) / 5) * 5)); fire('#dnamt', 'input'); });
 document.querySelectorAll('.num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); }));
 document.querySelectorAll('.slider > span').forEach(sp => sp.addEventListener('dblclick', () => {
   const id = sp.parentElement.querySelector('input[type=range]').id;
-  if (id === 'ev') $('#evreset').click(); else if (id === 'dnamt') { $('#dnamt').value = 50; fire('#dnamt', 'input'); } else wbReset();
+  if (id === 'ev') $('#evreset').click(); else if (AMTS.includes(id)) slReset(id); else wbReset();
 }));
 ['#temp', '#tint'].forEach(s => $(s).addEventListener('dblclick', wbReset));
-$('#dnamt').addEventListener('dblclick', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); });
 
 // Best options, applied on every launch (conversion settings are not remembered between launches).
-const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
+let upKind = '4ch';                                      // which upscaler: '4ch' = the F828's own decoder, 'std' = LiteRAWFormer
+const decOn = () => $('#up').checked && upKind === '4ch', amt = id => +$('#' + id).value / 100;
+function upState() {                                    // the decoder denoises by itself
+  const on = decOn(); $('.uprow').classList.toggle('std', upKind !== '4ch'); if (cfg.denoise_missing) return;
+  for (const x of ['#dn', '#dnl', '#dnlout', '#dnc', '#dncout', '#dnb', '#dnbout']) $(x).disabled = on; $('#dnnote').textContent = on ? 'Set in Upscale 2×' : '';
+}
+seg('#upseg', v => { upKind = v; upState(); refresh(); namePreview(); });
+$('#up').addEventListener('change', () => { upState(); refresh(); namePreview(); });
+let grT; const redo = () => { clearTimeout(grT); grT = setTimeout(CMP.update, 120); };
+
+// ---- Before / after, 100 to 800 %: today's 8 MP picture enlarged | the 4-channel decoder (100 % = one 2x pixel per screen pixel). Only the part on screen is made.
+// c = the centre of the view, z = zoom; D = the part loaded, with its own centre, so moving inside it needs nothing new.
+const CMP = (() => {
+  const box = $('#cmp'), [ca, cb] = box.querySelectorAll('canvas'); let on = false, at = .5, c = null, z = 1, D = null, id = 0, grab = null;
+  const lim = (v, half) => half >= .5 ? .5 : Math.min(1 - half, Math.max(half, v)), clamp = v => Math.min(1, Math.max(0, v));
+  const span = () => { const r = box.getBoundingClientRect(), d = devicePixelRatio; return [r, r.width * d / z / D.W, r.height * d / z / D.H]; };      // the view as a share of the photo
+  function place() {
+    const r = box.getBoundingClientRect(), d = devicePixelRatio, k = z / d; box.style.setProperty('--at', at * r.width + 'px');
+    $('#zpct').textContent = Math.round(100 * z) + ' %'; document.querySelectorAll('#zoomctl button').forEach(b => b.classList.toggle('on', +b.dataset.z === z)); if (!D) return;
+    const [, w, h] = span(); if (!c.warped) c = {...c, x: lim(c.x, w / 2), y: lim(c.y, h / 2)};
+    const x = r.width / 2 + ((D.x - c.x) * D.W - D.w / 2) * k, y = r.height / 2 + ((D.y - c.y) * D.H - D.h / 2) * k;
+    for (const q of [ca, cb]) { q.style.transform = `translate(${x}px,${y}px) scale(${k})`; q.style.imageRendering = z >= 3 ? 'pixelated' : ''; } cb.style.clipPath = `inset(0 0 0 ${Math.max(0, (at * r.width - x) / k)}px)`;
+  }
+  function draw() { if (!D) return; const s = VIEW.pair(D, $('#proj').value, lookOf(), +$('#ev').value);
+    [ca, cb].forEach((k, i) => { k.width = D.w; k.height = D.h; k.getContext('2d').drawImage(s, 0, i * D.h, D.w, D.h, 0, 0, D.w, D.h); }); place(); }
+  const covers = () => { const [, w, h] = span(), ok = (v, half, m, size, full) => { const a = m - size / full / 2, b = m + size / full / 2, e = 3 / full; return v - half >= Math.min(a, b) - e && v + half <= b + e || size >= full - 2; }; return ok(c.x, w / 2, D.x, D.w, D.W) && ok(c.y, h / 2, D.y, D.h, D.H); };
+  async function update() {                              // new data when the view leaves the part loaded or a setting changed, else only redrawn (exposure, profile)
+    if (!on || cur < 0) return; const r = box.getBoundingClientRect(), d = devicePixelRatio, path = files[cur].path, more = z > 1 ? 1.3 : 1;
+    const base = `path=${encodeURIComponent(path)}&${wbParams(path)}&rot=${rotOf(path)}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}&denoise=${amt('upl')}&chroma=${amt('upc')}&blotch=${amt('upb')}`;
+    place(); if (D && D.base === base && covers()) { id++; loadEnd(); return draw(); }
+    const me = ++id, w = watch((p, what) => { if (me === id) load(p, what + '…'); });
+    try {
+      const q = await fetch(`/api/compare?${base}&cw=${Math.round(r.width * d / z * more)}&ch=${Math.round(r.height * d / z * more)}&cx=${c.x}&cy=${c.y}&warped=${c.warped ? 1 : 0}&job=${w.job}`);
+      if (!q.ok) throw new Error((await q.json()).error); const buf = await q.arrayBuffer(), h = k => +q.headers.get(k); if (me !== id || !on) return;
+      D = {base, buf, w: h('X-W'), h: h('X-H'), x: h('X-CX'), y: h('X-CY'), W: h('X-Full-W'), H: h('X-Full-H')}; if (c.warped) c = {x: D.x, y: D.y, warped: false}; draw(); if (!covers()) redo();
+    } catch (e) { if (me === id) { toast('Before / after: ' + e.message, 'bad'); if (!D) close(); } } finally { w.stop(); if (me === id) loadEnd(); }
+  }
+  function zoom(v, px, py) {                             // the point under the pointer (or the middle) stays where it is
+    if (!on || !D) return; const r = box.getBoundingClientRect(), d = devicePixelRatio, X = px === undefined ? 0 : (px - r.left - r.width / 2) * d, Y = px === undefined ? 0 : (py - r.top - r.height / 2) * d;
+    v = Math.min(8, Math.max(1, v)); c = {...c, x: c.x + X * (1 / z - 1 / v) / D.W, y: c.y + Y * (1 / z - 1 / v) / D.H}; z = v; place(); redo();
+  }
+  function open() {
+    const img = $('#prev'); if (cur < 0 || !lin || !img.naturalWidth || cfg.decoder_missing) return; const v = $('#view').getBoundingClientRect(), R = img.getBoundingClientRect();
+    c = {x: Z.fit ? .5 : clamp((v.left + v.width / 2 - R.left) / R.width), y: Z.fit ? .5 : clamp((v.top + v.height / 2 - R.top) / R.height), warped: $('#distort').checked}; z = Z.fit ? 1 : Math.min(8, Math.max(1, Z.r));
+    setPicking(false); on = true; D = null; at = .5; for (const q of [ca, cb]) q.width = q.height = 0; box.classList.add('on'); $('#cmpbtn').classList.add('prim'); update();
+  }
+  function close() { if (!on) return; on = false; id++; D = null; box.classList.remove('on'); $('#cmpbtn').classList.remove('prim'); loadEnd(); applyZ(); }
+  const move = (dx, dy) => { if (!D || c.warped) return; const d = devicePixelRatio; c = {...c, x: c.x - dx * d / z / D.W, y: c.y - dy * d / z / D.H}; place(); };
+  box.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); box.setPointerCapture(e.pointerId); const bar = e.target.classList.contains('bar'); grab = {bar, x: e.clientX, y: e.clientY}; box.classList.toggle('drag', !bar); });
+  box.addEventListener('pointermove', e => { if (!grab) return; if (grab.bar) { const r = box.getBoundingClientRect(); at = clamp((e.clientX - r.left) / r.width); place(); } else { move(e.clientX - grab.x, e.clientY - grab.y); grab.x = e.clientX; grab.y = e.clientY; } });
+  const drop = () => { if (!grab) return; const bar = grab.bar; grab = null; box.classList.remove('drag'); if (!bar) update(); };
+  box.addEventListener('pointerup', drop); box.addEventListener('pointercancel', drop);
+  box.addEventListener('wheel', e => { e.preventDefault(); e.stopPropagation(); if (e.ctrlKey) zoom(z * Math.exp(-e.deltaY * .01), e.clientX, e.clientY); else { move(-e.deltaX, -e.deltaY); redo(); } }, {passive: false});
+  new ResizeObserver(() => { if (on) { place(); redo(); } }).observe(box);
+  $('#cmpbtn').addEventListener('click', () => on ? close() : open());
+  return {open, close, update, zoom, get on() { return on; }, get z() { return z; }};
+})();
+// Luma and chroma amounts, of the denoise at 8 MP and of the 4-channel upscale. Double-click: back to data-d.
+const AMTS = ['dnl', 'dnc', 'dnb', 'upl', 'upc', 'upb'], blAmt = () => decOn() ? amt('upb') : $('#dn').checked ? amt('dnb') : 0, dnAmt = () => decOn() ? [amt('upl'), amt('upc')] : $('#dn').checked ? [amt('dnl'), amt('dnc')] : [0, 0], dnOn = () => !decOn() && Math.max(...dnAmt()) > 0;
+const nr = () => { const [l, c] = dnAmt().map(v => Math.round(100 * v)); const b = Math.round(100 * blAmt()); return 'nr' + (l === c ? l : l + 'c' + c) + (b ? 'b' + b : ''); };
+function slReset(id) { const e = $('#' + id); e.value = e.dataset.d; e.dispatchEvent(new Event('input')); }
+for (const id of AMTS) { const e = $('#' + id), o = $(`#${id}out`);
+  e.addEventListener('input', () => { o.value = e.value; namePreview(); if (id[0] === 'u') redo(); else if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, lin && lin.dn && id !== 'dnb' ? 0 : 200); } });
+  o.addEventListener('change', () => { e.value = Math.min(100, Math.max(0, +o.value || 0)); e.dispatchEvent(new Event('input')); }); e.addEventListener('dblclick', () => slReset(id)); }
 $('#dn').addEventListener('change', () => { refresh(); namePreview(); });
 $('#pf').addEventListener('change', () => { refresh(); namePreview(); });
 $('#dcp').addEventListener('change', () => refresh());
 $('#distort').addEventListener('change', () => { refresh(); namePreview(); });
 $('#ca').addEventListener('change', () => { refresh(); namePreview(); });
-let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').value = $('#dnamt').value; namePreview();
-  if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, lin && lin.dn ? 0 : 200); } });
+let dnT;
 function setDefaults() {
   wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); mode = 'bayer'; setSeg('#modeseg', 'bayer');
   $('#emerald').checked = true; $('#method').value = 'adobe'; $('#light').value = 'daylight';
   { const real = [...$('#dcp').options].find(o => /^Real/.test(o.textContent) && !o.disabled); $('#dcp').value = real ? real.value : ''; }   // default look: Real SOOC
   $('#half').checked = false; $('#distort').checked = true; $('#ca').checked = true; $('#pf').checked = true; $('#up').checked = false;
-  $('#dn').checked = false; $('#dnamt').value = 50; $('#dnout').value = 50; setProj();
+  $('#dn').checked = false; AMTS.forEach(slReset); setProj();
 }
 function setProj() {
   const em = $('#emerald').checked, m = $('#method').value, l = $('#light').value;
@@ -548,7 +631,7 @@ function namePreview() {
   const o = {mode, proj: $('#proj').value, wb: (wbMode === 'pick' && f && picks[f.path]) ? wbName(f.path) : (wbMode === 'pick' || wbMode === 'asshot' ? ((lin && lin.wb) || 'daylight') : wbMode),
              profile: $('#dcp').value ? dcpOpt.textContent.split(' (')[0].toLowerCase().replace(/ /g, '-') : 'calibrated',
              size: $('#half').checked ? 'half' : '', distort: $('#distort').checked ? 'distort' : '', ca: $('#ca').checked ? 'ca' : '',
-             pf: $('#pf').checked ? 'defringe' : '', dn: dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', up: $('#up').checked ? 'x2' : '',
+             pf: $('#pf').checked ? 'defringe' : '', dn: dnOn() || (!decOn() && blAmt()) ? nr() : '', up: decOn() ? 'x2-4ch-' + nr() : $('#up').checked ? 'x2' : '',
              date: f ? new Date(f.mtime * 1000).toISOString().slice(0, 10).replace(/-/g, '') : 'YYYYMMDD', stem};
   o.opts = [o.mode, o.proj === 'adobe' ? '' : o.proj, o.wb, o.profile, o.size, o.distort, o.ca, o.pf, o.dn, o.up].filter(Boolean).join('_');
   $('#sel').title = o.stem + '_' + o.opts + '.dng';
@@ -589,7 +672,7 @@ async function convert(paths) {                          // one photo per reques
   const own = p => picks[p] && (wbMode === 'pick' || curPath !== p);      // a photo's own white balance, unless a preset is chosen for the one on screen
   const items = paths.map(p => ({...(own(p) ? {path: p, n: picks[p], wbname: wbName(p)} : {path: p}), rot: rotOf(p)}));
   const set = {wb: wbMode === 'pick' ? 'asshot' : wbMode, mode, proj: $('#proj').value, dcp: $('#dcp').value, half: $('#half').checked,
-    distortion: $('#distort').checked, ca: $('#ca').checked, defringe: $('#pf').checked, denoise: dnAmt(), upscale: $('#up').checked};
+    distortion: $('#distort').checked, ca: $('#ca').checked, defringe: $('#pf').checked, denoise: dnAmt()[0], chroma: dnAmt()[1], blotch: blAmt(), upscale: decOn() ? '4ch' : $('#up').checked};
   const N = items.length, errs = [], dsts = []; let ok = 0, old = 0, k = 0; converting = true; stopSaving = false; selCount();
   try {
     for (const it of items) {
@@ -623,7 +706,10 @@ document.addEventListener('keydown', e => {
   if (e.metaKey && e.shiftKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); wbCopy(); return; }
   if (e.metaKey && e.shiftKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); wbPaste(); return; }
   if (e.key === 'w' || e.key === 'W') setPicking(!picking);
+  if (e.key === 'Escape' && CMP.on) CMP.close();
+  if ((e.key === 'b' || e.key === 'B') && !e.metaKey) { e.preventDefault(); CMP.on ? CMP.close() : CMP.open(); }
   if (e.key === 'Escape' && picking) setPicking(false);
+  if (CMP.on && ['+', '=', '-', 'z', 'Z'].includes(e.key)) { e.preventDefault(); CMP.zoom(e.key === '-' ? CMP.z / 1.5 : /z/i.test(e.key) ? (CMP.z > 1 ? 1 : 2) : CMP.z * 1.5); return; }
   if ((e.key === 'z' || e.key === 'Z') && $('#prev').naturalWidth) { e.preventDefault(); if (Z.fit) zoomTo(1); else { Z.fit = true; applyZ(); } }
   if ((e.key === '+' || e.key === '=') && $('#prev').naturalWidth) { e.preventDefault(); zoomTo(Z.r * 1.5); }
   if (e.key === '-' && $('#prev').naturalWidth) { e.preventDefault(); zoomTo(Z.r / 1.5); }

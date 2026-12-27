@@ -110,13 +110,20 @@ def half(path, ca=None, full=False):
     key = (path, ca, full)
     with _lock:
         if key in _cache: _cache.move_to_end(key); return _cache[key]
-    img, clip = F.load4(path, not full, ca)
+    img, clip = F.load4(path, not full, ca, mosaic(path) if full and _raw.get('path') == path else None)
     with _lock:
         if full:                                        # 130 MB each: keep one
             for k in [k for k in _cache if k[2]]: del _cache[k]
         _cache[key] = (img, clip)
         while len(_cache) > 5: _cache.popitem(last=False)
     return img, clip
+
+
+_raw = {}
+def mosaic(path):                                # the sensor's own samples, for the 4-channel decoder: the last photo's
+    r = dict(_raw)
+    if r.get('path') != path: r = {'path': path, 'raw': F.mosaic(path)}; _raw.update(r)
+    return r['raw']
 
 
 _focal = {}
@@ -153,7 +160,7 @@ def _fit(a, width, rot):
 
 
 def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, defringe=False, focal=None,
-           full=False, step=lambda f, what: None, start=0.5):
+           full=False, step=lambda f, what: None, start=0.5, blotch=0.0, iso=64):
     """The preview's data: the DNG's white-balanced 3 channels, plus the fully denoised version when asked for. The page
     draws them through the chosen profile (convert.js / gpu.js, shared with the online app)."""
     n = np.asarray(n, float); cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n)
@@ -169,6 +176,7 @@ def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, def
             tell = lambda f: step(a + (b - a) * f, 'Removing purple fringing'); tell(0)
             c = kept(('fringe', what) + k0, lambda: F.defringe3(make(), half=not full, step=tell))
         else: c = make()
+        if blotch > 0: import blotch as B; c = B.reduce(c.astype(np.float32), n, cal, blotch, iso, step=1 if full else .5, white=float((np.asarray(cal['P']) @ (n / cal['n_ref'])).max()))
         return _fit(L.warp_preview(c, focal) if focal else c, width, rot)
     den = None; mid = start
     if want_dn:
@@ -178,6 +186,31 @@ def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, def
         if not had: mid = 0.7
         den = finish('dn', lambda: mul(toc, dn), mid, (mid + 0.9) / 2); mid = (mid + 0.9) / 2
     return finish('base', lambda: mul(toc @ Mr, None), mid), den
+
+
+def compare(path, n, cx, cy, w, h, luma=1.0, chroma=1.0, blotch=0.0, rot=0, ca=True, defringe=False, warped=False, step=lambda f, what: None):
+    """Before / after at 100 % for one part of the photo: today's 8 MP picture enlarged, and the 4-channel decoder, both white-balanced.
+    cx, cy: the centre, 0..1 of the photo as shown (rotated; warped = with the distortion corrected); w, h: size in 2x pixels."""
+    import decoder as D
+    n = np.asarray(n, float); cal = wbcal.calibration('adobe'); focal = focal_of(path); raw = mosaic(path); img, _ = half(path, focal if ca else None, True)
+    H, W = (s // 2 * 2 for s in img.shape[:2]); wh = np.asarray(cal['P']) @ (n / cal['n_ref']); A = (np.asarray(cal['P']) / cal['n_ref'] / wh[:, None]).astype(np.float32); top = float(wh.max())
+    x, y = {90: (cy, 1 - cx), 180: (1 - cx, 1 - cy), 270: (1 - cy, cx)}.get(rot % 360, (cx, cy))          # back to the sensor's frame
+    if warped and focal:
+        k = L.warp_coeffs(focal)[0]; X, Y = (x - .5) * W, (y - .5) * H; r2 = (X * X + Y * Y) / ((W / 2) ** 2 + (H / 2) ** 2); m = k[0] + r2 * (k[1] + r2 * (k[2] + r2 * k[3])); x, y = .5 + X * m / W, .5 + Y * m / H
+    if rot % 180: w, h = h, w
+    rw, rh = (min(s, max(320, min(1400, (v + 3) // 4 * 2))) for v, s in ((w, W), (h, H)))
+    x0, y0 = (int(np.clip(round(v * s - r / 2), 0, s - r)) // 2 * 2 for v, s, r in ((x, W, rw), (y, H, rh)))
+    step(0.6, 'Decoding'); after = D.decode(raw[0], img, raw[2], n, cal, luma, chroma, (y0, y0 + rh, x0, x0 + rw), blotch=blotch, iso=F.iso_of(path)) / wh.astype(np.float32)
+    a, b, c, d = max(0, y0 - 8), min(H, y0 + rh + 8), max(0, x0 - 8), min(W, x0 + rw + 8); now = img[a:b, c:d] @ A.T; at = np.s_[2 * (y0 - a):2 * (y0 - a + rh), 2 * (x0 - c):2 * (x0 - c + rw)]
+    if defringe:
+        def whole():
+            q = np.empty(img.shape[:2] + (3,), np.float32)
+            def go(i, j): q[i:j] = img[i:j] @ A.T * top          # on the DNG's scale
+            par.rows(go, len(img)); return F.defringe3(q, half=False, step=lambda f: step(0.6 + 0.35 * f, 'Removing purple fringing')) / top
+        f = kept(('fringe', 'compare', path, ca, n.tobytes()), whole)[a:b, c:d]; after = np.maximum(after + D.double((f - now).astype(np.float32))[at], 0); now = f
+    before = D.double(now.astype(np.float32), 3)[at]; x, y = (x0 + rw / 2) / W, (y0 + rh / 2) / H
+    x, y = {90: (1 - y, x), 180: (1 - x, 1 - y), 270: (y, 1 - x)}.get(rot % 360, (x, y))
+    t = lambda v: np.ascontiguousarray(np.rot90(v, -(rot % 360) // 90)); return t(before * top), t(after * top), x, y, 2 * (H if rot % 180 else W), 2 * (W if rot % 180 else H)
 
 
 _exif = {}
@@ -237,6 +270,18 @@ def lens_flags(obj):
             obj.get('ca', obj.get('lens', True)) is not False)
 
 
+def dn_of(body):
+    """Denoise amounts (luma, chroma), 0..1; without a chroma one both are the same."""
+    f = lambda v: min(1.0, max(0.0, float(v or 0))); l = f(body.get('denoise')); c = body.get('chroma'); return l, l if c is None else f(c)
+
+
+def blotch_of(body): return min(1.0, max(0.0, float(body.get('blotch') or 0)))
+
+
+def nr(body):
+    (l, c), b = (round(100 * v) for v in dn_of(body)), round(100 * blotch_of(body)); return f'nr{l}' + ('' if l == c else f'c{c}') + (f'b{b}' if b else '')
+
+
 def options_of(body):
     """The conversion options as short tokens, in a fixed order (file names + the DNG's ImageDescription)."""
     distortion, ca = lens_flags(body)
@@ -245,8 +290,8 @@ def options_of(body):
          'wb': (body.get('wbname') or 'grey') if body.get('n') is not None else (body.get('wb') or 'daylight'),
          'profile': dcp_slug(body.get('dcp')), 'size': 'half' if body.get('half') else 'full',
          'distort': 'distort' if distortion else '', 'ca': 'ca' if ca else '', 'pf': 'defringe' if body.get('defringe') else '',
-         'dn': f"nr{round(100 * float(body.get('denoise') or 0))}" if float(body.get('denoise') or 0) > 0 else '',
-         'up': 'x2' if body.get('upscale') else ''}
+         'dn': nr(body) if max(*dn_of(body), blotch_of(body)) > 0 and body.get('upscale') != '4ch' else '',
+         'up': 'x2-4ch-' + nr(body) if body.get('upscale') == '4ch' else 'x2' if body.get('upscale') else ''}
     o['opts'] = '_'.join(v for v in (o['mode'], '' if proj == 'adobe' else proj, o['wb'], o['profile'], 'half' if body.get('half') else '',
                                      o['distort'], o['ca'], o['pf'], o['dn'], o['up']) if v)      # the same names as the online app
     return o
@@ -309,7 +354,7 @@ class H(BaseHTTPRequestHandler):
                                   'folders_ok': [os.path.isdir(f) for f in c['folders']],
                                   'projections': [{'key': k, 'label': v} for k, v in PROJ_LABELS.items() if k == 'adobe' or has_ssf],
                                   'acr_profiles': ACR_PROFILES, 'acr_installed': os.path.isdir(ACR_PROFILES),
-                                  'denoise_missing': __import__('neural_dn').missing(), 'upscale_missing': __import__('upscale').missing(),
+                                  'denoise_missing': __import__('neural_dn').missing(), 'upscale_missing': __import__('upscale').missing(), 'decoder_missing': __import__('decoder').missing(),
                                   'n_profiles': len(glob.glob(os.path.join(ROOT, 'profiles', '*.dcp')))})
             if u.path == '/api/dcp':                         # one profile for the converted DNGs, as a .dcp download
                 import make_profiles
@@ -346,7 +391,7 @@ class H(BaseHTTPRequestHandler):
                 at = 0.5 if time.time() - t0 > 0.25 else 0.05   # the raw was in memory: the bar belongs to what follows
                 prog(job, at, 'Full resolution' if full else 'Rendering')
                 base, den = linear(img, n, q.get('proj', 'adobe'), w, q.get('dn') == '1', (q['path'], ca), rot,
-                                              q.get('pf') == '1', focal if q.get('distort') == '1' else None, full, lambda f, what: prog(job, f, what), at)
+                                              q.get('pf') == '1', focal if q.get('distort') == '1' else None, full, lambda f, what: prog(job, f, what), at, blotch_of(q), F.iso_of(q['path']))
                 prog(job, 0.92, 'Drawing')
                 f2 = lambda x: b''.join(par.rows(lambda a, b: x[a:b].astype('<f2').tobytes(), len(x)))
                 body = f2(base) + (f2(den) if den is not None else b'')
@@ -354,6 +399,13 @@ class H(BaseHTTPRequestHandler):
                                  'X-Full-W': str((img.shape[0] if rot % 180 else img.shape[1]) * (1 if full else 2)),
                                  'X-WB': wb if isinstance(wb := wb_of(q), str) else 'grey picked',
                                  'X-Neutral': ','.join(f'{v:.6f}' for v in n)})
+            if u.path == '/api/compare':                 # before, then after: float16 RGB of one part at 2x, drawn by the app
+                if not allowed(q.get('path', '')): return self.err('not allowed', 403)
+                job = q.get('job'); prog(job, 0.05, 'Reading the raw'); mosaic(q['path']); n = neutral_for(None, wb_of(q))
+                a, b, x, y, fw, fh = compare(q['path'], n, float(q['cx']), float(q['cy']), int(q['cw']), int(q['ch']), *dn_of(q), blotch_of(q), int(q.get('rot') or 0),
+                                     q.get('ca') == '1', q.get('pf') == '1', q.get('warped') == '1', lambda f, what: prog(job, f, what))
+                return self.send(a.astype('<f2').tobytes() + b.astype('<f2').tobytes(), 'application/octet-stream',
+                                 extra={'X-W': str(a.shape[1]), 'X-H': str(a.shape[0]), 'X-CX': f'{x:.6f}', 'X-CY': f'{y:.6f}', 'X-Full-W': str(fw), 'X-Full-H': str(fh)})
             if u.path == '/api/info':                    # EXIF for the loupe overlay (exiftool, cached)
                 p = q.get('path', '')
                 if not allowed(p): return self.err('not allowed', 403)
@@ -395,7 +447,7 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             return self.err(f'{type(e).__name__}: {e}', 500)
         finally:
-            if u.path == '/api/linear': PROG.pop(q.get('job'), None)
+            if u.path in ('/api/linear', '/api/compare'): PROG.pop(q.get('job'), None)
 
     def do_POST(self):
         u = urlparse(self.path)
@@ -457,8 +509,8 @@ class H(BaseHTTPRequestHandler):
                         part = dst + '.part'             # a DNG only gets its name once it is complete
                         r = F.convert(p, part, body.get('mode', 'bayer'), wb, dcp, bool(body.get('half')), proj=proj,
                                       meta=meta, distortion=dist, ca=ca,
-                                      denoise=min(1.0, max(0.0, float(body.get('denoise') or 0))),
-                                      rotate=int(it.get('rot') or 0) % 360, defringe=bool(body.get('defringe')), upscale=bool(body.get('upscale')),
+                                      denoise=dn_of(body)[0], chroma=dn_of(body)[1], blotch=blotch_of(body),
+                                      rotate=int(it.get('rot') or 0) % 360, defringe=bool(body.get('defringe')), upscale='4ch' if body.get('upscale') == '4ch' else bool(body.get('upscale')),
                                       stage=lambda f, what: prog(body.get('job'), f, what))
                         os.rename(part, dst)
                         res.append({'path': p, 'dst': dst, 'sec': round(time.time() - t, 1), 'neg': round(100 * r['neg_frac'], 2),

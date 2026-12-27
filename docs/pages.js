@@ -4,7 +4,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', 
 const REPO = 'https://github.com/alchemy-color/f828-rgbe', COL = {R: '#e0564a', G: '#5cc45c', B: '#4f86e8', E: '#2fc6b0'}, NAME = {R: 'Red', G: 'Green', B: 'Blue', E: 'Emerald'};
 
 // ---------------------------------------------------------------- Help
-const cells = (p, n) => `<span class="mosaic" style="--n:${n}">${Array.from({length: n * n}, (_, i) => { const y = Math.floor(i / n), x = i % n; return `<i style="background:${COL[p[(y % 2) * 2 + x % 2]]}"></i>`; }).join('')}</span>`;
+const cells = (p, n, on = 'RGBE') => `<span class="mosaic" style="--n:${n}">${Array.from({length: n * n}, (_, i) => { const y = Math.floor(i / n), x = i % n; const c = p[(y % 2) * 2 + x % 2]; return `<i style="background:${on.includes(c) ? COL[c] : 'rgba(255,255,255,.07)'}"></i>`; }).join('')}</span>`;
 const planes = '<span class="planes"><i style="background:#e0564a"></i><i style="background:#5cc45c"></i><i style="background:#4f86e8"></i></span>';
 const svg = (t, s) => `<svg viewBox="0 0 120 64" role="img" aria-label="${t}">${s}</svg>`;
 const grid = f => { let d = ''; for (let k = 0; k <= 4; k++) { const line = (h, o) => { let s = ''; for (let i = 0; i <= 12; i++) { const a = i / 6 - 1, b = k / 2 - 1, m = 1 - f * (a * a + b * b); s += (i ? 'L' : 'M') + ((h ? a : b) * 24 * m + o).toFixed(1) + ' ' + ((h ? b : a) * 24 * m + 32).toFixed(1); } return s; }; d += line(1, 28 + 0) + line(0, 28 + 0); } return d; };
@@ -18,11 +18,11 @@ const FIX = {
 const PROF = [['Real SOOC', 'real', "The camera's own JPEG, Real mode"], ['Standard SOOC', 'standard', "The camera's own JPEG, Standard mode"], ['Calibrated', 'calibrated', 'Measured colour, normal contrast'], ['Calibrated linear', 'linear', 'Measured colour, flat, for grading']];
 
 function help(el, {web, base = '', dcp}) {
-  const keys = [['← →', 'Browse'], ['Space', 'Select'], ['Shift-click', 'Select a range'], ['Z', 'Fit or 100 %'], ['+ −', 'Zoom'], ['W', 'Pick white balance'], ['[ ]', 'Rotate'], ['I', 'Photo info'], ['Double-click', 'Reset a slider']];
+  const keys = [['← →', 'Browse'], ['Space', 'Select'], ['Shift-click', 'Select a range'], ['Z', 'Fit or 100 %'], ['+ −', 'Zoom'], ['W', 'Pick white balance'], ['[ ]', 'Rotate'], ['B', 'Before / after'], ['I', 'Photo info'], ['Double-click', 'Reset a slider']];
   el.innerHTML = `
   <section class="hero"><h1>Four colours in, three out</h1>
     <p>The F828's sensor sees red, green, blue and <b class="em">emerald</b>. Most apps only understand three.</p>
-    <div class="flow"><div>${cells('ERBG', 6)}<b>.SRF raw</b><span>4 colours</span></div>${ic('go')}<div>${planes}<b>Mixed and calibrated</b><span>for this camera</span></div>${ic('go')}<div>${cells('GRBG', 6)}<b>.DNG</b><span>opens in your raw app</span></div></div></section>
+    <div class="flow"><div>${cells('ERBG', 6)}<b>.SRF raw</b><span>red, green, blue, emerald</span></div>${ic('go')}<div>${planes}<b>Mixed and calibrated</b><span>for this camera</span></div>${ic('go')}<div>${cells('GRBG', 6)}<b>.DNG</b><span>standard RGB Bayer, for any raw app</span></div></div></section>
 
   <div class="steps">
     <div>${ic('folder')}<b>1. Open</b><p>${web ? 'Drop raws on the page, or open a folder.' : 'Add a folder of raws with +.'}</p></div>
@@ -45,8 +45,8 @@ function help(el, {web, base = '', dcp}) {
     <div>${FIX.ca}<b>Chromatic aberration</b><p>Lines the colours up again. Works in every app.</p></div>
     <div>${FIX.pf}<b>Purple fringing</b><p>Removes violet halos next to bright areas. Works in every app.</p></div>
     <div>${FIX.dist}<b>Distortion</b><p>Straightens lines. Camera Raw and Lightroom apply it.</p></div>
-    <div>${FIX.dn}<b>Denoise</b><p>Cleans the photo before saving. Leave it off to use Lightroom's own AI Denoise.</p></div>
-    <div>${FIX.up}<b>Upscale 2×</b><p>32 MP instead of 8, made after denoise. Sharper edges, no invented texture. Takes about a minute and four times the space.</p></div></div>
+    <div>${FIX.dn}<b>Denoise</b><p><b>Luma</b> for grain, <b>Chroma</b> for colour noise, <b>Blotches</b> for large colour patches. Leave it off to use Lightroom's own.</p></div>
+    <div>${FIX.up}<b>Upscale 2×</b><p>32 MP instead of 8. <b>4-channel</b> is made for the F828 and denoises too, <b>Standard</b> is general and slower. See it with <b>Before / after</b>.</p></div></div>
 
   <h2>Bayer or Linear</h2>
   <div class="tiles two"><div class="side">${cells('GRBG', 4)}<div><b>Bayer</b><p>Opens nearly everywhere, Resolve included. About 16 MB.</p></div></div>
@@ -131,6 +131,16 @@ function tech(el, d) {
     <div class="card"><h3>The mix as numbers</h3>${matrix(pj.P, ['DNG red', 'DNG green', 'DNG blue'], ['R', 'G', 'B', 'E'], true)}
       <details class="more"><summary>DNG colour matrix</summary>${matrix(pj.M, ['X', 'Y', 'Z'], ['red', 'green', 'blue'])}<p class="note">DNG channels to XYZ (D50). Together with the mix it equals Adobe's own 4-colour matrix. Noise gain ${pj.noise_gain}.</p></details></div>
   </div>
+
+  <h2>Four colours to three, and the detail</h2>
+  <p class="lead">Emerald sits where other cameras have their second green. Read as one, the two carry the fine detail.</p>
+  <div class="tiles three"><div class="side">${cells('ERBG', 4)}<div><b>Alone</b><p>Each colour has a quarter of the pixels. Filled in one by one, 56–59 % of the finest detail is left.</p></div></div>
+    <div class="side">${cells('ERBG', 4, 'GE')}<div><b>Together</b><p>Emerald, minus its slow colour offset, fills in for green: half of the pixels, 99–102 %.</p></div></div>
+    <div class="side">${cells('GRBG', 4)}<div><b>In the DNG</b><p>Green lands on those same pixels, where your raw app looks for detail.</p></div></div></div>
+  ${more('Red and blue take their fine detail from that green; only their difference to it is interpolated, so fine colour detail stays coarser, as in any Bayer camera. The 4 to 3 mix works on one pixel at a time: it costs some noise, not sharpness. Weak spot: hard edges between saturated colours, where the offset between emerald and green jumps. Percentages: photos reduced 3×, mosaicked again with noise.')}
+  <h3 class="sub">Finest detail kept at 32 MP</h3>
+  ${bars([''], [['4-channel upscale', [44]], ['Standard upscale', [26]]], {low: false, max: 100, fmt: v => v + ' %'})}
+  ${more('The 4-channel network reads the raw mosaic, all four colours before any mixing, so it does not inherit the demosaic\'s guesses. Simulated F828 raws of 6 photos it never saw; on real raws there is no known answer to score against.')}
 
   <h2>Is emerald worth it?</h2>
   <p class="lead">On paper, yes. On real charts, red, green and blue alone are just as accurate.</p>

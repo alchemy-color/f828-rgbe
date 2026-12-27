@@ -6,8 +6,15 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=64">
+<link rel="stylesheet" href="style.css?v=66">
 <style>
+  .uprow { display:none; } .grp:has(#up:checked) .uprow { display:block; } .uprow .seg { margin:4px 0 2px; } .uprow.std #updnrow, .grp:has(#dn:disabled) .dnrow { display:none !important; } #updnrow h4 { margin:8px 0 0; font-size:12px; font-weight:400; color:var(--dim); }
+  #cmp { position:absolute; inset:0; z-index:4; display:none; background:#161618; overflow:hidden; cursor:grab; touch-action:none; } #cmp.on { display:block; } #cmp.drag { cursor:grabbing; }
+  #cmp canvas { position:absolute; left:0; top:0; transform-origin:0 0; } #cmp canvas + canvas { clip-path:inset(0 0 0 var(--at)); }
+  #cmp .bar { position:absolute; top:0; bottom:0; width:32px; margin-left:-16px; left:var(--at); cursor:ew-resize; } #cmp .bar::before { content:''; position:absolute; left:15px; top:0; bottom:0; width:2px; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.6); }
+  #cmp .bar::after { content:'‹ ›'; position:absolute; top:50%; left:0; width:32px; height:32px; margin-top:-16px; border-radius:50%; background:#fff; color:#222; font:600 15px/30px system-ui; text-align:center; box-shadow:0 1px 6px rgba(0,0,0,.5); }
+  #cmp .lb { position:absolute; bottom:10px; padding:4px 11px; border-radius:12px; background:rgba(30,30,33,.85); color:#f2f2f3; font-size:12px; pointer-events:none; } #cmp .lb.a { left:10px; } #cmp .lb.b { right:10px; }
+  @media (max-width:760px) { #zoomctl [data-z='0.5'], #zoomctl [data-z='4'] { display:none; } }
   #view #prev { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
 </style>
 </head>
@@ -29,7 +36,7 @@
     <div id="drop" class="empty"><svg class="i"><use href="#i-photos"/></svg><b>Drop F828 raws here</b>
       <div class="row"><button class="btn prim" id="openbtn">Open files</button><button class="btn" id="openfolder">Open folder</button></div>
       <button class="link" id="samplebtn" title="17 MB, from GitHub">Try a sample photo</button><span class="fine">Your photos never leave this computer</span></div>
-    <div id="view"><canvas id="prev" style="display:none"></canvas><div id="mark"></div></div>
+    <div id="view"><canvas id="prev" style="display:none"></canvas><div id="mark"></div><div id="cmp"><canvas></canvas><canvas></canvas><div class="bar"></div><span class="lb a">8 MP, enlarged</span><span class="lb b">4-channel 2×</span></div></div>
     <div id="capt" class="pill">Click something grey or white</div>
     <div id="info"></div>
     <div id="load" aria-hidden="true"><div class="tr"><i></i></div><span></span></div>
@@ -39,7 +46,8 @@
     <div id="help"></div>
   </div>
   <div class="toolbar">
-    <div class="seg" id="zoomctl"><button data-z="fit" class="on" title="Fit (Z)">Fit</button><button data-z="0.5" title="50 %">50</button><button data-z="1" title="100 % (Z)">100</button><button data-z="2" title="200 %">200</button></div><span id="zpct"></span>
+    <div class="seg" id="zoomctl"><button data-z="fit" class="on" title="Fit (Z)">Fit</button><button data-z="0.5" title="50 %">50</button><button data-z="1" title="100 % (Z)">100</button><button data-z="2" title="200 %">200</button><button data-z="4" title="400 %">400</button></div><span id="zpct"></span>
+    <button class="btn" id="cmpbtn" title="Compare the 4-channel upscale at 100 % or closer (B)">Before / after</button>
     <button class="ib" id="rotl" title="Rotate left ([)" aria-label="Rotate left ([)"><svg class="i"><use href="#i-rotl"/></svg></button><button class="ib" id="rotr" title="Rotate right (])" aria-label="Rotate right (])"><svg class="i"><use href="#i-rotr"/></svg></button><button class="ib" id="infobtn" title="Photo info (I)" aria-label="Photo info (I)"><svg class="i"><use href="#i-info"/></svg></button>
   </div>
 </main>
@@ -56,8 +64,12 @@
   <section class="grp"><h3>Profile</h3>
     <div class="row" style="margin:3px 0 4px"><select id="look" aria-label="Profile" title="The look Camera Raw and Lightroom open the DNG with"><option value="">Calibrated</option><option value="lin">Calibrated linear</option></select><button class="ib" id="dcpdl" title="Download this profile as DCP" aria-label="Download this profile as DCP"><svg class="i"><use href="#i-dl"/></svg></button></div></section>
   <section class="grp"><label class="sw h" title="Neural denoise, written into the DNG">Denoise<input type="checkbox" id="dn"></label>
-    <div class="slider dnrow"><span>Amount</span><input type="range" id="dnamt" min="5" max="100" step="5" value="50" aria-label="Denoise amount"><input type="number" class="num" id="dnout" step="5" min="5" max="100" value="50" aria-label="Denoise amount value"></div><div class="note" id="dnnote"></div></section>
-  <section class="grp"><label class="sw h" title="32 MP instead of 8, made when saving. The preview stays as it is">Upscale 2×<input type="checkbox" id="up"></label><div class="note" id="upnote"></div></section>
+    <div class="slider dnrow" title="Brightness noise. Lower keeps more fine grain"><span>Luma</span><input type="range" id="dnl" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise luma"><input type="number" class="num" id="dnlout" step="5" min="0" max="100" value="50" aria-label="Denoise luma value"></div>
+    <div class="slider dnrow" title="Colour noise"><span>Chroma</span><input type="range" id="dnc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Denoise chroma"><input type="number" class="num" id="dncout" step="5" min="0" max="100" value="100" aria-label="Denoise chroma value"></div>
+    <div class="slider dnrow" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="dnb" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise blotches"><input type="number" class="num" id="dnbout" step="5" min="0" max="100" value="50" aria-label="Denoise blotches value"></div><div class="note" id="dnnote"></div></section>
+  <section class="grp"><label class="sw h" title="32 MP instead of 8, made when saving. Before / after shows it">Upscale 2×<input type="checkbox" id="up"></label>
+    <div class="uprow"><div class="seg" id="upseg"><button data-v="4ch" class="on" title="Made for the F828: reads all four sensor colours, removes noise too">4-channel</button><button data-v="std" title="General upscaler, slower">Standard</button></div>
+    <div id="updnrow"><h4>Denoise</h4><div class="slider" title="Brightness noise. Lower keeps more fine grain"><span>Luma</span><input type="range" id="upl" min="0" max="100" step="5" value="50" data-d="50" aria-label="Upscale denoise luma"><input type="number" class="num" id="uplout" step="5" min="0" max="100" value="50" aria-label="Upscale denoise luma value"></div><div class="slider" title="Colour noise"><span>Chroma</span><input type="range" id="upc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Upscale denoise chroma"><input type="number" class="num" id="upcout" step="5" min="0" max="100" value="100" aria-label="Upscale denoise chroma value"></div><div class="slider" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="upb" min="0" max="100" step="5" value="0" data-d="0" aria-label="Upscale denoise blotches"><input type="number" class="num" id="upbout" step="5" min="0" max="100" value="0" aria-label="Upscale denoise blotches value"></div></div></div><div class="note" id="upnote"></div></section>
   <section class="grp"><h3>Lens</h3>
     <label class="sw">Distortion<input type="checkbox" id="distort" checked></label><label class="sw">Chromatic aberration<input type="checkbox" id="ca" checked></label><label class="sw">Purple fringing<input type="checkbox" id="pf" checked></label></section>
   <section class="grp"><h3>Output</h3>
@@ -75,7 +87,7 @@
   <div class="stripbar"><b id="where">Photos</b><span class="dim" id="nshown"></span><span class="grow"></span><span id="nsel"></span><button class="link" id="selall">Select all</button><button class="link" id="selnone">Clear</button></div>
   <div id="list"></div>
 </footer>
-<script src="pages.js?v=64"></script>
-<script type="module" src="app.js?v=64"></script>
+<script src="pages.js?v=66"></script>
+<script type="module" src="app.js?v=66"></script>
 </body>
 </html>

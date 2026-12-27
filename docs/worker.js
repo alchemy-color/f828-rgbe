@@ -1,8 +1,10 @@
 // One background worker of pool.js: a strip of a photo, or a raw to open.
-import * as K from './convert.js?v=64';
-import {decode} from './srf.js?v=64';
+import * as K from './convert.js?v=66';
+import {decode} from './srf.js?v=66';
+import {gauss} from './blotch.js?v=66';
 let C = null;
 const ops = {
+  blur({a, w, h, sigma, cut}) { const x = gauss(a, w, h, sigma, cut); return [x, [x.buffer]]; },
   async open({file, focal, ca}) { const dec = Object.assign(decode(await file.arrayBuffer()), {focal}), L = K.load4(dec, true, ca ? C : null); return [{dec, L}, [dec.raw.buffer, L.img.buffer, L.clip.buffer]]; },
   full({d, ca, a, b, y0}) { const L = K.load4(d, false, ca ? C : null), img = L.img.slice((a - y0) * d.W * 4, (b - y0) * d.W * 4), lim = d.white - 64; let clip = 0;
     for (let i = (a - y0) * d.W, e = (b - y0) * d.W; i < e; i++) if (d.raw[i] >= lim) clip++; return [{img, clip}, [img.buffer]]; },

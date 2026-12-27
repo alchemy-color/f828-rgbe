@@ -114,13 +114,26 @@ def keep_detail(x, d):
     par.rows(put, H); return out
 
 
-def denoise(cam_wb, M, amount=1.0, progress=None):
+LUM = np.array([0.25, 0.65, 0.1], np.float32)        # brightness of the white-balanced 3 channels; gui/index.html and scripts/decoder.py use the same
+
+
+def blend(a, b, luma, chroma):
+    """a -> b: the change in brightness (the same on all three channels) by luma, the rest by chroma."""
+    import par
+    out = np.empty(a.shape, np.result_type(a, b))
+    def go(i, j): d = b[i:j] - a[i:j]; out[i:j] = a[i:j] + chroma * d + (luma - chroma) * (d @ LUM)[..., None]
+    par.rows(go, len(a)); return out
+
+
+def denoise(cam_wb, M, amount=1.0, progress=None, chroma=None):
     """cam_wb (H,W,3): white-balanced 3ch camera values (white = 1,1,1), M: camera -> XYZ D50.
-    Returns denoised cam_wb, blended with the input by amount."""
-    if amount <= 0: return cam_wb
+    Returns denoised cam_wb, blended with the input by amount; chroma: its own amount for the colour noise (None = amount)."""
+    if chroma is None: chroma = amount
+    if amount <= 0 and chroma <= 0: return cam_wb
     A = XYZ_2020 @ BRAD_D50_D65 @ M
     rgb = np.einsum('ij,hwj->hwi', A.astype(np.float32), cam_wb.astype(np.float32))
     scale = max(np.percentile(rgb[..., 1], 99.5), 1e-3)  # bring the bright end near 1, like a normalised raw
     d = keep_detail(rgb / scale, run(rgb / scale, progress)) * scale
     out = np.einsum('ij,hwj->hwi', np.linalg.inv(A).astype(np.float32), d)
+    if chroma != amount: return blend(cam_wb, out, amount, chroma)
     return out if amount >= 1 else cam_wb + amount * (out - cam_wb)

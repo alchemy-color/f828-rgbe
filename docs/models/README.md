@@ -8,7 +8,7 @@ dataset, Benoit Brummer / UCLouvain), from the darktable-ai release 5.6.0 (`rawd
 redistributed here unmodified so the browser converter can load it; the rest of this repository is MIT.
 The desktop app uses this copy too, unless `scripts/get_model.py` has downloaded the original archive.
 
-# Upscaling model
+# Standard upscaling model
 
 `upscale_x2.onnx` is **LiteRAWFormer** (Tianyu Zhang, Xin Luo, Yeda Chen, Dong Liu; University of Science and Technology of
 China), 2x raw super-resolution, converted from the authors' published weights
@@ -30,3 +30,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+# 4-channel upscaling model
+
+`decoder_x2.onnx` is this project's own network (1.2 M parameters, "4-channel decoder 2"): the F828's RGBE raw mosaic and its plain
+demosaic in, 3 channels at twice the size out, 576x576 sensor pixels per tile. Trained from scratch on the author's own photos, turned
+into simulated F828 raws; no other data or weights were used. See `docs/TECHNICAL.md`.
+
+**Licence: MIT**, as the rest of the repository.

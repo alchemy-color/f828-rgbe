@@ -65,10 +65,8 @@ def black_of(r):
     return np.array([np.median(R[c == k]) for k in range(4)], np.float32)
 
 
-def load4(path, half=False, ca_focal=None):
-    """-> (H,W,4) float, 1.0 = clip, planes R,G,B,E; plus clip mask.
-    ca_focal: focal length (mm) -> R, B and E are read at their laterally shifted positions (scripts/lens.py), in the
-    demosaic (scripts/demosaic.py); the half size is then registered on G's sites instead of taking each site as it is."""
+def mosaic(path):
+    """-> (H,W) float32 raw values, black 0, clip 1; clip mask; colour index of each pixel."""
     r = rawpy.imread(path)
     vis = r.raw_image_visible; col = r.raw_colors_visible
     black = black_of(r); white = float(r.white_level)
@@ -76,7 +74,15 @@ def load4(path, half=False, ca_focal=None):
     norm = np.empty(vis.shape, np.float32); clip = np.empty(vis.shape, bool); bk = np.tile(black[col[:2, :2]], (1, vis.shape[1] // 2 + 1))[:, :vis.shape[1]]
     def level(a, b):                                   # strips start on even rows, so the 2x2 pattern stays in step
         for k in (0, 1): v = vis[a + k:b:2].astype(np.float32); norm[a + k:b:2] = (v - bk[k]) / (white - bk[k]); clip[a + k:b:2] = v >= white - 64
-    par.rows(level, vis.shape[0]); raw = norm
+    par.rows(level, vis.shape[0]); return norm, clip, col.copy()
+
+
+def load4(path, half=False, ca_focal=None, raw=None):
+    """-> (H,W,4) float, 1.0 = clip, planes R,G,B,E; plus clip mask.
+    ca_focal: focal length (mm) -> R, B and E are read at their laterally shifted positions (scripts/lens.py), in the
+    demosaic (scripts/demosaic.py); the half size is then registered on G's sites instead of taking each site as it is.
+    raw: mosaic(path), when it is there already."""
+    norm, clip, col = raw or mosaic(path); raw = norm
     if not half:
         import demosaic
         from scipy.ndimage import maximum_filter
@@ -189,6 +195,14 @@ def exif(path):
     return _exif[key]
 
 
+def iso_of(path):
+    e = exif(path)
+    for k in ('ISO', 'ISOSpeedRatings', 'PhotographicSensitivity'):
+        try: return float(str(e[k]).split()[0].strip('[](),'))
+        except (KeyError, ValueError, IndexError): pass
+    return 64.0
+
+
 def exif_date(path):
     """Source shoot date (EXIF DateTimeOriginal, else CreateDate / ModifyDate) as Sony writes it."""
     e = exif(path); return next((str(e[k]).strip() for k in ('DateTimeOriginal', 'CreateDate', 'ModifyDate') if str(e.get(k) or '').strip()), None)
@@ -271,6 +285,9 @@ def same_settings(info, n, rotate, date=None):
     """The file name carries the options; what it cannot tell apart is the white balance's exact value, rotation and version,
     and another photo with the same number (its shoot date)."""
     if info and date and info.get('date') and info['date'] != date: return False
+    if info and str(info.get('upscaler', '')).startswith('4-channel'):       # made with an earlier decoder model
+        import decoder as D
+        if info['upscaler'] != D.NAME: return False
     return bool(info) and info.get('f828_rgbe') == VERSION and (info.get('rotate') or 0) == rotate % 360 and \
         len(info.get('neutral_RGBE') or []) == 4 and np.allclose(info['neutral_RGBE'], n, atol=2e-4)
 
@@ -327,7 +344,9 @@ def defringe3(a, half=False, strength=1.0, step=lambda f: None):
 
 
 def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='adobe', meta=None,
-            lens=None, denoise=0.0, progress=None, rotate=0, defringe=False, distortion=None, ca=None, stage=None, upscale=False):
+            lens=None, denoise=0.0, progress=None, rotate=0, defringe=False, distortion=None, ca=None, stage=None, upscale=False, chroma=None, blotch=0.0):
+    # denoise: amount for the brightness noise; chroma: for the colour noise (None = the same); blotch: colour noise in large lumps (scripts/blotch.py)
+    # upscale: True = 2x with LiteRAWFormer; '4ch' = the 4-channel decoder (scripts/decoder.py), which denoises by itself, by the same two amounts
     # stage(fraction, what): called as the work moves on, for a progress bar
     stage = stage or (lambda f, what: None); stage(0.05, 'reading the raw')
     # lens is the legacy master switch; distortion and ca are independent. None means on.
@@ -342,7 +361,11 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
         import lens as L
         try: f_mm = L.focal(src)[0]
         except Exception: distortion = ca = False      # no focal length in the EXIF
-    img, clip = load4(src, half, f_mm if ca else None)   # lateral CA: per sensor colour, before they are mixed
+    dec = upscale == '4ch'
+    if dec and (half or (proj or 'adobe') != 'adobe'): raise ValueError('the 4-channel decoder needs the full size and the adobe projection')
+    chroma = denoise if chroma is None else chroma; dn = max(denoise, chroma) > 0 and not dec
+    if dec: raw = mosaic(src)
+    img, clip = load4(src, half, f_mm if ca else None, raw if dec else None)   # lateral CA: per sensor colour, before they are mixed
     if isinstance(wb, str) and wb == 'asshot': wb = wbcal.exif_wb(src) or 'daylight'   # camera setting (Auto -> Daylight)
     n = wbcal.neutral(img, wb)                         # scene neutral -> AsShotNeutral only (WB is not baked in)
     lin = dcp == 'linear'; dcp = None if lin else dcp   # 'linear': Calibrated with a straight tone curve
@@ -355,18 +378,30 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
         wbi = img / n; wbi = emerald_dn.denoise(wbi, n, emerald_dn.fm_full(proj[4:]), emerald_dn.RADIUS / (2 if half else 1))
     asn = wbcal.as_shot(cal, n); stage(0.4, 'mixing the colours')
     out = np.empty(img.shape[:2] + (3,))                # stored 3ch: P (raw / n_ref)
-    def mix(a, b): out[a:b] = np.einsum('ij,hwj->hwi', P, (img[a:b] / n if wbi is None else wbi[a:b]) * (n / n_ref))
-    par.rows(mix, H)
-    if denoise > 0:                                     # neural denoise (RawNIND), on the white-balanced 3ch image
+    def mix_into(o):
+        def mix(a, b): o[a:b] = np.einsum('ij,hwj->hwi', P, (img[a:b] / n if wbi is None else wbi[a:b]) * (n / n_ref))
+        par.rows(mix, img.shape[0])
+    mix_into(out)
+    if dn:                                              # neural denoise (RawNIND), on the white-balanced 3ch image
         import neural_dn
-        out = neural_dn.denoise(out / asn, M, denoise, progress or (lambda k, m: stage(0.4 + (0.2 if defringe else 0.4) * k / m, f'denoising {k} of {m}'))) * asn
+        out = neural_dn.denoise(out / asn, M, denoise, progress or (lambda k, m: stage(0.4 + (0.2 if defringe else 0.4) * k / m, f'denoising {k} of {m}')), chroma) * asn
     if defringe:                                        # experimental: magenta edge fringes, on the white-balanced image
-        at = 0.6 if denoise > 0 else 0.4; tell = lambda f: stage(at + (0.8 - at) * f, 'removing purple fringing'); tell(0)
+        at = 0.6 if dn else 0.4; tell = lambda f: stage(at + (0.8 - at) * f, 'removing purple fringing'); tell(0)
         out = asn * defringe3(out / asn, half, step=tell)
+    if blotch > 0 and not dec:
+        import blotch as B
+        out = asn * B.reduce(out / asn, n, cal, blotch, iso_of(src), step=.5 if half else 1, white=float((P @ (n / n_ref)).max()))
     lost = dropped_variance(img[::4, ::4] / n if wbi is None else wbi[::4, ::4], P, 1)
-    if upscale:                                         # 2x (LiteRAWFormer), last: on the clean picture
+    if dec:                                             # from the mosaic; what the fringing step changed is carried over
+        import decoder as D
+        was = np.empty_like(out) if defringe else None
+        if defringe: mix_into(was)
+        big = D.decode(raw[0], img, raw[2], n, cal, denoise, chroma, progress=lambda k, m: stage(0.45 + 0.45 * k / m, f'decoding {k} of {m}'), blotch=blotch, iso=iso_of(src))
+        if defringe: big += D.double((out - was)[:big.shape[0] // 2, :big.shape[1] // 2].astype(np.float32)); np.maximum(big, 0, out=big)
+        out = big; H = out.shape[0]
+    elif upscale:                                       # 2x (LiteRAWFormer), last: on the clean picture
         import upscale as U
-        at = 0.45 if denoise > 0 or defringe else 0.4; out = U.upscale(out, lambda k, m: stage(at + (0.95 - at) * k / m, f'upscaling {k} of {m}')); H = out.shape[0]
+        at = 0.45 if dn or defringe else 0.4; out = U.upscale(out, lambda k, m: stage(at + (0.95 - at) * k / m, f'upscaling {k} of {m}')); H = out.shape[0]
     stage(0.95 if upscale else 0.8, 'writing the file')
     peak = 1.0                                          # P is scaled so raw clip = white level in all 3 channels
     be = NATIVE_EV - np.log2((P @ (n / n_ref)).max())  # same brightness as Camera Raw on the native SRF
@@ -388,9 +423,10 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
     import json
     info = {'f828_rgbe': VERSION, 'mode': mode, 'proj': proj or 'adobe', 'wb': wb if isinstance(wb, str) else 'grey', 'wb_K': T,
             'neutral_RGBE': [round(float(v), 5) for v in n], 'dcp': os.path.basename(dcp) if dcp else None,
-            'half': bool(half), 'denoise': round(float(denoise), 2), 'defringe': bool(defringe), 'rotate': int(rotate) % 360,
+            'half': bool(half), 'denoise': round(float(denoise), 2), **({'chroma': round(float(chroma), 2)} if chroma != denoise else {}), **({'blotch': round(float(blotch), 2)} if blotch else {}), 'defringe': bool(defringe), 'rotate': int(rotate) % 360,
             'source': os.path.basename(src), 'date': date, **(meta or {})}
     if upscale: info['upscale'] = 2
+    if dec: info.update(upscaler=D.NAME)
     if lens_info: info['lens'] = lens_info
     tags.append((270, 2, ('F828 RGBE ' + json.dumps(info, ensure_ascii=True) + '\0').encode()))
     if not dcp: tags += [(50936, 2, b'F828 Calibrated linear\0' if lin else b'F828 Calibrated\0'), (50941, 4, [0])]  # own matrices, named
@@ -412,14 +448,19 @@ if __name__ == '__main__':
     a.add_argument('--defringe', action='store_true', help='purple-fringing reduction in the pixels (off by default)')
     a.add_argument('--lens', action='store_true', help=argparse.SUPPRESS)   # accepted for scripts; default is now on
     a.add_argument('--rotate', type=int, default=0, choices=[0, 90, 180, 270], help='clockwise; written as the DNG Orientation tag')
-    a.add_argument('--denoise', type=float, default=0.0, help='neural denoise amount 0..1 (RawNIND model; 0 = off)')
+    a.add_argument('--denoise', type=float, help='neural denoise amount 0..1 (RawNIND model; default 0 = off, with --decoder 0.5)')
+    a.add_argument('--chroma', type=float, help='its own amount for the colour noise (default: as --denoise, with --decoder 1)')
+    a.add_argument('--blotch', type=float, default=0.0, help='colour blotches, strongest in the shadows, 0..1 (default 0)')
     a.add_argument('--upscale', action='store_true', help='2x the size (LiteRAWFormer model), after denoise')
+    a.add_argument('--decoder', action='store_true', help='2x with the 4-channel decoder (scripts/decoder.py) instead; it denoises too')
     a.add_argument('--proj', default='adobe', help='adobe | <light> | rgb-<light> | edn-<light>; light = ' + ' | '.join(OPT_LIGHTS))
     o = a.parse_args()
-    if o.upscale and o.half: a.error('--upscale works on the full size, not with --half')
+    if (o.upscale or o.decoder) and o.half: a.error('--upscale and --decoder work on the full size, not with --half')
+    if o.denoise is None: o.denoise = 0.5 if o.decoder else 0.0
+    if o.chroma is None and o.decoder: o.chroma = 1.0
     np.set_printoptions(precision=4, suppress=True)
     both = not o.no_lens
     r = convert(o.src, o.dst, o.mode, o.wb, o.dcp, o.half, proj=o.proj,
                 distortion=both and not o.no_distortion, ca=both and not o.no_ca,
-                denoise=o.denoise, rotate=o.rotate, defringe=o.defringe, upscale=o.upscale)
+                denoise=o.denoise, rotate=o.rotate, defringe=o.defringe, upscale='4ch' if o.decoder else o.upscale, chroma=o.chroma, blotch=o.blotch)
     for k, v in r.items(): print(k, v)

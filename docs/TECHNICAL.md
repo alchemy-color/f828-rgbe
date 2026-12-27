@@ -48,6 +48,22 @@ Lights are set in config; the repo uses CIE D65 (`daylight`), D50, A (`tungsten`
 (`led`). Each projection writes its own camera name (e.g. `Sony DSC-F828 3ch rgb daylight`) with matching profiles in
 `profiles/`.
 
+### From four colours to three: detail
+![The sensor's pattern, the pixels that carry fine detail, and the DNG's RGB Bayer pattern](../results/emerald_detail.png "Left: the RGBE cell. Middle: green and emerald, a checkerboard. Right: the DNG")
+
+- **Sampling.** Each of the four colours has a quarter of the pixels, two pixels apart: alone it resolves half of what the
+  pixel grid can. Green and emerald together form a checkerboard, which reaches the full grid horizontally and vertically and
+  falls short only on diagonals. That is what the two greens of a Bayer sensor do.
+- **Why they can be joined.** The two curves overlap (peaks about 520 and 510 nm). For one surface, E is G plus an offset set by its
+  colour, and colour mostly changes slowly across a photo. The offset is measured over 7×7 pixels and taken off.
+- **Order matters.** Demosaic first, then mix. The 3×4 matrix works on one pixel at a time and cannot blur, but it needs all four
+  values at that pixel: mixing before green and emerald are joined would spread the softness of the quarter planes over the
+  three outputs.
+- **What each DNG value is.** At a green or emerald site one ingredient was measured there and the rest interpolated. DNG green is 58 % green
+  and 28 % emerald by response, so both kinds of site feed it real samples. The GRBG pattern puts DNG green on exactly those sites.
+- **Cost.** Subtraction raises noise, not blur. Saturated edges, where the E − G offset jumps within a few pixels, are the weak spot.
+- **The 4-channel upscaler** skips the order altogether: it sees the mosaic and learns the G–E relation from context, edges included.
+
 ## 4. Spectral sensitivities (`scripts/ssf_estimate.py`, `results/ssf_f828.json`)
 No monochromator data exists for this sensor in the usual databases. The curves are **estimated** from 166 patches
 (ColorChecker Passport + SG, shots DSC00296/297) under the daylight measured at the shoot (6471 K, i1Pro 3,
@@ -131,6 +147,12 @@ fringes at sharp edges: experimental.
 - On a Mac it runs on the graphics chip (Core ML, ML Program format; the older format returns NaN), about 1.5 s for a full
   8 MP photo on an M1 Max; elsewhere on the CPU (`F828_DN=cpu` forces it, same result).
 - Works with Bayer and Linear output; Linear keeps every denoised value.
+- **Luma and Chroma** (`blend`): the change the model makes is split into brightness (0.25 R + 0.65 G + 0.1 B of the white-balanced
+  channels, the same on all three) and the rest, each with its own amount. Defaults: 50 and 100.
+- **Blotches** (`scripts/blotch.py`): colour noise in lumps of about 4 to 60 pixels, which denoisers leave because it looks like
+  colour. The colour differences of the half-size picture are split into four sizes; at each, variation no stronger than the
+  sensor's own noise at that brightness (7,200 e⁻ full well, 6.3 e⁻ read noise) is taken out, anything stronger stays. Brightness
+  is untouched. On simulated flat greys 50 leaves half of it and 100 a fifth; at 100 a 5 % tint in deep shadow mostly goes too.
 
 ## 8. Embedded looks (`scripts/jpeg_look.py`, `data/looks/`)
 The Profile option embeds a look for Camera Raw and Lightroom; Resolve and darktable read the matrices only. With a look, the DNG's
@@ -200,7 +222,29 @@ few of them catch light in bright frames: its R/G black grows with exposure (G 5
 true 496), over-subtracting R and G so shadows turn blue. The converter takes the median of the same columns
 (492–498 in every file checked); all fits were redone with it.
 
-### Upscaling 2×
+### Upscaling 2×, 4-channel (`scripts/decoder.py`)
+Optional, off by default. A network of 1.2 M parameters trained for this camera: the raw mosaic (R, G, B and E cells, divided by
+the white balance) and the plain demosaic go in, the DNG's three channels at 2× come out. It adds detail to a bicubic enlargement of the
+demosaic, so colour stays. Demosaic, denoise and enlargement are one step; the 8 MP Denoise is not used with it.
+
+- **Training.** From scratch, on 12 of the author's own photos from two modern cameras, halved to about 8 MP and turned into F828
+  raws: colours through the estimated sensitivities at 2800–7500 K, a lens blur of 0.1–0.3 px and an anti-alias split of about
+  1 px (matched to 31 real SRFs), and the sensor's noise at ISO 64.
+- **Scores**, 12 crops of 6 other photos, simulated the same way (PSNR white-balanced, square-root encoded):
+
+  | | PSNR | finest detail kept | false detail | colour error ΔE00 mean / p95 |
+  |---|---|---|---|---|
+  | Standard (LiteRAWFormer) | 31.8 dB | 26 % | 41 % | 1.63 / 3.90 |
+  | **4-channel** | **34.2 dB** | **44 %** | **45 %** | **1.16 / 2.70** |
+
+- **Luma / Chroma** (defaults 50 / 100): below 100, part of what the network took out of smooth areas is put back; edges are left
+  alone. **Blotches** (default 0) as in section 7, on what is left.
+- **Lens.** Lateral CA is corrected in the demosaic it gets; what purple-fringing reduction changed at 8 MP is carried over.
+- **Limits.** The scores are simulations: on real raws there is no known answer. Weak low-contrast texture is partly smoothed with the
+  noise. Trained for ISO 64, and for the default colour mix only.
+- **Both apps** give the same file: 99.9 % of the values within 1/65535, a few isolated pixels more. About 10 s a photo on an M1 Max.
+
+### Upscaling 2×, standard (`scripts/upscale.py`)
 Optional, off by default, the last step before the file is written (after denoise and purple fringing). Model:
 LiteRAWFormer (1.9 M parameters, MIT), a raw super-resolution network from the NTIRE 2025 challenge, trained on DSLR raws.
 
@@ -216,7 +260,7 @@ LiteRAWFormer (1.9 M parameters, MIT), a raw super-resolution network from the N
   does not come back.
 
 ## 9. Known limits
-- Bilinear demosaicing inside the converter (Bayer mode re-mosaics an already interpolated image). `--half` (CLI) is exact.
+- Bayer mode re-mosaics an already interpolated image. `--half` (CLI) is exact.
 - About 1 % of pixels in saturated or deep-shadow colours fall outside the 3-channel space and are clipped at 0
   (shown as "Negative" under Details in the desktop app).
 - Column noise in deep shadows (in the raw).

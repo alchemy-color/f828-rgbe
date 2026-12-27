@@ -389,7 +389,7 @@ export function writeDNG(q, w, h, cfa, extra, model, thumb, orientation, date = 
   const hdr = new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0]);
   return new Blob([hdr, ...b.parts, ...ex.parts, ...c.parts], {type: 'image/x-adobe-dng'});
 }
-const lensOf = (C, focal) => C.lens[Math.min(51, Math.max(7.1, Math.round(focal * 10) / 10)).toFixed(1)];
+export const lensOf = (C, focal) => C.lens[Math.min(51, Math.max(7.1, Math.round(focal * 10) / 10)).toFixed(1)];
 function opcodeList3(C, focal) {   // WarpRectilinear: lens distortion, the same for all planes
   const p = lensOf(C, focal), dv = new DataView(new ArrayBuffer(4 + 16 + 4 + 3 * 48 + 16)); let o = 0;
   const u = v => { dv.setUint32(o, v, false); o += 4; }, d = v => { dv.setFloat64(o, v, false); o += 8; };
@@ -402,12 +402,12 @@ function opcodeList3(C, focal) {   // WarpRectilinear: lens distortion, the same
 // Written in the DNG's ImageDescription; raised when the same settings give different pixels (as f828_to_3ch.VERSION)
 export const VERSION = 6;
 // Is this DNG (its first bytes) this converter's, made with the same white balance, rotation and version? The name tells the rest.
-export function sameSettings(buf, n, rotate, date = '') {
+export function sameSettings(buf, n, rotate, date = '', upscaler = '') {
   try {
     const v = new DataView(buf); if (v.getUint32(0, true) !== 0x2A4949) return false; const o = v.getUint32(4, true);
     for (let i = 0, k = v.getUint16(o, true); i < k; i++) { const e = o + 2 + 12 * i; if (v.getUint16(e, true) !== 270) continue;
       const j = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, v.getUint32(e + 8, true), v.getUint32(e + 4, true))).split('\0')[0].replace('F828 RGBE ', ''));
-      return !(date && j.date && j.date !== date) && j.f828_rgbe === VERSION && (j.rotate || 0) === (rotate || 0) % 360 && j.neutral_RGBE.every((x, q) => Math.abs(x - n[q]) < 2e-4); }
+      return !(date && j.date && j.date !== date) && !(upscaler && j.upscaler !== upscaler) && j.f828_rgbe === VERSION && (j.rotate || 0) === (rotate || 0) % 360 && j.neutral_RGBE.every((x, q) => Math.abs(x - n[q]) < 2e-4); }
   } catch (e) { /* not ours */ }
   return false;
 }
@@ -532,7 +532,7 @@ export function* pixels(C, S, opt, img, O3, {a, b, y0, y1, w, h}) {
   const st = Math.max(1, Math.floor(w / 256)), tw = Math.ceil(w / st), t0 = Math.ceil(a / st), tl = new Float32Array(tw * (Math.ceil(b / st) - t0) * 3);
   if (O3) out.set(O3); else for (let i = 0, o = 0, j = 0; i < N; i++, o += 4, j += 3) for (let k = 0; k < 3; k++) out[j + k] = PP[k][0] * img[o] + PP[k][1] * img[o + 1] + PP[k][2] * img[o + 2] + PP[k][3] * img[o + 3];
   for (let y = t0 * st, t = 0; y < b; y += st) for (let x = 0; x < w; x += st, t += 3) { const j = ((y - y0) * w + x) * 3; for (let k = 0; k < 3; k++) tl[t + k] = Math.max(0, out[j + k] / asn[k]); }
-  if (opt.defringe) { for (let i = 0; i < out.length; i++) out[i] /= asn[i % 3]; yield 0; yield* defringeSteps(out, w, y1 - y0, opt.half); for (let i = 0; i < out.length; i++) out[i] *= asn[i % 3]; }
+  if (opt.defringe && !opt.clean) { for (let i = 0; i < out.length; i++) out[i] /= asn[i % 3]; yield 0; yield* defringeSteps(out, w, y1 - y0, opt.half); for (let i = 0; i < out.length; i++) out[i] *= asn[i % 3]; }
   for (let y = a; y < b; y++) for (let x = 0; x < w; x++) {
     const i = ((y - y0) * w + x) * 3; if (out[i] < 0 || out[i + 1] < 0 || out[i + 2] < 0) neg++;
     if (bayer) { if (y - a >= qh || x >= qw) continue;
@@ -547,7 +547,7 @@ export function join(parts, w, h, mode) {      // strips, in order -> one result
   return {q: cat(Uint16Array, 'q'), tl: cat(Float32Array, 'tl'), neg: parts.reduce((s, r) => s + r.neg, 0), w, h};
 }
 export function* convertSteps(C, dec, opt) {   // the same, yielding [fraction, what] while it reduces purple fringing
-  const S = setup(C, opt), L = opt.L || emeraldDN(C, load4(dec, opt.half, S.ca ? C : null), opt.proj, S.n, opt.half);   // opt.L: already loaded (and edn-filtered); opt.out3: precomputed (denoised) project3
+  const S = setup(C, opt), L = opt.L || emeraldDN(C, load4(dec, opt.half, S.ca ? C : null), opt.proj, S.n, opt.half);   // opt.L: already loaded (and edn-filtered); opt.out3: precomputed (denoised) project3; opt.clean: with its fringing already reduced
   const g = pixels(C, S, opt, L.img, opt.out3 || null, {a: 0, b: L.h, y0: 0, y1: L.h, w: L.w, h: L.h}); let r; while (!(r = g.next()).done) yield [r.value, 'removing purple fringing'];
   return finish(C, dec, opt, S, {...r.value, w: L.w, h: L.h});
 }
@@ -567,8 +567,8 @@ export function finish(C, dec, opt, {lin, look, p, n, M, T, asn}, {q, tl, neg, w
   const extra = [...profileTags(p, look, lin),
     [50728, 5, srat(asn)], [50730, 10, srat([(C.native_ev ?? p.native_ev ?? -1.28) - Math.log2(Math.max(...mv(P, n.map((v, i) => v / nr[i]))))], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
   const info = {f828_rgbe: VERSION, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: look ? look.label : null,
-    half: !!opt.half, denoise: +(opt.denoise || 0).toFixed(2), defringe: !!opt.defringe, rotate: opt.rotate || 0,
-    source: opt.name || '', date: opt.date || '', converter: 'web', ...(opt.meta || {})}; if (opt.upscale) info.upscale = 2;
+    half: !!opt.half, denoise: +(opt.denoise || 0).toFixed(2), ...((opt.chroma ?? opt.denoise ?? 0) !== (opt.denoise || 0) ? {chroma: +opt.chroma.toFixed(2)} : {}), ...(opt.blotch ? {blotch: +opt.blotch.toFixed(2)} : {}), defringe: !!opt.defringe, rotate: opt.rotate || 0,
+    source: opt.name || '', date: opt.date || '', converter: 'web', ...(opt.meta || {})}; if (opt.upscale) info.upscale = 2; if (opt.upscaler) info.upscaler = opt.upscaler;
   const distortion = opt.distortion !== false && opt.lens !== false, chroma = opt.ca !== false && opt.lens !== false;
   if (dec.focal && (distortion || chroma)) {      // distortion: DNG opcode; CA: already in the pixels (load4)
     const lc = distortion ? opcodeList3(C, dec.focal) : null; if (lc) extra.push([51022, 7, lc.bytes]);

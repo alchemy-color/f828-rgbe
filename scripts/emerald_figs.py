@@ -3,6 +3,7 @@
   results/emerald_sensor.png    the four estimated sensitivities R, G, B, E
   results/emerald_mix.png       each DNG channel of the default (Adobe) mix, split into what R, G, B and E add
   results/emerald_share.png     how much of each DNG channel comes from each sensor channel
+  results/emerald_detail.png    where the detail is sampled: the RGBE sensor, green + emerald, and the RGB Bayer pattern of the DNG
 
 Uses results/ssf_f828.json (estimated curves) and the converter's own projection (calib.json from export_web.py), white-balanced at the reference
 neutral as the DNG stores it: DNG = P . (raw / n_ref).
@@ -32,8 +33,26 @@ def data():
     s = C.sum(1).max(); return wl, S / S.max(), C / s, P
 
 
+def pattern(ax, cell, title, note, n=6, bright='RGBE'):
+    from matplotlib.patches import FancyBboxPatch
+    for y in range(n):
+        for x in range(n):
+            c = cell[y % 2 * 2 + x % 2]; on = c in bright
+            ax.add_patch(FancyBboxPatch((x + .08, n - 1 - y + .08), .84, .84, boxstyle='round,pad=0,rounding_size=.16', lw=0, fc=COL[c] if on else '#e4e4e6'))
+            if y < 2 and x < 2: ax.text(x + .5, n - .5 - y, c, ha='center', va='center', color='white' if on else '#aaa', fontsize=11, weight='bold')
+    ax.set_xlim(0, n); ax.set_ylim(0, n); ax.set_aspect('equal'); ax.axis('off'); ax.set_title(title, fontsize=11, weight='bold'); ax.text(n / 2, -.35, note, ha='center', va='top', fontsize=9, color='#555')
+
+
 def main():
     wl, S, C, P = data(); out = os.path.join(ROOT, 'results'); ch = 'RGBE'
+
+    fig, axs = plt.subplots(1, 3, figsize=(9, 3.5))
+    pattern(axs[0], 'ERBG', 'The sensor (.SRF)', 'four colours, one per pixel')
+    pattern(axs[1], 'ERBG', 'What carries fine detail', 'green + emerald: every other pixel,\nin a checkerboard', bright='GE')
+    pattern(axs[2], 'GRBG', 'The DNG', 'ordinary RGB Bayer; its greens sit where\nthe sensor had green and emerald')
+    fig.subplots_adjust(left=.02, right=.98, top=.9, bottom=.16, wspace=.18)
+    for x in (.345, .655): fig.text(x, .53, '→', ha='center', va='center', fontsize=20, color='#888')
+    fig.savefig(os.path.join(out, 'emerald_detail.png')); plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(6.4, 3.0))
     for i, c in enumerate(ch): ax.plot(wl, S[i], color=COL[c], lw=2.2, label=NAME[c])

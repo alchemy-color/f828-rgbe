@@ -1,9 +1,11 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=64';
-import * as K from './convert.js?v=64';
-import * as G from './gpu.js?v=64';
-import * as DN from './denoise.js?v=64';
-import * as P from './pool.js?v=64';
+import {decode, readMeta, thumbBlob} from './srf.js?v=66';
+import * as K from './convert.js?v=66';
+import * as G from './gpu.js?v=66';
+import * as DN from './denoise.js?v=66';
+import * as P from './pool.js?v=66';
+import * as D4 from './decoder.js?v=66';
+import {blend, reduce} from './blotch.js?v=66';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -149,13 +151,19 @@ async function show(i) {
   if (i < 0 || i >= photos.length) return; if (cur >= 0 && i !== cur) going = i < cur ? -1 : 1; cur = i; const p = photos[i];
   if (p.pick && wbMode !== 'pick') { wbMode = 'pick'; setSeg('#wbseg', 'pick'); } else if (!p.pick && wbMode === 'pick') { wbMode = 'asshot'; setSeg('#wbseg', 'asshot'); }
   renderStrip(); document.querySelector(`.item[data-i="${i}"]`)?.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
-  setPicking(false); showInfo(); if (view !== 'photo') setView('photo'); zoom(true); await refresh();
+  CMP.close(); setPicking(false); showInfo(); if (view !== 'photo') setView('photo'); zoom(true); await refresh();
 }
 // live slider updates on the graphics card: one render per frame, the latest value wins
 let liveBusy = false, livePending = false;
 function live(ms) { if (!gpuOn) return setTimeout(refresh, ms); livePending = true; if (!liveBusy) liveRun(); }
 async function liveRun() { liveBusy = true; while (livePending) { livePending = false; await new Promise(r => requestAnimationFrame(r)); await refresh(); } liveBusy = false; }
 let refreshN = 0;
+async function fullImg(p, ca, say) {                     // the full-size image of the photo on screen, into Lfull; null when another came up meanwhile
+  if (Lfull) return Lfull; const slot = 'full|' + idOf(p) + '|' + ca, here = () => photos[cur] === p && Lkey === p && Lca === ca; let e = had(slot, slot);
+  if (!e?.ready) { await say('Full resolution…'); if (!here()) return null; e = had(slot, slot); }
+  if (!e) { const d = dec; e = {job: P.full(d, ca)}; keep(slot, slot, e, d.W * d.H * 16); const mine = e; e.job.then(() => { mine.ready = true; }, () => unkeep(slot, mine)); }
+  const f = await e.job; return here() ? Lfull = f : null;
+}
 async function refresh() {
   if (cur < 0) return; const p = photos[cur], my = ++refreshN;
   let from = 0; const fresh = Lkey !== p, step = async (f, t) => { from = f; load(f, t); await tick(); };
@@ -166,26 +174,25 @@ async function refresh() {
       const r = await o.job; if (photos[cur] !== p || wantCA(p) !== ca) return;
       if (Lkey !== p || Lca !== ca) { dec = r.dec; L = r.L; Lfull = null; Lkey = p; Lca = ca; }
     }
-    if (wantFull() && !Lfull) {
-      const slot = 'full|' + idOf(p) + '|' + ca; let e = had(slot, slot);
-      if (!e?.ready) { await step(0.7, 'Full resolution…'); if (photos[cur] !== p || Lkey !== p || Lca !== ca) return; e = had(slot, slot); }
-      if (!e) { const d = dec; e = {job: P.full(d, ca)}; keep(slot, slot, e, d.W * d.H * 16); const mine = e; e.job.then(() => { mine.ready = true; }, () => unkeep(slot, mine)); }
-      const f = await e.job; if (photos[cur] !== p || Lkey !== p || Lca !== ca) return; Lfull = f; }
+    if (wantFull() && !Lfull && !await fullImg(p, ca, t => step(0.7, t))) return;
   } catch (e) { loadEnd(); $('#view').classList.remove('stale'); $('#prev').style.display = 'none'; log(`${p.name}: ${e.message}`, 'bad'); return; }
   const full = wantFull(), Lb = full ? Lfull : L;
   const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : (+$('#ev').value);
-  const warp = $('#distort').checked && p.meta.focal, pf = $('#pf').checked, amt = dnAmt(), own = Array.isArray(wbOf(p)) ? 'own' : n.join();
-  const fxSlot = ['fx', idOf(p), pr, own, full, Lca, amt > 0, pf, !!warp].join('|'), fxKey = n.join() + '|' + amt;
+  const warp = $('#distort').checked && p.meta.focal, pf = $('#pf').checked, [al, ac] = dnAmt(), amt = Math.max(al, ac), bl = decOn() ? 0 : blAmt(), own = Array.isArray(wbOf(p)) ? 'own' : n.join();
+  const fxSlot = ['fx', idOf(p), pr, own, full, Lca, amt > 0, pf, bl > 0, !!warp].join('|'), pfKey = [n.join(), al, ac].join('|'), fxKey = pfKey + '|' + bl, pfSlot = 'p' + fxSlot;
   const Lr = ednL(p, n, pr, Lb, full); let cam = had(fxSlot, fxKey) || null, done = !!cam;
-  if (!done && amt > 0) { try { cam = await previewDN(p, n, pr, Lr, full, amt); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (refreshN !== my || photos[cur] !== p) return; }
-  if (!done && (pf || warp)) {
+  if (!done && amt > 0) { try { cam = await previewDN(p, n, pr, Lr, full, al, ac); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (refreshN !== my || photos[cur] !== p) return; }
+  if (!done && (pf || warp || bl)) {
     const dnOk = !!cam || !amt; if (!cam) cam = camOf(Lr, pr, n).cam;
     {
-      if (pf) {
+      const was = pf && bl && dnOk ? had(pfSlot, pfKey) : null; if (was) cam = was.slice();      // only the Blotches slider moved
+      else if (pf) {
         const say = async f => { load(from + (1 - from) * f, 'Removing purple fringing…'); await tick(); return refreshN === my && photos[cur] === p; };
         if (!await say(0)) return;                      // a newer refresh has taken over
         await P.defringe(cam, Lr.w, Lr.h, !full, f => { if (refreshN === my) load(from + (1 - from) * f, 'Removing purple fringing…'); }); if (refreshN !== my || photos[cur] !== p) return;
+        if (bl && dnOk) keep(pfSlot, pfKey, cam.slice(), cam.byteLength);
       }
+      if (bl) { await reduce(cam, Lr.w, Lr.h, !full, n, C.projections[pr], bl, isoOf(p), P.blur); if (refreshN !== my || photos[cur] !== p) return; }
       if (warp) K.lensWarpRGB(cam, Lr.w, Lr.h, p.meta.focal, C);
       if (dnOk) keep(fxSlot, fxKey, cam, cam.byteLength);
     }
@@ -203,17 +210,15 @@ async function refresh() {
   cvs.style.display = 'block'; shownFull = full; applyZ();
   const pe = $('#auto').checked ? 0 : aev ? Math.round(e2 * 10) / 10 : +$('#ev').value; $('#ev').value = pe;
   if (document.activeElement !== $('#evout')) $('#evout').value = pe.toFixed(1);
-  stats(p, n, pr); namePreview(); loadEnd(); $('#view').classList.remove('stale'); setTimeout(ahead, 60);
+  stats(p, n, pr); namePreview(); loadEnd(); CMP.update(); $('#view').classList.remove('stale'); setTimeout(ahead, 60);
 }
 // GPU preview (WebGL2) when the browser has it; ?cpu in the address forces the processor path
 const gpuOn = !/[?&]cpu\b/.test(location.search) && G.init($('#prev'));
 // ---------- neural denoise ----------
-const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
 function camOf(L, pr, n) {      // white-balanced 3ch image + its ForwardMatrix
   const P = C.projections[pr], out = K.project3(C, L, pr), a = K.asShot(P, n), {FM} = K.sceneFM(C, P, n);
   for (let i = 0; i < out.length; i++) out[i] /= a[i % 3]; return {cam: out, M: FM, a};
 }
-const blend = (o, d, t) => { if (t >= 1) return d.slice(); const r = new Float32Array(o.length); for (let i = 0; i < o.length; i++) r[i] = o[i] + t * (d[i] - o[i]); return r; };
 let ednCache = {key: null, L: null};
 function ednL(p, n, pr, Lb, full) {   // preview image with the emerald direction smoothed (edn- projections only)
   if (!pr.startsWith('edn-')) return Lb;
@@ -221,7 +226,7 @@ function ednL(p, n, pr, Lb, full) {   // preview image with the emerald directio
   if (ednCache.key !== key) ednCache = {key, L: K.emeraldDN(C, Lb, pr, n, !full)};
   return ednCache.L;
 }
-async function previewDN(p, n, pr, Lr, full, amt) {
+async function previewDN(p, n, pr, Lr, full, l, c4) {
   const key = n.join(), slot = ['dn', idOf(p), pr, Array.isArray(wbOf(p)) ? 'own' : key, full, Lca].join('|');
   let c = had(slot, key);
   if (!c) {                      // one run per image: refreshes during a run wait for it instead of starting another
@@ -231,11 +236,101 @@ async function previewDN(p, n, pr, Lr, full, amt) {
     c = keep(slot, key, {cam, job}, 2 * cam.byteLength); const mine = c;
     job.then(() => { $('#dnnote').title = `Runs on the ${DN.backendName() === 'webgpu' ? 'graphics card' : 'processor (slow)'}`; }, () => unkeep(slot, mine));
   }
-  return blend(c.cam, await c.job, amt);
+  return blend(c.cam, await c.job, l, c4);
 }
 $('#dn').addEventListener('change', () => { namePreview(); refresh(); });
-$('#up').addEventListener('change', () => { namePreview(); saveNote(); $('#upnote').textContent = $('#up').checked && !navigator.gpu ? 'Slow in this browser' : ''; });
-let dnT; $('#dnamt').addEventListener('input', () => { $('#dnout').value = $('#dnamt').value; namePreview(); if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 150); } });
+let upKind = '4ch';                                      // which upscaler: '4ch' = the F828's own decoder, 'std' = LiteRAWFormer
+const isoOf = p => +p.meta.iso || 64, decOn = () => $('#up').checked && upKind === '4ch', amt = id => +$('#' + id).value / 100;
+// Luma and chroma amounts, of the denoise at 8 MP and of the 4-channel upscale. Double-click: back to data-d.
+const AMTS = ['dnl', 'dnc', 'dnb', 'upl', 'upc', 'upb'], blAmt = () => decOn() ? amt('upb') : $('#dn').checked ? amt('dnb') : 0, dnAmt = () => decOn() ? [amt('upl'), amt('upc')] : $('#dn').checked ? [amt('dnl'), amt('dnc')] : [0, 0], dnOn = () => !decOn() && Math.max(...dnAmt()) > 0;
+const nr = () => { const [l, c] = dnAmt().map(v => Math.round(100 * v)), b = Math.round(100 * blAmt()); return 'nr' + (l === c ? l : l + 'c' + c) + (b ? 'b' + b : ''); };
+function upState() {                                    // the decoder denoises by itself
+  const on = decOn(); $('.uprow').classList.toggle('std', upKind !== '4ch');
+  for (const x of ['#dn', '#dnl', '#dnlout', '#dnc', '#dncout', '#dnb', '#dnbout']) $(x).disabled = on; $('#dnnote').textContent = on ? 'Set in Upscale 2×' : '';
+  $('#upnote').textContent = $('#up').checked && !navigator.gpu ? 'Slow in this browser' : '';
+}
+seg('#upseg', v => { upKind = v; upState(); refresh(); namePreview(); });
+$('#up').addEventListener('change', () => { upState(); refresh(); namePreview(); saveNote(); });
+let dnT, grT; const redo = () => { clearTimeout(grT); grT = setTimeout(CMP.update, 120); };
+function slReset(id) { const e = $('#' + id); e.value = e.dataset.d; e.dispatchEvent(new Event('input')); }
+for (const id of AMTS) { const e = $('#' + id), o = $(`#${id}out`);
+  e.addEventListener('input', () => { o.value = e.value; namePreview(); if (id[0] === 'u') redo(); else if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 150); } });
+  o.addEventListener('change', () => { e.value = Math.min(100, Math.max(0, +o.value || 0)); e.dispatchEvent(new Event('input')); }); e.addEventListener('dblclick', () => slReset(id)); }
+
+// ---- Before / after, 100 to 800 %: today's 8 MP picture enlarged | the 4-channel decoder (100 % = one 2x pixel per screen pixel). Only the part on screen is made.
+// Port of compare() in gui/server.py: cx, cy = the centre, 0..1 of the photo as shown; cw, ch = size in 2x pixels.
+async function compare(p, {cx, cy, cw, ch, warped, l, c, b}, still, say) {
+  const ca = wantCA(p), n = K.neutral(C, wbOf(p)), pj = C.projections.adobe, rot = p.rot, f = p.meta.focal, d = dec, Lf = await fullImg(p, ca, async t => { say(0.3, t); await tick(); }); if (!Lf || !still()) return null;
+  const W = Lf.w & ~1, H = Lf.h & ~1, a = K.asShot(pj, n), wb = pj.P.map(q => q.reduce((s, v, k) => s + v * n[k] / pj.n_ref[k], 0)), top = Math.max(...wb), A = pj.P.map((q, i) => q.map((v, k) => v / pj.n_ref[k] / a[i]));
+  let [x, y] = rot === 90 ? [cy, 1 - cx] : rot === 180 ? [1 - cx, 1 - cy] : rot === 270 ? [1 - cy, cx] : [cx, cy];      // back to the sensor's frame
+  if (warped && f) { const k = K.lensOf(C, f).k, X = (x - .5) * W, Y = (y - .5) * H, r2 = (X * X + Y * Y) / ((W / 2) ** 2 + (H / 2) ** 2), m = k[0] + r2 * (k[1] + r2 * (k[2] + r2 * k[3])); x = .5 + X * m / W; y = .5 + Y * m / H; }
+  if (rot % 180) [cw, ch] = [ch, cw]; const size = (v, s) => Math.min(s, Math.max(320, Math.min(1400, Math.floor((v + 3) / 4) * 2))), rw = size(cw, W), rh = size(ch, H), org = (v, s, r) => Math.floor(Math.min(s - r, Math.max(0, Math.round(v * s - r / 2))) / 2) * 2, x0 = org(x, W, rw), y0 = org(y, H, rh);
+  const M = D4.MARGIN(b), a0 = Math.max(0, y0 - M), b0 = Math.min(H, y0 + rh + M), c0 = Math.max(0, x0 - M), d0 = Math.min(W, x0 + rw + M), w = d0 - c0, h = b0 - a0, now = new Float32Array(w * h * 3);
+  for (let i = 0, o = 0; i < h; i++) for (let j = 0, s = ((a0 + i) * Lf.w + c0) * 4; j < w; j++, s += 4) for (let k = 0; k < 3; k++) now[o++] = A[k][0] * Lf.img[s] + A[k][1] * Lf.img[s + 1] + A[k][2] * Lf.img[s + 2] + A[k][3] * Lf.img[s + 3];
+  say(0.6, 'Upscaling…'); const after = await D4.decode(d, now.map(v => v / top), {x0: c0, y0: a0, w, h}, n, pj, {luma: l, chroma: c, blotch: b, iso: isoOf(p), blur: P.blur}); if (!still()) return null; for (let i = 0; i < after.length; i++) after[i] *= top;
+  let fr = null; if ($('#pf').checked) {
+    const slot = 'cmp|' + idOf(p) + '|' + ca, key = n.join(); let q = had(slot, key);
+    if (!q) { q = camOf(Lf, 'adobe', n).cam; await P.defringe(q, Lf.w, Lf.h, false, v => { if (still()) say(0.6 + 0.35 * v, 'Removing purple fringing…'); }); keep(slot, key, q, q.byteLength); if (!still()) return null; }
+    fr = new Float32Array(now.length); for (let i = 0, o = 0; i < h; i++) for (let j = 0, s = ((a0 + i) * Lf.w + c0) * 3; j < 3 * w; j++, s++, o++) { fr[o] = q[s] - now[o]; now[o] = q[s]; } }
+  const tw = 2 * rw, th = 2 * rh, buf = new Float32Array(2 * tw * th * 3), turn = rot % 180, ow = turn ? th : tw, oh = turn ? tw : th, B2 = D4.doubler(now, w, h, 3), F2 = fr && D4.doubler(fr, w, h), r1 = new Float32Array(6 * w), r2 = new Float32Array(6 * w);
+  for (let i = 0; i < th; i++) { const Y = 2 * (y0 - a0) + i; B2(Y, r1); if (F2) F2(Y, r2);
+    for (let j = 0; j < tw; j++) { const X = 2 * (x0 - c0) + j, s = (Y * 2 * w + X) * 3, [u, v] = rot === 90 ? [th - 1 - i, j] : rot === 180 ? [tw - 1 - j, th - 1 - i] : rot === 270 ? [i, tw - 1 - j] : [j, i], o = (v * ow + u) * 3, o2 = o + tw * th * 3;
+      for (let k = 0; k < 3; k++) { buf[o + k] = r1[3 * X + k]; buf[o2 + k] = F2 ? Math.max(0, after[s + k] + r2[3 * X + k]) : after[s + k]; } } }
+  x = (x0 + rw / 2) / W; y = (y0 + rh / 2) / H; [x, y] = rot === 90 ? [1 - y, x] : rot === 180 ? [1 - x, 1 - y] : rot === 270 ? [y, 1 - x] : [x, y];
+  return {cam: buf, n, w: ow, h: oh, x, y, W: 2 * (turn ? H : W), H: 2 * (turn ? W : H)};
+}
+let pairGL, pairCv = null;
+async function pairInit() { if (pairCv) return; pairCv = document.createElement('canvas'); pairGL = gpuOn ? await import('./gpu.js?v=66&pair') : null; if (pairGL && !pairGL.init(pairCv)) pairGL = null; }      // its own graphics context
+function pair(d) {                                       // before over after, in one picture so both get the same highlights
+  const Lp = {w: d.w, h: 2 * d.h}, prof = {look: $('#look').value, ev: +$('#ev').value, auto: false};
+  if (pairGL) pairGL.render(pairCv, C, Lp, 'adobe', d.n, 0, d.cam, prof); else { const r = K.render(C, Lp, 'adobe', d.n, null, 0, d.cam, prof); pairCv.width = Lp.w; pairCv.height = Lp.h; pairCv.getContext('2d').putImageData(r.image, 0, 0); }
+  return pairCv;
+}
+// c = the centre of the view, z = zoom; D = the part loaded, with its own centre, so moving inside it needs nothing new.
+const CMP = (() => {
+  const box = $('#cmp'), [ca, cb] = box.querySelectorAll('canvas'); let on = false, at = .5, c = null, z = 1, D = null, id = 0, grab = null;
+  const lim = (v, half) => half >= .5 ? .5 : Math.min(1 - half, Math.max(half, v)), clamp = v => Math.min(1, Math.max(0, v));
+  const span = () => { const r = box.getBoundingClientRect(), d = devicePixelRatio; return [r, r.width * d / z / D.W, r.height * d / z / D.H]; };      // the view as a share of the photo
+  function place() {
+    const r = box.getBoundingClientRect(), d = devicePixelRatio, k = z / d; box.style.setProperty('--at', at * r.width + 'px');
+    $('#zpct').textContent = Math.round(100 * z) + ' %'; document.querySelectorAll('#zoomctl button').forEach(b => b.classList.toggle('on', +b.dataset.z === z)); if (!D) return;
+    const [, w, h] = span(); if (!c.warped) c = {...c, x: lim(c.x, w / 2), y: lim(c.y, h / 2)};
+    const x = r.width / 2 + ((D.x - c.x) * D.W - D.w / 2) * k, y = r.height / 2 + ((D.y - c.y) * D.H - D.h / 2) * k;
+    for (const q of [ca, cb]) { q.style.transform = `translate(${x}px,${y}px) scale(${k})`; q.style.imageRendering = z >= 3 ? 'pixelated' : ''; } cb.style.clipPath = `inset(0 0 0 ${Math.max(0, (at * r.width - x) / k)}px)`;
+  }
+  function draw() { if (!D) return; const s = pair(D);
+    [ca, cb].forEach((k, i) => { k.width = D.w; k.height = D.h; k.getContext('2d').drawImage(s, 0, i * D.h, D.w, D.h, 0, 0, D.w, D.h); }); place(); }
+  const covers = () => { const [, w, h] = span(), ok = (v, half, m, size, full) => { const a = m - size / full / 2, b = m + size / full / 2, e = 3 / full; return v - half >= Math.min(a, b) - e && v + half <= b + e || size >= full - 2; }; return ok(c.x, w / 2, D.x, D.w, D.W) && ok(c.y, h / 2, D.y, D.h, D.H); };
+  async function update() {                              // new data when the view leaves the part loaded or a setting changed, else only redrawn (exposure, profile)
+    if (!on || cur < 0) return; const p = photos[cur], r = box.getBoundingClientRect(), d = devicePixelRatio, more = z > 1 ? 1.3 : 1;
+    const base = [idOf(p), K.neutral(C, wbOf(p)).join(), p.rot, $('#ca').checked, $('#pf').checked, amt('upl'), amt('upc'), amt('upb')].join('|');
+    place(); if (D && D.base === base && covers()) { id++; loadEnd(); return draw(); }
+    const me = ++id, still = () => me === id && on && photos[cur] === p; load(0.2, 'Before / after…');
+    try {
+      await pairInit(); const q = await compare(p, {cx: c.x, cy: c.y, cw: Math.round(r.width * d / z * more), ch: Math.round(r.height * d / z * more), warped: c.warped, l: amt('upl'), c: amt('upc'), b: amt('upb')}, still, (f, t) => { if (still()) load(f, t); });
+      if (!q || !still()) return; D = {...q, base}; if (c.warped) c = {x: D.x, y: D.y, warped: false}; draw(); if (!covers()) redo();
+    } catch (e) { if (me === id) { log('Before / after: ' + e.message, 'bad'); if (!D) close(); } } finally { if (me === id) loadEnd(); }
+  }
+  function zoom(v, px, py) {                             // the point under the pointer (or the middle) stays where it is
+    if (!on || !D) return; const r = box.getBoundingClientRect(), d = devicePixelRatio, X = px === undefined ? 0 : (px - r.left - r.width / 2) * d, Y = px === undefined ? 0 : (py - r.top - r.height / 2) * d;
+    v = Math.min(8, Math.max(1, v)); c = {...c, x: c.x + X * (1 / z - 1 / v) / D.W, y: c.y + Y * (1 / z - 1 / v) / D.H}; z = v; place(); redo();
+  }
+  function open() {
+    if (cur < 0 || !L || Lkey !== photos[cur] || view !== 'photo') return; const v = $('#view').getBoundingClientRect(), R = $('#prev').getBoundingClientRect();
+    c = {x: Z.fit ? .5 : clamp((v.left + v.width / 2 - R.left) / R.width), y: Z.fit ? .5 : clamp((v.top + v.height / 2 - R.top) / R.height), warped: $('#distort').checked}; z = Z.fit ? 1 : Math.min(8, Math.max(1, Z.r));
+    setPicking(false); on = true; D = null; at = .5; for (const q of [ca, cb]) q.width = q.height = 0; box.classList.add('on'); $('#cmpbtn').classList.add('prim'); update();
+  }
+  function close() { if (!on) return; on = false; id++; D = null; box.classList.remove('on'); $('#cmpbtn').classList.remove('prim'); loadEnd(); applyZ(); }
+  const move = (dx, dy) => { if (!D || c.warped) return; const d = devicePixelRatio; c = {...c, x: c.x - dx * d / z / D.W, y: c.y - dy * d / z / D.H}; place(); };
+  box.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); box.setPointerCapture(e.pointerId); const bar = e.target.classList.contains('bar'); grab = {bar, x: e.clientX, y: e.clientY}; box.classList.toggle('drag', !bar); });
+  box.addEventListener('pointermove', e => { if (!grab) return; if (grab.bar) { const r = box.getBoundingClientRect(); at = clamp((e.clientX - r.left) / r.width); place(); } else { move(e.clientX - grab.x, e.clientY - grab.y); grab.x = e.clientX; grab.y = e.clientY; } });
+  const drop = () => { if (!grab) return; const bar = grab.bar; grab = null; box.classList.remove('drag'); if (!bar) update(); };
+  box.addEventListener('pointerup', drop); box.addEventListener('pointercancel', drop);
+  box.addEventListener('wheel', e => { e.preventDefault(); e.stopPropagation(); if (e.ctrlKey) zoom(z * Math.exp(-e.deltaY * .01), e.clientX, e.clientY); else { move(-e.deltaX, -e.deltaY); redo(); } }, {passive: false});
+  new ResizeObserver(() => { if (on) { place(); redo(); } }).observe(box);
+  $('#cmpbtn').addEventListener('click', () => on ? close() : open());
+  return {open, close, update, zoom, get on() { return on; }, get z() { return z; }};
+})();
 
 function stats(p, n, pr) {
   const P = C.projections[pr], {T} = K.sceneFM(C, P, n), chips = (a, d) => '<span class="chips">' + a.map((v, i) => `<span style="color:var(--c${'RGBE'[i]})">${(+v).toFixed(d)}</span>`).join('') + '</span>';
@@ -303,6 +398,7 @@ function zoomTo(r, cx, cy) {     // keep the point under (cx, cy) (default: view
 }
 const step = d => { const r = curR(); return d > 0 ? LEVELS.find(l => l > r * 1.01) || 8 : [...LEVELS].reverse().find(l => l < r * 0.99) || fitR(); };
 $('#zoomctl').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !L) return; const z = b.dataset.z;
+  if (CMP.on) { if (+z >= 1) return CMP.zoom(+z); CMP.close(); }
   if (z === 'fit') zoom(true); else if (z === '+' || z === '-') zoomTo(step(z === '+' ? 1 : -1)); else zoomTo(+z); });
 $('#view').addEventListener('wheel', e => {
   if (!L || view !== 'photo') return; e.preventDefault();
@@ -313,7 +409,7 @@ $('#prev').addEventListener('dblclick', e => { if (Z.fit) zoomTo(1, e.clientX, e
 $('#prev').addEventListener('mousedown', e => { if (Z.fit) return; e.preventDefault(); drag = {x: e.clientX, y: e.clientY, tx: Z.tx, ty: Z.ty}; moved = false; $('#view').classList.add('drag'); });
 window.addEventListener('mousemove', e => { if (!drag) return; if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 3) moved = true; Z.tx = drag.tx + e.clientX - drag.x; Z.ty = drag.ty + e.clientY - drag.y; applyZ(); });
 window.addEventListener('mouseup', () => { drag = null; $('#view').classList.remove('drag'); });
-window.addEventListener('resize', () => applyZ());
+window.addEventListener('resize', () => { if (!CMP.on) applyZ(); });
 // white-balance picker: an explicit tool (button / W); clicks on the photo pick only while it is on
 let picking = false;
 function setPicking(on) { picking = !!on && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking); }
@@ -329,7 +425,7 @@ $('#prev').addEventListener('click', e => {
   const vr = $('#view').getBoundingClientRect(), m = $('#mark'); m.style.left = (e.clientX - vr.left) + 'px'; m.style.top = (e.clientY - vr.top) + 'px'; m.style.display = 'block';
   renderStrip(); refresh();
 });
-function rotate(d) { if (cur < 0) return; const p = photos[cur]; p.rot = (p.rot + d + 360) % 360; renderStrip(); zoom(true); refresh(); }
+function rotate(d) { if (cur < 0) return; const p = photos[cur]; p.rot = (p.rot + d + 360) % 360; CMP.close(); renderStrip(); zoom(true); refresh(); }
 $('#rotl').addEventListener('click', () => rotate(-90)); $('#rotr').addEventListener('click', () => rotate(90));
 
 // ---------- controls ----------
@@ -352,10 +448,10 @@ function opts(p) {
   const wb = wbOf(p);
   const lk = $('#look').value, lkName = lk === '' ? 'calibrated' : lk === 'lin' ? 'calibrated-linear' : C.looks[+lk].label.toLowerCase().replace(/ /g, '-');
   return {mode, proj: proj(), wb, half: $('#half').checked, distortion: $('#distort').checked, ca: $('#ca').checked,
-    defringe: $('#pf').checked, upscale: $('#up').checked, date: p.meta.dateExif || '', rotate: p.rot, name: p.name, look: lk,
+    defringe: $('#pf').checked, upscale: $('#up').checked, upscaler: decOn() ? D4.NAME : '', denoise: dnAmt()[0], chroma: dnAmt()[1], blotch: blAmt(), date: p.meta.dateExif || '', rotate: p.rot, name: p.name, look: lk,
     tokens: [mode, Array.isArray(wb) ? (p.tt ? p.tt.T + 'K' + (p.tt.tint ? (p.tt.tint > 0 ? '+' : '') + p.tt.tint : '') : 'grey') : wb, lkName,
       $('#distort').checked ? 'distort' : '', $('#ca').checked ? 'ca' : '', $('#pf').checked ? 'defringe' : '',
-      dnAmt() ? 'nr' + Math.round(dnAmt() * 100) : '', $('#up').checked ? 'x2' : ''].filter(Boolean)};
+      dnOn() || (!decOn() && blAmt()) ? nr() : '', decOn() ? 'x2-4ch-' + nr() : $('#up').checked ? 'x2' : ''].filter(Boolean)};
 }
 const fileName = (p, o = opts(p)) => p.name.replace(/\.srf$/i, '') + '_' + o.tokens.join('_') + '.dng';
 function namePreview() { $('#sel').title = cur >= 0 ? fileName(photos[cur]) : ''; }
@@ -368,6 +464,9 @@ document.addEventListener('keydown', e => {
   if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); wbPaste(); return; }
   if (e.key === 'w' || e.key === 'W') setPicking(!picking);
   if (e.key === 'Escape' && picking) setPicking(false);
+  if (view === 'photo' && (e.key === 'b' || e.key === 'B') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); CMP.on ? CMP.close() : CMP.open(); }
+  if (e.key === 'Escape' && CMP.on) CMP.close();
+  if (CMP.on && ['+', '=', '-', 'z', 'Z'].includes(e.key)) { e.preventDefault(); CMP.zoom(e.key === '-' ? CMP.z / 1.5 : /z/i.test(e.key) ? (CMP.z > 1 ? 1 : 2) : CMP.z * 1.5); return; }
   if (e.key === 'z' || e.key === 'Z') { if (Z.fit) zoomTo(1); else zoom(true); }
   if (e.key === '+' || e.key === '=') zoomTo(step(1)); if (e.key === '-' || e.key === '_') zoomTo(step(-1));
   if (e.key === 'i' || e.key === 'I') { infoMode = (infoMode + 1) % 3; localStorage.setItem('f828info', infoMode); showInfo(); }
@@ -393,39 +492,52 @@ async function chooseDest() {      // -> true when one was chosen
 }
 const got = new Set();             // downloads of this session: name + white balance + rotation (a page cannot look into Downloads)
 // Never an existing file: made with the same settings -> null (skip), else the first free name with a number
-async function freeName(dir, name, n, rot, date) {
+async function freeName(dir, name, n, rot, date, upscaler) {
   for (let i = 1; ; i++) {
     const nm = i > 1 ? name.replace(/\.dng$/, `-${i}.dng`) : name; let h;
     try { h = await dir.getFileHandle(nm); } catch (e) { if (e.name === 'NotFoundError') return nm; throw e; }
-    if (K.sameSettings(await (await h.getFile()).slice(0, 4 << 20).arrayBuffer(), n, rot, date)) return null;
+    if (K.sameSettings(await (await h.getFile()).slice(0, 4 << 20).arrayBuffer(), n, rot, date, upscaler)) return null;
   }
 }
-async function convertOne(p, o, dn, disk, root, say) {     // o, dn: the options when Save was pressed; disk: into the folder root, else a download; say(fraction, what) -> 'ok' | 'exists'
+async function convertOne(p, o, disk, root, say) {     // o: the options when Save was pressed; disk: into the folder root, else a download; say(fraction, what) -> 'ok' | 'exists'
   const n0 = K.neutral(C, o.wb); let name = fileName(p, o); const id = [name, n0.join(), o.rotate, p.file.lastModified].join('|');
   if (disk && !root) throw new Error('choose a folder first');
   let to = root; if (disk && subName()) to = await root.getDirectoryHandle(subName()).catch(e => { if (e.name === 'NotFoundError') return null; throw e; });      // made when there is something to save
-  if (disk) { const nm = !to ? name : await freeName(to, name, n0, o.rotate, o.date); if (!nm) { p.done = true; log(`${p.name}: already saved with these settings`); return 'exists'; } name = nm; }
+  if (disk) { const nm = !to ? name : await freeName(to, name, n0, o.rotate, o.date, o.upscaler); if (!nm) { p.done = true; log(`${p.name}: already saved with these settings`); return 'exists'; } name = nm; }
   else if (got.has(id)) { log(`${p.name}: already downloaded with these settings, skipped`); return 'exists'; }
   say(0.05, 'reading the raw'); await tick();
   const d = p === Lkey ? dec : Object.assign(decode(await p.file.arrayBuffer()), {focal: p.meta.focal});
-  const t = performance.now(); say(0.3, dn ? 'preparing the denoise' : 'converting'); await tick();
-  if (dn > 0) {
-    const n = n0; o.denoise = dn;
-    o.L = K.emeraldDN(C, o.half ? K.load4(d, true, o.ca ? C : null) : p === Lkey && Lfull && Lca === !!(o.ca && d.focal) ? Lfull : await P.full(d, o.ca), o.proj, n, o.half);
+  const n = n0, pj = C.projections[o.proj], four = !!o.upscaler, neural = !four && Math.max(o.denoise, o.chroma) > 0, t = performance.now(); say(0.3, neural ? 'preparing the denoise' : 'converting'); await tick();
+  const whole = async () => o.half ? K.load4(d, true, o.ca ? C : null) : p === Lkey && Lfull && Lca === !!(o.ca && d.focal) ? Lfull : await P.full(d, o.ca);
+  if (neural) {
+    o.L = K.emeraldDN(C, await whole(), o.proj, n, o.half);
     const {cam, M, a} = camOf(o.L, o.proj, n);
-    const dd = await DN.denoise(cam, o.L.w, o.L.h, M, o.denoise, (k, m) => say(0.3 + (o.upscale ? 0.1 : 0.5) * k / m, `denoising ${k} of ${m}`));
+    const dd = blend(cam, await DN.denoise(cam, o.L.w, o.L.h, M, 1, (k, m) => say(0.3 + (o.upscale ? 0.1 : 0.5) * k / m, `denoising ${k} of ${m}`)), o.denoise, o.chroma);
     for (let i = 0; i < dd.length; i++) dd[i] *= a[i % 3]; o.out3 = dd; await tick();
   }
-  const at = dn > 0 ? 0.8 : 0.35; let r;
-  if (o.upscale) {      // the DNG's 3 channels at full size, then 2x
-    const S = K.setup(C, o), a = S.asn, w = d.W, h = d.H, x = o.out3 || K.project3(C, p === Lkey && Lfull && Lca === !!(o.ca && d.focal) ? Lfull : await P.full(d, o.ca), o.proj);
-    if (o.defringe) { for (let i = 0; i < x.length; i++) x[i] /= a[i % 3]; await P.defringe(x, w, h, false, f => say(0.35 + 0.1 * f, 'removing purple fringing')); for (let i = 0; i < x.length; i++) x[i] *= a[i % 3]; }
-    o.out3 = o.L = null; const u = await DN.upscale(x, w, h, o.mode === 'bayer', S.p.peak, (k, m) => say(0.45 + 0.5 * k / m, `upscaling ${k} of ${m}`));
-    const W = 2 * w, H = 2 * h, st = Math.max(1, Math.floor(W / 256)), tl = []; let neg = 0;      // the small preview inside the DNG
-    for (let y = 0; y < H; y += st) for (let i = 0; i < W; i += st) for (let k = 0; k < 3; k++) tl.push(Math.max(0, x[((y >> 1) * w + (i >> 1)) * 3 + k] / a[k]));
-    for (let i = 0; i < x.length; i += 3) if (x[i] < 0 || x[i + 1] < 0 || x[i + 2] < 0) neg += 4;
-    r = K.finish(C, d, o, S, {q: u, tl: Float32Array.from(tl), neg, w: W, h: H});
-  } else r = await P.convert(d, o, f => say(at + (0.85 - at) * f, 'removing purple fringing'));
+  const at = neural ? 0.8 : 0.35; let r;
+  if (o.upscale || o.blotch > 0) {      // the DNG's 3 channels as a whole: fringing, then blotches (the 4-channel decoder has its own)
+    const S = K.setup(C, o), a = S.asn, Lw = o.L || await whole(), h = four ? Lw.h & ~1 : Lw.h, w = four ? Lw.w & ~1 : Lw.w; let x = o.out3 || K.project3(C, Lw, o.proj); o.L = null;
+    if (w < Lw.w) { const y = new Float32Array(w * h * 3); for (let i = 0; i < h; i++) y.set(x.subarray(i * Lw.w * 3, (i * Lw.w + w) * 3), i * w * 3); x = y; }      // the decoder works on whole 2x2 cells
+    let fr = four && o.defringe ? new Float32Array(x) : null;
+    for (let i = 0; i < x.length; i++) x[i] /= a[i % 3];
+    if (o.defringe) await P.defringe(x, w, h, o.half, f => say(0.35 + 0.1 * f, 'removing purple fringing'));
+    if (o.blotch > 0 && !four) { say(0.45, 'cleaning colour blotches'); await reduce(x, w, h, o.half, n, pj, o.blotch, isoOf(p), P.blur); }
+    for (let i = 0; i < x.length; i++) x[i] *= a[i % 3]; o.out3 = x; o.clean = true;
+    if (o.upscale) {
+      o.out3 = null; const W = 2 * w, H = 2 * h, st = Math.max(1, Math.floor(W / 256)), tl = []; let neg = 0, u;      // tl: the small preview inside the DNG
+      for (let y = 0; y < H; y += st) for (let i = 0; i < W; i += st) for (let k = 0; k < 3; k++) tl.push(Math.max(0, x[((y >> 1) * w + (i >> 1)) * 3 + k] / a[k]));
+      for (let i = 0; i < x.length; i += 3) if (x[i] < 0 || x[i + 1] < 0 || x[i + 2] < 0) neg += 4;
+      if (four) {                                        // from the raw itself; what the fringing step changed is carried over
+        const wb = pj.P.map(q => q.reduce((s, v, k) => s + v * n[k] / pj.n_ref[k], 0)); if (fr) for (let i = 0; i < x.length; i++) { const was = fr[i]; fr[i] = x[i] - was; x[i] = was; } for (let i = 0; i < x.length; i++) x[i] /= wb[i % 3];
+        const bayer = o.mode === 'bayer', v = await D4.decode(d, x, {w, h}, n, pj, {luma: o.denoise, chroma: o.chroma, blotch: o.blotch, iso: isoOf(p), bayer, blur: P.blur, progress: (k, m) => say(0.45 + 0.45 * k / m, `upscaling ${k} of ${m}`)});
+        u = new Uint16Array(v.length); const more = fr && D4.doubler(fr, w, h), row = new Float32Array(3 * W);
+        for (let y = 0, i = 0; y < H; y++) { if (more) more(y, row); for (let X = 0; X < W; X++) for (let c = bayer ? (y & 1) === (X & 1) ? 1 : y & 1 ? 2 : 0 : 0, e = bayer ? c + 1 : 3; c < e; c++, i++) u[i] = Math.round(Math.min(1, Math.max(0, (v[i] * wb[c] + row[3 * X + c]) / pj.peak)) * 65535); }
+      } else u = await DN.upscale(x, w, h, o.mode === 'bayer', pj.peak, (k, m) => say(0.45 + 0.5 * k / m, `upscaling ${k} of ${m}`));
+      r = K.finish(C, d, o, S, {q: u, tl: Float32Array.from(tl), neg, w: W, h: H});
+    }
+  }
+  if (!r) r = await P.convert(d, o, f => say(at + (0.85 - at) * f, 'removing purple fringing'));
   say(o.upscale ? 0.96 : 0.85, 'writing the file'); await tick();
   if (disk) { if (!to) to = await root.getDirectoryHandle(subName(), {create: true}); const fh = await to.getFileHandle(name, {create: true}); try { const w = await fh.createWritable(); await w.write(r.blob); await w.close(); } catch (e) { await to.removeEntry(name).catch(() => {}); throw e; } }
   else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); got.add(id); }
@@ -433,14 +545,14 @@ async function convertOne(p, o, dn, disk, root, say) {     // o, dn: the options
 }
 $('#sel').addEventListener('click', async () => {
   if (converting) return; if (dest === 'beside' && photos.some(p => p.sel && !p.dir) && !await chooseDest()) return;      // raws opened with Files: no folder known
-  const disk = dest !== 'download', rootOf = dest === 'folder' ? (d => () => d)(destDir) : p => p.dir, dn = dnAmt(), jobs = photos.filter(p => p.sel).map(p => [p, opts(p)]), N = jobs.length, errs = []; if (!N || converting) return;
+  const disk = dest !== 'download', rootOf = dest === 'folder' ? (d => () => d)(destDir) : p => p.dir, jobs = photos.filter(p => p.sel).map(p => [p, opts(p)]), N = jobs.length, errs = []; if (!N || converting) return;
   converting = true; stopSaving = false; renderStrip(); let ok = 0, old = 0, k = 0;
   try {
     if (disk) for (const d of new Set(jobs.map(([p]) => rootOf(p)).filter(Boolean)))
       if (await d.requestPermission({mode: 'readwrite'}) !== 'granted') { errs.push(`${d.name}: the browser was not allowed to save there`); log(errs[0], 'bad'); return; }
     for (const [p, o] of jobs) {
       if (stopSaving) break; k++; const say = (f, what) => cardSaving(k, N, p.name, f, what); say(0, 'starting');
-      try { await convertOne(p, o, dn, disk, rootOf(p), say) === 'ok' ? ok++ : old++; } catch (e) { errs.push(`${p.name}: ${e.message}`); log(`${p.name}: not saved, ${e.message}`, 'bad'); }
+      try { await convertOne(p, o, disk, rootOf(p), say) === 'ok' ? ok++ : old++; } catch (e) { errs.push(`${p.name}: ${e.message}`); log(`${p.name}: not saved, ${e.message}`, 'bad'); }
       renderStrip();
     }
   } finally {
@@ -453,12 +565,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=64')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=66')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=64')).json(); P.init(C);
+  C = await (await fetch('calib.json?v=66')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC
@@ -487,7 +599,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 // reset buttons: preview exposure, denoise
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
 $('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = false; $('#autoev').checked = true; fire('#autoev', 'change'); });   // back to the default: Auto
-$('#dnreset').addEventListener('click', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); $('#dn').checked = false; fire('#dn', 'change'); });
+$('#dnreset').addEventListener('click', () => { AMTS.forEach(slReset); $('#dn').checked = false; fire('#dn', 'change'); });
 
 // ---------- Temp / Tint (Lightroom-style), typed values, double-click resets, copy / paste white balance ----------
 const M0 = 500, M1 = 1e6 / 12000;                                  // the Temp slider is even in mired, like Lightroom's feel
@@ -526,12 +638,10 @@ function wbPaste() {
 $('#wbcopy').addEventListener('click', wbCopy); $('#wbpaste').addEventListener('click', wbPaste);
 // typed values (Enter or leaving the field applies; ↑ ↓ step)
 $('#evout').addEventListener('change', () => { const v = Math.min(6, Math.max(-4, +$('#evout').value || 0)); $('#ev').value = v; $('#auto').checked = false; $('#autoev').checked = false; refresh(); });
-$('#dnout').addEventListener('change', () => { const v = Math.min(100, Math.max(5, Math.round((+$('#dnout').value || 50) / 5) * 5)); $('#dnamt').value = v; fire('#dnamt', 'input'); });
 document.querySelectorAll('.num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') { el.blur(); } }));
 // double-click a slider's name to reset it (Lightroom)
 document.querySelectorAll('.slider > span').forEach(sp => sp.addEventListener('dblclick', () => {
   const id = sp.parentElement.querySelector('input[type=range]').id;
-  if (id === 'ev') $('#evreset').click(); else if (id === 'dnamt') { $('#dnamt').value = 50; fire('#dnamt', 'input'); } else wbReset();
+  if (id === 'ev') $('#evreset').click(); else if (AMTS.includes(id)) slReset(id); else wbReset();
 }));
 ['#temp', '#tint'].forEach(s => $(s).addEventListener('dblclick', wbReset));
-$('#dnamt').addEventListener('dblclick', () => { $('#dnamt').value = 50; fire('#dnamt', 'input'); });

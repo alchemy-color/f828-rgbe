@@ -1,14 +1,15 @@
 // The heavy work on all processor cores: the photo is cut into strips of rows, each done by a background worker (worker.js)
 // with enough rows around it that the cuts do not show. Without workers everything runs in the page, as before.
-import * as K from './convert.js?v=64';
-import {decode} from './srf.js?v=64';
+import * as K from './convert.js?v=66';
+import {decode} from './srf.js?v=66';
+import {gauss} from './blotch.js?v=66';
 
 const N = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
 let ws = null, C = null, id = 0; const queue = [];
 function lost() { const w = ws; ws = null; for (const x of w || []) { x.terminate(); if (x.job) x.job.no(new Error('worker')); } for (const j of queue.splice(0)) j.no(new Error('worker')); }
 export function init(calib) {
   C = calib;
-  try { ws = Array.from({length: N}, () => { const w = new Worker(new URL('./worker.js?v=64', import.meta.url), {type: 'module'}); w.postMessage({calib}); w.onerror = lost;
+  try { ws = Array.from({length: N}, () => { const w = new Worker(new URL('./worker.js?v=66', import.meta.url), {type: 'module'}); w.postMessage({calib}); w.onerror = lost;
     w.onmessage = ({data: m}) => { const j = w.job; if (!j || m.id !== j.id) return; if (m.step !== undefined) { j.step && j.step(m.step); return; } w.job = null; next(); m.error ? j.no(new Error(m.error)) : j.yes(m.out); }; return w; });
   } catch (e) { ws = null; }
 }
@@ -40,6 +41,8 @@ export async function defringe(cam, w, h, half, step) {
   } catch (e) { gone(e); for (const f of K.defringeSteps(cam, w, h, half)) { step(f); await new Promise(r => setTimeout(r, 0)); } }
   return cam;
 }
+// blotch.js gauss, in a worker
+export async function blur(a, w, h, sigma, cut) { try { return await run('blur', {a, w, h, sigma, cut}); } catch (e) { gone(e); return gauss(a, w, h, sigma, cut); } }
 // raw or denoised image -> DNG, as K.convert
 export async function convert(d, opt, step) {
   const o = {...opt, L: null, out3: null}, S = K.setup(C, opt); let out3 = opt.out3 || null, w = d.W, h = d.H;

@@ -47,14 +47,44 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   calibration, so presets and the temperature slider work in every app. The F828's own presets are matched; Temp and
   Tint sliders and a grey picker set your own, per photo, with copy / paste.
 - **Neural denoise (optional).** darktable's RawNIND model cleans the image before it is written, so the DNG
-  is clean in every app; fine texture the model smooths away is put back. Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
+  is clean in every app; fine texture the model smooths away is put back. Separate **Luma**, **Chroma** and **Blotches** sliders
+  (blotches: large soft patches of colour noise). Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
   AI **Denoise** (Enhance) on them, which Camera Raw greys out for the SRF (not on Linear 3ch DNGs either, which are
   already demosaiced).
-- **Upscale 2× (optional).** A raw super-resolution network (LiteRAWFormer) makes 32 MP DNGs, after denoise. It sharpens edges
-  without inventing texture, and colours stay as they were. About a minute a photo on a recent Mac; Bayer files grow to 65 MB.
+- **Upscale 2× (optional), made for this sensor.** The **4-channel** upscaler is a small network trained for the F828: it reads all
+  four raw colours and makes a clean 32 MP DNG in about 10 seconds. **Standard** is a general one (LiteRAWFormer), about a
+  minute. Bayer files grow to 65 MB. **Before / after** compares the 4-channel result with the 8 MP picture, up to 800 %.
 - **A simple app.** The preview runs on the graphics card, so sliders follow at once. Filmstrip, zoom, histogram, white
   balance picker, rotation, batch saving with progress, and file names that record every option. A visual **Help** page,
   and a **Tech** page with the sensor's curves, colour accuracy, dynamic range and lens measurements.
+
+## From four colours to three: what happens to the detail
+Turning four colours into three sounds like losing something. For detail it hardly is, if the pattern is read the right way:
+
+![The sensor's four-colour pattern, the green and emerald pixels that carry fine detail, and the RGB Bayer pattern of the DNG](results/emerald_detail.png "Left: the F828's 2x2 cell, emerald and red over blue and green. Middle: green and emerald form a checkerboard. Right: the DNG's ordinary RGB Bayer pattern")
+
+- **Emerald sits where a normal camera has its second green.** An ordinary Bayer cell is two greens, a red and a blue. Sony
+  replaced one green with emerald, so each colour is left with only a quarter of the pixels.
+- **Read one by one, the four planes are soft.** A plane with a quarter of the pixels can only draw half the resolution. Filled
+  in separately, about 56–59 % of the finest detail is left.
+- **Read together, green and emerald are nearly one plane.** Their peaks are only about 10 nm apart, so in fine detail they rise
+  and fall together; what differs is a slow offset that follows colour. Take that offset off and emerald becomes the missing green:
+  a checkerboard on half of the pixels, as in any Bayer camera. 99–102 % of the finest detail is back.
+- **Red and blue borrow it.** Only their *difference* to that sharp green is interpolated, so fine brightness detail reaches
+  all channels. Fine *colour* detail stays coarser, as in every Bayer camera.
+- **The mix itself costs no sharpness.** Four to three is a 3×4 matrix on each pixel, after the detail is in place. What it
+  costs is noise, because some channels are subtracted.
+- **The DNG's greens land on the sensor's green and emerald pixels.** Your raw app looks for detail in green, and finds it where
+  it was recorded.
+- **Where it stops.** Emerald isn't quite green: at hard edges between saturated colours the offset jumps and small errors can
+  show. Detail that the lens and the anti-alias filter blurred (roughly one pixel) was never in the raw.
+
+The 4-channel upscaler goes a step further. It reads the raw mosaic itself, all four colours before any mixing, and does
+demosaic, denoise and enlargement in one step, so it never has to repair an earlier step's guesses. On simulated F828 raws with
+a known answer it kept 44 % of the finest 32 MP detail, against 26 % for a general upscaler working on the finished picture.
+More in [TECHNICAL §3](docs/TECHNICAL.md#from-four-colours-to-three-detail).
+
+<img src="docs/img/upscale.jpg" width="820" alt="Two crops of the sample photo: 8 MP enlarged on the left, the 4-channel upscale on the right" title="The sample raw at 200 %: 8 MP enlarged (left) and the 4-channel upscale (right), default settings">
 
 ## Dynamic range
 
@@ -105,7 +135,7 @@ Figures: `scripts/emerald_figs.py`.
 
 ## Quick start
 **Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, select photos and press
-**Save**. The DNGs are the desktop app's (identical tags, pixels within 1/65535), neural denoise included (WebGPU, about 4 s a photo).
+**Save**. The DNGs are the desktop app's (identical tags, pixels within 1/65535), neural denoise and both upscalers included (WebGPU; denoise about 4 s a photo).
 - Defaults: **Real SOOC** profile (the camera's own JPEG look) and Auto exposure in the preview.
 - The preview shows the DNG through the chosen profile, as Camera Raw opens it. Its Exposure slider is preview only;
   white balance goes into the DNG as its As Shot (starting) value.
@@ -139,7 +169,8 @@ They apply to the converted DNGs, not to the original SRFs.
 python scripts/f828_to_3ch.py samples/DSC01867.SRF out.dng --mode bayer --wb asshot
 python scripts/f828_to_3ch.py in.SRF out.dng --mode linear --denoise 0.5 --rotate 90
 ```
-Neural denoise works out of the box: `requirements.txt` installs `onnxruntime`, and the model is in `docs/models/`. `--upscale` (2×) too.
+Neural denoise works out of the box: `requirements.txt` installs `onnxruntime`, and the model is in `docs/models/`. So do `--decoder` (4-channel 2×)
+and `--upscale` (the general one). `--chroma` and `--blotch` are the other two denoise sliders.
 
 More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the folder chooser uses macOS dialogs
 (elsewhere, type paths into `config.local.json`, see [config.example.json](config.example.json)).
@@ -148,7 +179,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | Path | What |
 |---|---|
 | `gui/` | the desktop app: `server.py` (local web server) + `index.html` |
-| `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `gpu.js`, `denoise.js`, `pool.js`, `worker.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, graphics-card preview, work shared by all processor cores, neural denoise (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
+| `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `gpu.js`, `denoise.js`, `decoder.js`, `blotch.js`, `pool.js`, `worker.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, graphics-card preview, work shared by all processor cores, neural denoise and upscaling (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
 | `docs/pages.js`, `docs/style.css`, `docs/help/` | Help, Tech and the design, shared by both apps |
 | `scripts/f828_to_3ch.py` | the converter (CLI and module) |
 | `scripts/demosaic.py` | the full-size demosaic |
@@ -157,7 +188,9 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `scripts/ssf_estimate.py` | spectral sensitivities estimated from the chart shots; optimised matrices per illuminant |
 | `scripts/chart_eval.py` | colour error on the charts (ΔE00) |
 | `scripts/neural_dn.py`, `get_model.py` | optional neural denoise |
-| `scripts/upscale.py` | optional 2× upscaling |
+| `scripts/decoder.py` | the 4-channel 2× upscaler (raw mosaic → 32 MP) |
+| `scripts/upscale.py` | the general 2× upscaler |
+| `scripts/blotch.py` | the Blotches slider: large-scale colour noise |
 | `scripts/emerald_dn.py` | experimental emerald-denoise projection |
 | `scripts/emerald_figs.py` | the emerald figures above |
 | `scripts/trace_lelong.py` | traces the only published F828 sensitivity curves (Lelong et al. 2008) |
@@ -193,7 +226,8 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 
 ## Licence
 Code, documents, chart measurements and sample raws: [MIT](LICENSE).
-The upscaling model is [LiteRAWFormer](https://github.com/Luciennnnnnn/LiteRAWFormer) (MIT), converted to ONNX.
+The 4-channel upscaling model (`docs/models/decoder_x2.onnx`) was trained for this project and is MIT too.
+The standard one is [LiteRAWFormer](https://github.com/Luciennnnnnn/LiteRAWFormer) (MIT), converted to ONNX.
 The neural denoise model is darktable's `rawdenoise-nind` (GPL-3.0, B. Brummer, UCLouvain): both apps use an
 unmodified copy of its linear variant in `docs/models/` (see [its notice](docs/models/README.md)); `get_model.py`
 downloads the original archive. The traced Lelong et al. 2008 curves are derived from a CC BY article (see

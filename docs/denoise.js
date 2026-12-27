@@ -13,6 +13,11 @@ function inv3(m) {
 }
 
 let ort = null, sess = null, backend = '';
+export async function load(url, force) {                 // for decoder.js -> {s: session, backend}
+  if (!ort) { ort = await import(ORT + 'ort.webgpu.min.mjs'); ort.env.wasm.wasmPaths = ORT; ort.env.logLevel = 'error'; }
+  const eps = force === 'wasm' || !navigator.gpu ? ['wasm'] : ['webgpu', 'wasm']; return {s: await ort.InferenceSession.create(url, {executionProviders: eps, graphOptimizationLevel: 'all'}), backend: eps[0]};
+}
+export const tensor = (a, dims) => new ort.Tensor('float32', a, dims);
 export const MODEL_URL = new URL('models/model_linear.onnx', import.meta.url).href;
 export const backendName = () => backend;
 
@@ -86,7 +91,8 @@ function keepDetail(x, d, W, H) {
 // cam: Float32 W*H*3 white-balanced camera values (white = 1,1,1); M: camera -> XYZ D50. Returns blended by amount (0..1).
 // one run at a time: onnxruntime crashes when two sessions or runs overlap (e.g. denoise toggled quickly)
 let queue = Promise.resolve();
-export function denoise(...args) { const r = queue.then(() => denoiseRun(...args)); queue = r.catch(() => {}); return r; }
+export const alone = f => { const r = queue.then(f); queue = r.catch(() => {}); return r; };
+export const denoise = (...args) => alone(() => denoiseRun(...args));
 async function denoiseRun(cam, W, H, M, amount, progress, url) {
   if (!(amount > 0)) return cam;
   const A = mm(mm(XYZ_2020, BRAD_D50_D65), M), Ai = inv3(A), N = W * H, rgb = new Float32Array(N * 3), G = [];
@@ -114,7 +120,7 @@ async function upSession(force) {
   upS = await ort.InferenceSession.create(UP_URL, {executionProviders: eps, graphOptimizationLevel: 'all'}); upBackend = eps[0]; return upS;
 }
 // x: Float32 W*H*3, the DNG's stored 3 channels -> its 16-bit pixels at 2x (Bayer: one value each, as the sensor G R / B G; else three)
-export function upscale(...args) { const r = queue.then(() => upscaleRun(...args)); queue = r.catch(() => {}); return r; }
+export const upscale = (...args) => alone(() => upscaleRun(...args));
 async function upscaleRun(x, W, H, bayer, peak, progress) {
   let s = await upSession(); const at = n => { const v = []; for (let i = 0; i <= n - UT; i += UT - 2 * UO) v.push(i); if (v[v.length - 1] !== n - UT) v.push(n - UT); return v; };
   const Hp = Math.max(UT, H + 2 * UO), Wp = Math.max(UT, W + 2 * UO), ys = at(Hp), xs = at(Wp), T2 = 2 * UT, P = UT * UT, Q = T2 * T2, W2 = 2 * W, H2 = 2 * H, ch = bayer ? 1 : 3, o2 = 2 * UO;
