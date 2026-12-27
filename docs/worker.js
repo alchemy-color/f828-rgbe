@@ -1,7 +1,7 @@
 // One background worker of pool.js: a strip of a photo, or a raw to open.
-import * as K from './convert.js?v=66';
-import {decode} from './srf.js?v=66';
-import {gauss} from './blotch.js?v=66';
+import * as K from './convert.js?v=67';
+import {decode} from './srf.js?v=67';
+import {gauss} from './blotch.js?v=67';
 let C = null;
 const ops = {
   blur({a, w, h, sigma, cut}) { const x = gauss(a, w, h, sigma, cut); return [x, [x.buffer]]; },

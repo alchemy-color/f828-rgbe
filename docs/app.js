@@ -1,11 +1,11 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=66';
-import * as K from './convert.js?v=66';
-import * as G from './gpu.js?v=66';
-import * as DN from './denoise.js?v=66';
-import * as P from './pool.js?v=66';
-import * as D4 from './decoder.js?v=66';
-import {blend, reduce} from './blotch.js?v=66';
+import {decode, readMeta, thumbBlob} from './srf.js?v=67';
+import * as K from './convert.js?v=67';
+import * as G from './gpu.js?v=67';
+import * as DN from './denoise.js?v=67';
+import * as P from './pool.js?v=67';
+import * as D4 from './decoder.js?v=67';
+import {blend, reduce} from './blotch.js?v=67';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -280,7 +280,7 @@ async function compare(p, {cx, cy, cw, ch, warped, l, c, b}, still, say) {
   return {cam: buf, n, w: ow, h: oh, x, y, W: 2 * (turn ? H : W), H: 2 * (turn ? W : H)};
 }
 let pairGL, pairCv = null;
-async function pairInit() { if (pairCv) return; pairCv = document.createElement('canvas'); pairGL = gpuOn ? await import('./gpu.js?v=66&pair') : null; if (pairGL && !pairGL.init(pairCv)) pairGL = null; }      // its own graphics context
+async function pairInit() { if (pairCv) return; pairCv = document.createElement('canvas'); pairGL = gpuOn ? await import('./gpu.js?v=67&pair') : null; if (pairGL && !pairGL.init(pairCv)) pairGL = null; }      // its own graphics context
 function pair(d) {                                       // before over after, in one picture so both get the same highlights
   const Lp = {w: d.w, h: 2 * d.h}, prof = {look: $('#look').value, ev: +$('#ev').value, auto: false};
   if (pairGL) pairGL.render(pairCv, C, Lp, 'adobe', d.n, 0, d.cam, prof); else { const r = K.render(C, Lp, 'adobe', d.n, null, 0, d.cam, prof); pairCv.width = Lp.w; pairCv.height = Lp.h; pairCv.getContext('2d').putImageData(r.image, 0, 0); }
@@ -565,12 +565,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=66')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=67')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=66')).json(); P.init(C);
+  C = await (await fetch('calib.json?v=67')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC

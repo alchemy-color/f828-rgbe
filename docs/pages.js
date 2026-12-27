@@ -4,7 +4,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', 
 const REPO = 'https://github.com/alchemy-color/f828-rgbe', COL = {R: '#e0564a', G: '#5cc45c', B: '#4f86e8', E: '#2fc6b0'}, NAME = {R: 'Red', G: 'Green', B: 'Blue', E: 'Emerald'};
 
 // ---------------------------------------------------------------- Help
-const cells = (p, n, on = 'RGBE') => `<span class="mosaic" style="--n:${n}">${Array.from({length: n * n}, (_, i) => { const y = Math.floor(i / n), x = i % n; const c = p[(y % 2) * 2 + x % 2]; return `<i style="background:${on.includes(c) ? COL[c] : 'rgba(255,255,255,.07)'}"></i>`; }).join('')}</span>`;
+const cells = (p, n, on = 'RGBE', abc = false) => `<span class="mosaic${abc ? ' abc' : ''}" style="--n:${n}">${Array.from({length: n * n}, (_, i) => { const y = Math.floor(i / n), x = i % n; const c = p[(y % 2) * 2 + x % 2]; return `<i style="background:${on.includes(c) ? COL[c] : 'rgba(255,255,255,.07)'}">${abc ? c : ''}</i>`; }).join('')}</span>`;
 const planes = '<span class="planes"><i style="background:#e0564a"></i><i style="background:#5cc45c"></i><i style="background:#4f86e8"></i></span>';
 const svg = (t, s) => `<svg viewBox="0 0 120 64" role="img" aria-label="${t}">${s}</svg>`;
 const grid = f => { let d = ''; for (let k = 0; k <= 4; k++) { const line = (h, o) => { let s = ''; for (let i = 0; i <= 12; i++) { const a = i / 6 - 1, b = k / 2 - 1, m = 1 - f * (a * a + b * b); s += (i ? 'L' : 'M') + ((h ? a : b) * 24 * m + o).toFixed(1) + ' ' + ((h ? b : a) * 24 * m + 32).toFixed(1); } return s; }; d += line(1, 28 + 0) + line(0, 28 + 0); } return d; };
@@ -22,7 +22,7 @@ function help(el, {web, base = '', dcp}) {
   el.innerHTML = `
   <section class="hero"><h1>Four colours in, three out</h1>
     <p>The F828's sensor sees red, green, blue and <b class="em">emerald</b>. Most apps only understand three.</p>
-    <div class="flow"><div>${cells('ERBG', 6)}<b>.SRF raw</b><span>red, green, blue, emerald</span></div>${ic('go')}<div>${planes}<b>Mixed and calibrated</b><span>for this camera</span></div>${ic('go')}<div>${cells('GRBG', 6)}<b>.DNG</b><span>standard RGB Bayer, for any raw app</span></div></div></section>
+    <div class="flow"><div>${cells('ERBG', 4, 'RGBE', true)}<b>.SRF raw</b><span>4 colours: R G B E</span></div>${ic('go')}<div>${planes}<b>Mixed and calibrated</b><span>for this camera</span></div>${ic('go')}<div>${cells('GRBG', 3, 'RGB', true)}<b>.DNG</b><span>3 colours: standard RGB Bayer</span></div></div></section>
 
   <div class="steps">
     <div>${ic('folder')}<b>1. Open</b><p>${web ? 'Drop raws on the page, or open a folder.' : 'Add a folder of raws with +.'}</p></div>
