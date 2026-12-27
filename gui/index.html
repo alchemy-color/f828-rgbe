@@ -277,16 +277,22 @@ function watch(cb) {                                    // follow a server job: 
   const job = `${Date.now()}-${++jobN}`, t = setInterval(async () => { try { const [f, what] = await (await fetch('/api/progress?job=' + job)).json(); if (what) cb(f, what); } catch (e) { /* the job itself reports */ } }, 180);
   return {job, stop: () => clearInterval(t)};
 }
-// Previews already fetched: the photos just seen and the next one, so moving through the filmstrip does not wait
-const seen = new Map(), KEEP = 6;
-function preview(key, job) {
-  let p = seen.get(key); seen.delete(key);
-  if (!p) { p = fetch(`/api/linear?${key}&job=${job}`).then(async r => r.ok ? {buf: await r.arrayBuffer(), w: +r.headers.get('X-W'), h: +r.headers.get('X-H'), dn: r.headers.get('X-DN') === '1',
-      n: r.headers.get('X-Neutral'), wb: r.headers.get('X-WB'), fullW: +r.headers.get('X-Full-W') || 0} : {error: (await r.json()).error});
-    p.then(x => { if (x.error || x.w > 1400) seen.delete(key); }, () => seen.delete(key)); }      // full-size ones are too big to keep
-  seen.set(key, p); while (seen.size > KEEP) seen.delete(seen.keys().next().value);
-  return p;
+// Previews already fetched, so a switch set back, a photo just seen or the next one shows at once. The least used go first
+// when they pass BUDGET. A slot is the key without a hand-set white balance: while a slider moves, only its last picture stays.
+const seen = new Map(), BUDGET = 400e6;                 // slot -> {key, p, ready, bytes}; 9 MB at Fit, 49 MB zoomed in, twice that with denoise
+const slotOf = key => key.replace(/&n=[^&]*/, '&n=');
+function cached(key) {                                  // a denoised one also holds the picture without denoise
+  for (const k of key.endsWith('&dn=0') ? [key, key.slice(0, -1) + '1'] : [key]) { const e = seen.get(slotOf(k)); if (e && e.key === k && (k === key || e.ready)) return e; }
 }
+function preview(key, job) {
+  let e = cached(key);
+  if (!e) { const drop = () => { if (seen.get(slotOf(key)) === e) seen.delete(slotOf(key)); };
+    const p = fetch(`/api/linear?${key}&job=${job}`).then(async r => r.ok ? {buf: await r.arrayBuffer(), w: +r.headers.get('X-W'), h: +r.headers.get('X-H'), dn: r.headers.get('X-DN') === '1',
+      n: r.headers.get('X-Neutral'), wb: r.headers.get('X-WB'), fullW: +r.headers.get('X-Full-W') || 0} : {error: (await r.json()).error});
+    e = {key, p, ready: false, bytes: 0}; p.then(x => { if (x.error) return drop(); e.ready = true; e.bytes = x.buf.byteLength; trim(); }, drop); }
+  const s = slotOf(e.key); seen.delete(s); seen.set(s, e); return e.p;
+}
+function trim() { let n = 0; for (const e of seen.values()) n += e.bytes; for (const [s, e] of seen) { if (n <= BUDGET || seen.size < 2) return; if (e.ready) { seen.delete(s); n -= e.bytes; } } }
 function keyOf(path, own, w) {                          // own = with the white balance chosen now (else as show() would set it for that photo)
   const wb = own ? wbParams(path) : picks[path] ? 'n=' + picks[path].join(',') : 'wb=' + (wbMode === 'pick' ? 'asshot' : wbMode);
   return `path=${encodeURIComponent(path)}&${wb}&proj=${$('#proj').value}&w=${w}&rot=${rotOf(path)}&distort=${$('#distort').checked ? 1 : 0}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}`;
@@ -309,9 +315,10 @@ async function refresh(_) {
   const pf = $('#pf').checked, key = keyOf(f.path, true, Z.fit ? 1400 : 4000);
   if (!lin || lin.key !== key || (want && !lin.dn)) {
     const id = ++reqId, fresh = !lin || lin.path !== f.path; $('#vmsg').textContent = ''; $('#view').classList.toggle('stale', fresh);
-    const w = watch((p, what) => { if (id === reqId) load(p, what + '…'); }); if (fresh || want || pf) load(0.03, 'Reading the raw…');
+    const k = `${key}&dn=${want ? 1 : 0}`, have = cached(k)?.ready;
+    const w = have ? {job: '', stop() {}} : watch((p, what) => { if (id === reqId) load(p, what + '…'); }); if (!have && (fresh || want || pf)) load(0.03, 'Reading the raw…');
     try {
-    const r = await preview(`${key}&dn=${want ? 1 : 0}`, w.job);
+    const r = await preview(k, w.job);
     if (id !== reqId) return;
     if (r.error) { $('#prev').style.display = 'none'; $('#vmsg').textContent = r.error; lin = null; return; }
     VIEW.set(r.buf, r.w, r.h, r.dn, r.n.split(',').map(Number));

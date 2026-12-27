@@ -127,7 +127,17 @@ def focal_of(path):
     return _focal[path]
 
 
-_dncache = {}
+_steps, STEPS_MAX = OrderedDict(), 600e6     # finished denoise and fringing pictures, so a change in a later step does not redo them
+def kept(key, make):
+    with _lock:
+        if key in _steps: _steps.move_to_end(key); return _steps[key]
+    a = make()                                   # read only from here on
+    with _lock:
+        _steps[key] = a; _steps.move_to_end(key)
+        while len(_steps) > 1 and sum(x.nbytes for x in _steps.values()) > STEPS_MAX: _steps.popitem(last=False)
+    return a
+
+
 PROG = {}                                    # job id -> [fraction, what is being done], read by the page's progress bars
 def prog(job, f, what):
     if job: PROG[job] = [round(f, 3), what]
@@ -146,27 +156,28 @@ def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, def
            full=False, step=lambda f, what: None, start=0.5):
     """The preview's data: the DNG's white-balanced 3 channels, plus the fully denoised version when asked for. The page
     draws them through the chosen profile (convert.js / gpu.js, shared with the online app)."""
-    cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n)
+    n = np.asarray(n, float); cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n)
     wbi = wb_img(img, n, proj) if (proj or '').startswith('edn-') else None
     def mul(A, x, dtype=np.float32):                       # matrix on every pixel; x None = the white-balanced raw
         out = np.empty(img.shape[:2] + (3,), dtype)
         def go(i, j): out[i:j] = np.einsum('ij,hwj->hwi', A, x[i:j] if x is not None else wbi[i:j] if wbi is not None else img[i:j] / n)
         par.rows(go, len(img)); return out
     toc = np.linalg.inv(M)                                 # XYZ -> the DNG's white-balanced 3 channels
-    def finish(c, a=start, b=0.9):                         # a..b: its part of the progress bar; defringe as in the DNG's pixels, then its distortion opcode
+    k0 = (key, n.tobytes(), proj, img.shape)
+    def finish(what, make, a=start, b=0.9):                         # a..b: its part of the progress bar; defringe as in the DNG's pixels, then its distortion opcode
         if defringe:
             tell = lambda f: step(a + (b - a) * f, 'Removing purple fringing'); tell(0)
-            c = F.defringe3(c, half=not full, step=tell)
+            c = kept(('fringe', what) + k0, lambda: F.defringe3(make(), half=not full, step=tell))
+        else: c = make()
         return _fit(L.warp_preview(c, focal) if focal else c, width, rot)
     den = None; mid = start
     if want_dn:
         import neural_dn
-        k = (key, tuple(np.round(n, 5)), proj, img.shape)
-        if k not in _dncache:
-            _dncache.clear(); _dncache[k] = neural_dn.denoise(mul(Mr, None), np.eye(3), 1.0, lambda i, m: step(start + (0.7 - start if defringe else 0.9 - start) * i / m, f'Denoising {i} of {m}'))
-            mid = 0.7
-        den = finish(mul(toc, _dncache[k]), mid, (mid + 0.9) / 2); mid = (mid + 0.9) / 2
-    return finish(mul(toc @ Mr, None), mid), den
+        k = ('dn', key, tuple(np.round(n, 5)), proj, img.shape); had = k in _steps
+        dn = kept(k, lambda: neural_dn.denoise(mul(Mr, None), np.eye(3), 1.0, lambda i, m: step(start + (0.7 - start if defringe else 0.9 - start) * i / m, f'Denoising {i} of {m}')))
+        if not had: mid = 0.7
+        den = finish('dn', lambda: mul(toc, dn), mid, (mid + 0.9) / 2); mid = (mid + 0.9) / 2
+    return finish('base', lambda: mul(toc @ Mr, None), mid), den
 
 
 _exif = {}

@@ -1,9 +1,9 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=63';
-import * as K from './convert.js?v=63';
-import * as G from './gpu.js?v=63';
-import * as DN from './denoise.js?v=63';
-import * as P from './pool.js?v=63';
+import {decode, readMeta, thumbBlob} from './srf.js?v=64';
+import * as K from './convert.js?v=64';
+import * as G from './gpu.js?v=64';
+import * as DN from './denoise.js?v=64';
+import * as P from './pool.js?v=64';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -13,14 +13,24 @@ let destDir = null;                                       // the chosen folder's
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 let C = null, photos = [], cur = -1, wbMode = 'asshot', mode = 'bayer', view = 'photo', infoMode = +(localStorage.getItem('f828info') ?? 1);
 let Lca = null, L = null, Lkey = null, dec = null, Lfull = null;   // current photo's decoded raw, half image, full image (when zoomed)
-const opened = new Map(), KEEP = 4;                      // photos already decoded: the ones just seen and the next one
-let going = 1, fullJob = null;                           // direction last moved in; the full-size image being made
+const opened = new Map(), KEEP = 5;                      // photos already decoded, per CA setting: the ones just seen and the next one
+let going = 1;                                           // direction last moved in
+// Finished preview steps (full-size image, denoise, fringing + distortion), so a switch set back shows at once: slot -> {key, val, bytes}.
+// The least used go first when they pass BUDGET. A slot holds one picture: while a slider moves, only its last one stays.
+const steps = new Map(), BUDGET = matchMedia('(pointer: coarse)').matches ? 150e6 : navigator.deviceMemory >= 8 ? 900e6 : 500e6, ids = new WeakMap(); let idN = 0;
+const idOf = p => { if (!ids.has(p)) ids.set(p, ++idN); return ids.get(p); };
+function had(slot, key) { const e = steps.get(slot); if (!e || e.key !== key) return; steps.delete(slot); steps.set(slot, e); return e.val; }
+function keep(slot, key, val, bytes) {
+  steps.delete(slot); steps.set(slot, {key, val, bytes}); let n = 0; for (const e of steps.values()) n += e.bytes;
+  for (const [s, e] of steps) { if (n <= BUDGET || steps.size < 2) break; steps.delete(s); n -= e.bytes; } return val;
+}
+const unkeep = (slot, val) => { if (steps.get(slot)?.val === val) steps.delete(slot); };
 function open(p, ca) {
-  let o = opened.get(p); opened.delete(p); if (!o || o.ca !== ca) { o = {ca, job: P.open(p.file, p.meta.focal, ca)}; o.job.then(() => { o.ready = true; }, () => { if (opened.get(p) === o) opened.delete(p); }); }
-  opened.set(p, o); while (opened.size > KEEP) opened.delete(opened.keys().next().value); return o;
+  const k = idOf(p) + '|' + ca; let o = opened.get(k); opened.delete(k); if (!o) { o = {ca, job: P.open(p.file, p.meta.focal, ca)}; o.job.then(() => { o.ready = true; }, () => { if (opened.get(k) === o) opened.delete(k); }); }
+  opened.set(k, o); while (opened.size > KEEP) opened.delete(opened.keys().next().value); return o;
 }
 const wantCA = p => !!($('#ca').checked && p.meta.focal);      // CA is corrected while the raw is read
-function ahead() { const p = photos[cur + going]; if (p && !converting && !opened.has(p)) { const now = photos[cur]; open(p, wantCA(p)).job.catch(() => {}); if (opened.has(now)) open(now, opened.get(now).ca); } }
+function ahead() { const p = photos[cur + going]; const has = q => opened.has(idOf(q) + '|' + wantCA(q)); if (p && !converting && !has(p)) { const now = photos[cur]; open(p, wantCA(p)).job.catch(() => {}); if (has(now)) open(now, wantCA(now)); } }
 
 // ---------- loading ----------
 // list: File, or {file, dir} with the folder's handle (Open folder…), which is what lets a DNG be saved next to its raw
@@ -145,7 +155,7 @@ async function show(i) {
 let liveBusy = false, livePending = false;
 function live(ms) { if (!gpuOn) return setTimeout(refresh, ms); livePending = true; if (!liveBusy) liveRun(); }
 async function liveRun() { liveBusy = true; while (livePending) { livePending = false; await new Promise(r => requestAnimationFrame(r)); await refresh(); } liveBusy = false; }
-let refreshN = 0, pfCache = {p: null, key: '', cam: null};   // the last defringed preview image: exposure and profile changes reuse it
+let refreshN = 0;
 async function refresh() {
   if (cur < 0) return; const p = photos[cur], my = ++refreshN;
   let from = 0; const fresh = Lkey !== p, step = async (f, t) => { from = f; load(f, t); await tick(); };
@@ -154,28 +164,30 @@ async function refresh() {
     if (Lkey !== p || Lca !== ca) {
       const o = open(p, ca); if (!o.ready) { if (fresh) $('#view').classList.add('stale'); await step(0.3, 'Decoding…'); }
       const r = await o.job; if (photos[cur] !== p || wantCA(p) !== ca) return;
-      if (Lkey !== p || Lca !== ca) { dec = r.dec; L = r.L; Lfull = fullJob = null; Lkey = p; Lca = ca; }
+      if (Lkey !== p || Lca !== ca) { dec = r.dec; L = r.L; Lfull = null; Lkey = p; Lca = ca; }
     }
-    if (wantFull() && !Lfull) { await step(0.7, 'Full resolution…'); if (photos[cur] !== p || Lkey !== p || Lca !== ca) return;
-      const job = fullJob = fullJob || P.full(dec, ca), f = await job; if (fullJob !== job) return; Lfull = f; }
+    if (wantFull() && !Lfull) {
+      const slot = 'full|' + idOf(p) + '|' + ca; let e = had(slot, slot);
+      if (!e?.ready) { await step(0.7, 'Full resolution…'); if (photos[cur] !== p || Lkey !== p || Lca !== ca) return; e = had(slot, slot); }
+      if (!e) { const d = dec; e = {job: P.full(d, ca)}; keep(slot, slot, e, d.W * d.H * 16); const mine = e; e.job.then(() => { mine.ready = true; }, () => unkeep(slot, mine)); }
+      const f = await e.job; if (photos[cur] !== p || Lkey !== p || Lca !== ca) return; Lfull = f; }
   } catch (e) { loadEnd(); $('#view').classList.remove('stale'); $('#prev').style.display = 'none'; log(`${p.name}: ${e.message}`, 'bad'); return; }
   const full = wantFull(), Lb = full ? Lfull : L;
   const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : (+$('#ev').value);
-  let cam = null; const Lr = ednL(p, n, pr, Lb, full);
-  if (dnAmt() > 0) { try { cam = await previewDN(p, n, pr, Lr, full); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (cur < 0 || photos[cur] !== p) return; }
-  const warp = $('#distort').checked && p.meta.focal;
-  if ($('#pf').checked || warp) {
-    const pf = $('#pf').checked, key = [pr, n.join(), full, Lca, dnAmt(), !!warp].join('|');
-    if (pf && pfCache.p === p && pfCache.key === key) cam = pfCache.cam;
-    else {
-      if (!cam) cam = camOf(Lr, pr, n).cam;
+  const warp = $('#distort').checked && p.meta.focal, pf = $('#pf').checked, amt = dnAmt(), own = Array.isArray(wbOf(p)) ? 'own' : n.join();
+  const fxSlot = ['fx', idOf(p), pr, own, full, Lca, amt > 0, pf, !!warp].join('|'), fxKey = n.join() + '|' + amt;
+  const Lr = ednL(p, n, pr, Lb, full); let cam = had(fxSlot, fxKey) || null, done = !!cam;
+  if (!done && amt > 0) { try { cam = await previewDN(p, n, pr, Lr, full, amt); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (refreshN !== my || photos[cur] !== p) return; }
+  if (!done && (pf || warp)) {
+    const dnOk = !!cam || !amt; if (!cam) cam = camOf(Lr, pr, n).cam;
+    {
       if (pf) {
         const say = async f => { load(from + (1 - from) * f, 'Removing purple fringing…'); await tick(); return refreshN === my && photos[cur] === p; };
         if (!await say(0)) return;                      // a newer refresh has taken over
         await P.defringe(cam, Lr.w, Lr.h, !full, f => { if (refreshN === my) load(from + (1 - from) * f, 'Removing purple fringing…'); }); if (refreshN !== my || photos[cur] !== p) return;
       }
       if (warp) K.lensWarpRGB(cam, Lr.w, Lr.h, p.meta.focal, C);
-      if (pf) pfCache = {p, key, cam};
+      if (dnOk) keep(fxSlot, fxKey, cam, cam.byteLength);
     }
   }
   const aev = $('#autoev').checked, prof = {look: $('#look').value, ev: ($('#auto').checked || aev ? 0 : +$('#ev').value), auto: aev};   // as Camera Raw opens the DNG
@@ -197,12 +209,11 @@ async function refresh() {
 const gpuOn = !/[?&]cpu\b/.test(location.search) && G.init($('#prev'));
 // ---------- neural denoise ----------
 const dnAmt = () => $('#dn').checked ? +$('#dnamt').value / 100 : 0;
-let dnCache = {key: null, cam: null, job: null};
 function camOf(L, pr, n) {      // white-balanced 3ch image + its ForwardMatrix
   const P = C.projections[pr], out = K.project3(C, L, pr), a = K.asShot(P, n), {FM} = K.sceneFM(C, P, n);
   for (let i = 0; i < out.length; i++) out[i] /= a[i % 3]; return {cam: out, M: FM, a};
 }
-const blend = (o, d, t) => { if (t >= 1) return d; const r = new Float32Array(o.length); for (let i = 0; i < o.length; i++) r[i] = o[i] + t * (d[i] - o[i]); return r; };
+const blend = (o, d, t) => { if (t >= 1) return d.slice(); const r = new Float32Array(o.length); for (let i = 0; i < o.length; i++) r[i] = o[i] + t * (d[i] - o[i]); return r; };
 let ednCache = {key: null, L: null};
 function ednL(p, n, pr, Lb, full) {   // preview image with the emerald direction smoothed (edn- projections only)
   if (!pr.startsWith('edn-')) return Lb;
@@ -210,17 +221,17 @@ function ednL(p, n, pr, Lb, full) {   // preview image with the emerald directio
   if (ednCache.key !== key) ednCache = {key, L: K.emeraldDN(C, Lb, pr, n, !full)};
   return ednCache.L;
 }
-async function previewDN(p, n, pr, Lr, full) {
-  const key = [p.name, cur, pr, n.join(), full, Lca].join('|');
-  if (dnCache.key !== key) {     // one run per image: refreshes during a run wait for it instead of starting another
+async function previewDN(p, n, pr, Lr, full, amt) {
+  const key = n.join(), slot = ['dn', idOf(p), pr, Array.isArray(wbOf(p)) ? 'own' : key, full, Lca].join('|');
+  let c = had(slot, key);
+  if (!c) {                      // one run per image: refreshes during a run wait for it instead of starting another
     const {cam, M} = camOf(Lr, pr, n);
     load(0.05, 'Loading the denoiser…');
     const job = DN.denoise(cam, Lr.w, Lr.h, M, 1, (k, m) => { if (photos[cur] === p) load(k / m, `Denoising ${k} of ${m}…`); });
-    dnCache = {key, cam, job};
-    job.then(() => { $('#dnnote').title = `Runs on the ${DN.backendName() === 'webgpu' ? 'graphics card' : 'processor (slow)'}`; },
-             () => { if (dnCache.job === job) dnCache = {key: null}; });
+    c = keep(slot, key, {cam, job}, 2 * cam.byteLength); const mine = c;
+    job.then(() => { $('#dnnote').title = `Runs on the ${DN.backendName() === 'webgpu' ? 'graphics card' : 'processor (slow)'}`; }, () => unkeep(slot, mine));
   }
-  const c = dnCache; return blend(c.cam, await c.job, dnAmt());
+  return blend(c.cam, await c.job, amt);
 }
 $('#dn').addEventListener('change', () => { namePreview(); refresh(); });
 $('#up').addEventListener('change', () => { namePreview(); saveNote(); $('#upnote').textContent = $('#up').checked && !navigator.gpu ? 'Slow in this browser' : ''; });
@@ -442,12 +453,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=63')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=64')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=63')).json(); P.init(C);
+  C = await (await fetch('calib.json?v=64')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC
