@@ -53,7 +53,8 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   already demosaiced).
 - **Upscale 2× (optional), made for this sensor.** The **4-channel** upscaler is a small network trained for the F828: it reads all
   four raw colours and makes a clean 32 MP DNG in about 10 seconds. **Standard** is a general one (LiteRAWFormer), about a
-  minute. Bayer files grow to 65 MB. **Before / after** compares the 4-channel result with the 8 MP picture, up to 800 %.
+  minute. Bayer files grow to 65 MB. **Before / after** compares the plain 8 MP picture with
+  your denoise and upscale settings, up to 800 %; a tag shows which side is 1× and which is 2×.
 - **A simple app.** The preview runs on the graphics card, so sliders follow at once. Filmstrip, zoom, histogram, white
   balance picker, rotation, batch saving with progress, and file names that record every option. A visual **Help** page,
   and a **Tech** page with the sensor's curves, colour accuracy, dynamic range and lens measurements.

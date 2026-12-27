@@ -46,7 +46,7 @@ function help(el, {web, base = '', dcp}) {
     <div>${FIX.pf}<b>Purple fringing</b><p>Removes violet halos next to bright areas. Works in every app.</p></div>
     <div>${FIX.dist}<b>Distortion</b><p>Straightens lines. Camera Raw and Lightroom apply it.</p></div>
     <div>${FIX.dn}<b>Denoise</b><p><b>Luma</b> for grain, <b>Chroma</b> for colour noise, <b>Blotches</b> for large colour patches. Leave it off to use Lightroom's own.</p></div>
-    <div>${FIX.up}<b>Upscale 2×</b><p>32 MP instead of 8. <b>4-channel</b> is made for the F828 and denoises too, <b>Standard</b> is general and slower. See it with <b>Before / after</b>.</p></div></div>
+    <div>${FIX.up}<b>Upscale 2×</b><p>32 MP instead of 8. <b>4-channel</b> is made for the F828 and denoises too, <b>Standard</b> is general and slower. The preview is 1×: see 2× in <b>Before / after</b>.</p></div></div>
 
   <h2>Bayer or Linear</h2>
   <div class="tiles two"><div class="side">${cells('GRBG', 4)}<div><b>Bayer</b><p>Opens nearly everywhere, Resolve included. About 16 MB.</p></div></div>

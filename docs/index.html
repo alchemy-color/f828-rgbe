@@ -6,14 +6,16 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=67">
+<link rel="stylesheet" href="style.css?v=68">
 <style>
   .uprow { display:none; } .grp:has(#up:checked) .uprow { display:block; } .uprow .seg { margin:4px 0 2px; } .uprow.std #updnrow, .grp:has(#dn:disabled) .dnrow { display:none !important; } #updnrow h4 { margin:8px 0 0; font-size:12px; font-weight:400; color:var(--dim); }
   #cmp { position:absolute; inset:0; z-index:4; display:none; background:#161618; overflow:hidden; cursor:grab; touch-action:none; } #cmp.on { display:block; } #cmp.drag { cursor:grabbing; }
   #cmp canvas { position:absolute; left:0; top:0; transform-origin:0 0; } #cmp canvas + canvas { clip-path:inset(0 0 0 var(--at)); }
   #cmp .bar { position:absolute; top:0; bottom:0; width:32px; margin-left:-16px; left:var(--at); cursor:ew-resize; } #cmp .bar::before { content:''; position:absolute; left:15px; top:0; bottom:0; width:2px; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.6); }
   #cmp .bar::after { content:'‹ ›'; position:absolute; top:50%; left:0; width:32px; height:32px; margin-top:-16px; border-radius:50%; background:#fff; color:#222; font:600 15px/30px system-ui; text-align:center; box-shadow:0 1px 6px rgba(0,0,0,.5); }
-  #cmp .lb { position:absolute; bottom:10px; padding:4px 11px; border-radius:12px; background:rgba(30,30,33,.85); color:#f2f2f3; font-size:12px; pointer-events:none; } #cmp .lb.a { left:10px; } #cmp .lb.b { right:10px; }
+  #view .lb b { font-weight:700; margin-right:3px; } #view .lb.x2 b, #view .lb .x2 { color:var(--acc); } #xtag { left:10px; z-index:3; } #xtag:empty, #cmp .lb:empty { display:none; }
+  #view:has(#prev[style*='none']) #xtag { display:none; }
+  #xtag, #cmp .lb { position:absolute; bottom:10px; padding:4px 11px; border-radius:12px; background:rgba(30,30,33,.85); color:#f2f2f3; font-size:12px; pointer-events:none; } #cmp .lb.a { left:10px; } #cmp .lb.b { right:10px; }
   @media (max-width:760px) { #zoomctl [data-z='0.5'], #zoomctl [data-z='4'] { display:none; } }
   #view #prev { position:absolute; left:0; top:0; max-width:none; max-height:none; transform-origin:0 0; }
 </style>
@@ -36,7 +38,7 @@
     <div id="drop" class="empty"><svg class="i"><use href="#i-photos"/></svg><b>Drop F828 raws here</b>
       <div class="row"><button class="btn prim" id="openbtn">Open files</button><button class="btn" id="openfolder">Open folder</button></div>
       <button class="link" id="samplebtn" title="17 MB, from GitHub">Try a sample photo</button><span class="fine">Your photos never leave this computer</span></div>
-    <div id="view"><canvas id="prev" style="display:none"></canvas><div id="mark"></div><div id="cmp"><canvas></canvas><canvas></canvas><div class="bar"></div><span class="lb a">8 MP, enlarged</span><span class="lb b">4-channel 2×</span></div></div>
+    <div id="view"><canvas id="prev" style="display:none"></canvas><div id="mark"></div><span class="lb" id="xtag"></span><div id="cmp"><canvas></canvas><canvas></canvas><div class="bar"></div><span class="lb a"><b>1×</b> 8 MP</span><span class="lb b"></span></div></div>
     <div id="capt" class="pill">Click something grey or white</div>
     <div id="info"></div>
     <div id="load" aria-hidden="true"><div class="tr"><i></i></div><span></span></div>
@@ -47,7 +49,7 @@
   </div>
   <div class="toolbar">
     <div class="seg" id="zoomctl"><button data-z="fit" class="on" title="Fit (Z)">Fit</button><button data-z="0.5" title="50 %">50</button><button data-z="1" title="100 % (Z)">100</button><button data-z="2" title="200 %">200</button><button data-z="4" title="400 %">400</button></div><span id="zpct"></span>
-    <button class="btn" id="cmpbtn" title="Compare the 4-channel upscale at 100 % or closer (B)">Before / after</button>
+    <button class="btn" id="cmpbtn" title="Plain 8 MP against your denoise and upscale, at 100 % or closer (B)">Before / after</button>
     <button class="ib" id="rotl" title="Rotate left ([)" aria-label="Rotate left ([)"><svg class="i"><use href="#i-rotl"/></svg></button><button class="ib" id="rotr" title="Rotate right (])" aria-label="Rotate right (])"><svg class="i"><use href="#i-rotr"/></svg></button><button class="ib" id="infobtn" title="Photo info (I)" aria-label="Photo info (I)"><svg class="i"><use href="#i-info"/></svg></button>
   </div>
 </main>
@@ -87,7 +89,7 @@
   <div class="stripbar"><b id="where">Photos</b><span class="dim" id="nshown"></span><span class="grow"></span><span id="nsel"></span><button class="link" id="selall">Select all</button><button class="link" id="selnone">Clear</button></div>
   <div id="list"></div>
 </footer>
-<script src="pages.js?v=67"></script>
-<script type="module" src="app.js?v=67"></script>
+<script src="pages.js?v=68"></script>
+<script type="module" src="app.js?v=68"></script>
 </body>
 </html>
