@@ -1,7 +1,7 @@
 // Luma / chroma split and the Blotches slider: port of scripts/neural_dn.py blend and scripts/blotch.py (explained there).
 export const LUM = [0.25, 0.65, 0.1];                     // brightness of the white-balanced 3 channels
-const FULL = 7200, READ = 6.3, SIG = [1, 2, 4, 8, 16], BETA = [.0203, .0077, .0022, .00057];
-export const RAW = [1, 1, 1, 1], DECODED = [.11, .22, .5, .8];
+const SIG = [1, 2, 4, 8, 16], BETA = [.0203, .0077, .0022, .00057];
+export const RAW = [1, 1, 1, 1], DECODED = [.06, .14, .38, .7];
 
 // a -> b: the change in brightness (the same on all three channels) by l, the rest by c
 export function blend(a, b, l, c) {
@@ -20,10 +20,10 @@ export function gauss(a, w, h, sigma, cut) {
   return out;
 }
 // lo: the picture in 2x2 sensor pixels (w x h x 3, white-balanced) -> what to add to its red and blue, two planes.
-// p: C.projections[...]; white: the value a clipped neutral has in lo; blur: gauss, or the workers' (pool.js)
-export async function lumps(lo, w, h, n, p, amount, iso, left, white, blur) {
+// p: C.projections[...]; [full, read]: decoder.js noise() at the photo's ISO; white: the value a clipped neutral has in lo; blur: gauss, or the workers' (pool.js)
+export async function lumps(lo, w, h, n, p, amount, [full, read], left, white, blur) {
   const N = w * h, wb = p.P.map(r => r.reduce((s, v, k) => s + v * n[k] / p.n_ref[k], 0)), A = p.P.map((r, i) => r.map((v, k) => v / p.n_ref[k] / wb[i])), m = [0, 1, 2, 3].map(k => LUM.reduce((s, v, i) => s + v * A[i][k], 0));
-  const q = m.map((v, k) => (A[0][k] - v) ** 2 + (A[2][k] - v) ** 2), g = iso / 64, k1 = white * q.reduce((s, v, k) => s + v * n[k], 0) * g / FULL, k0 = white ** 2 * q.reduce((s, v) => s + v, 0) * (READ / FULL) ** 2 * g;
+  const q = m.map((v, k) => (A[0][k] - v) ** 2 + (A[2][k] - v) ** 2), k1 = white * q.reduce((s, v, k) => s + v * n[k], 0) / full, k0 = white ** 2 * q.reduce((s, v) => s + v, 0) * read ** 2;
   const Y = new Float32Array(N), c = [new Float32Array(N), new Float32Array(N)]; for (let i = 0, j = 0; i < N; i++, j += 3) { const y = Y[i] = LUM[0] * lo[j] + LUM[1] * lo[j + 1] + LUM[2] * lo[j + 2]; c[0][i] = lo[j] - y; c[1][i] = lo[j + 2] - y; }
   const [Ys, ...G] = await Promise.all([blur(Y, w, h, 2, 4), ...SIG.flatMap(s => c.map(a => blur(a, w, h, s, 3)))]), x = [new Float32Array(N), new Float32Array(N)];
   await Promise.all(BETA.map(async (beta, i) => {
@@ -39,10 +39,10 @@ export function lumpRow(a, w, h, s, Y, W, out) {
   for (let X = 0; X < W; X++) { const x = Math.min(w - 1, Math.max(0, (X + .5) / s - .5)), x0 = Math.floor(x), x1 = Math.min(w - 1, x0 + 1), ax = x - x0; out[X] = (a[p + x0] * (1 - ax) + a[p + x1] * ax) * (1 - ay) + (a[q + x0] * (1 - ax) + a[q + x1] * ax) * ay; }
 }
 // scripts/blotch.py reduce, in place on a (W x H x 3, white-balanced); half: a is the half-size picture
-export async function reduce(a, W, H, half, n, p, amount, iso, blur = gauss) {
+export async function reduce(a, W, H, half, n, p, amount, noise, blur = gauss) {
   if (!(amount > 0)) return a; const s = half ? 1 : 2, w = Math.floor(W / s), h = Math.floor(H / s), white = Math.max(...p.P.map(r => r.reduce((t, v, k) => t + v * n[k] / p.n_ref[k], 0))); let lo = a;
   if (s > 1) { lo = new Float32Array(w * h * 3); for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0, i = (2 * y * W + 2 * x) * 3; k < 3; k++, i++) lo[o++] = (a[i] + a[i + 3] + a[i + 3 * W] + a[i + 3 * W + 3]) / 4; }
-  const x = await lumps(lo, w, h, n, p, amount, iso, RAW, white, blur), r = new Float32Array(W), b = new Float32Array(W);
+  const x = await lumps(lo, w, h, n, p, amount, noise, RAW, white, blur), r = new Float32Array(W), b = new Float32Array(W);
   for (let y = 0, i = 0; y < H; y++) { lumpRow(x[0], w, h, s, y, W, r); lumpRow(x[1], w, h, s, y, W, b); for (let X = 0; X < W; X++, i += 3) { a[i] += r[X]; a[i + 1] -= (LUM[0] * r[X] + LUM[2] * b[X]) / LUM[1]; a[i + 2] += b[X]; } }
   return a;
 }

@@ -10,6 +10,7 @@ const svg = (t, s) => `<svg viewBox="0 0 120 64" role="img" aria-label="${t}">${
 const grid = f => { let d = ''; for (let k = 0; k <= 4; k++) { const line = (h, o) => { let s = ''; for (let i = 0; i <= 12; i++) { const a = i / 6 - 1, b = k / 2 - 1, m = 1 - f * (a * a + b * b); s += (i ? 'L' : 'M') + ((h ? a : b) * 24 * m + o).toFixed(1) + ' ' + ((h ? b : a) * 24 * m + 32).toFixed(1); } return s; }; d += line(1, 28 + 0) + line(0, 28 + 0); } return d; };
 const arrow = '<path d="M56 32h8m-3-3 3 3-3 3" stroke="#77777e" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>';
 const FIX = {
+  sh: svg('A soft edge before, a crisp one after', `<defs><linearGradient id="soft"><stop offset=".3" stop-color="#33454f"/><stop offset=".7" stop-color="#98989f"/></linearGradient></defs><rect x="4" y="8" width="48" height="48" rx="5" fill="url(#soft)"/>${arrow}<rect x="68" y="8" width="48" height="48" rx="5" fill="#33454f"/><path d="M92 8h19a5 5 0 0 1 5 5v38a5 5 0 0 1-5 5H92z" fill="#53dcc5"/>`),
   up: svg('A coarse edge before, a fine one after', `<rect x="4" y="8" width="48" height="48" rx="5" fill="#33454f"/>${Array.from({length: 6}, (_, i) => `<rect x="${4 + i * 8}" y="${48 - i * 8}" width="8" height="${8 + i * 8}" fill="#98989f"/>`).join('')}${arrow}<g transform="translate(64 0)"><rect x="4" y="8" width="48" height="48" rx="5" fill="#33454f"/>${Array.from({length: 24}, (_, i) => `<rect x="${4 + i * 2}" y="${54 - i * 2}" width="2" height="${2 + i * 2}" fill="#53dcc5"/>`).join('')}</g>`),
   ca: svg('Colour edges before and after', `<g style="mix-blend-mode:screen"><circle cx="26" cy="32" r="16" fill="#e0564a"/><circle cx="29" cy="32" r="16" fill="#5cc45c" style="mix-blend-mode:screen"/><circle cx="32" cy="32" r="16" fill="#4f86e8" style="mix-blend-mode:screen"/></g>${arrow}<circle cx="91" cy="32" r="16" fill="#e9e9ea"/>`),
   pf: svg('Purple halo before and after', `<rect x="4" y="8" width="48" height="48" rx="5" fill="#e9e9ea"/><path d="M15 56 30 8M36 56 30 30" stroke="#9a63ee" stroke-width="9" opacity=".65"/><path d="M15 56 30 8M36 56 30 30" stroke="#232326" stroke-width="4"/>${arrow}<rect x="68" y="8" width="48" height="48" rx="5" fill="#e9e9ea"/><path d="M79 56 94 8M100 56 94 30" stroke="#232326" stroke-width="4"/>`),
@@ -45,8 +46,12 @@ function help(el, {web, base = '', dcp}) {
     <div>${FIX.ca}<b>Chromatic aberration</b><p>Lines the colours up again. Works in every app.</p></div>
     <div>${FIX.pf}<b>Purple fringing</b><p>Removes violet halos next to bright areas. Works in every app.</p></div>
     <div>${FIX.dist}<b>Distortion</b><p>Straightens lines. Camera Raw and Lightroom apply it.</p></div>
-    <div>${FIX.dn}<b>Denoise</b><p><b>Luma</b> for grain, <b>Chroma</b> for colour noise, <b>Blotches</b> for large colour patches. Leave it off to use Lightroom's own.</p></div>
-    <div>${FIX.up}<b>Upscale 2×</b><p>32 MP instead of 8. <b>4-channel</b> is made for the F828 and denoises too, <b>Standard</b> is general and slower. The preview is 1×: see 2× in <b>Before / after</b>.</p></div></div>
+    <div>${FIX.dn}<b>Denoise</b><p><b>Luma</b> for grain, <b>Chroma</b> for colour noise, <b>Blotches</b> for large colour patches. Leave it off to use Lightroom's own. Each size has its own settings. See it in <b>Before / after</b>.</p></div>
+    <div>${FIX.up}<b>Size 2×</b><p>32 MP instead of 8, by a network made for the F828 that denoises too. The preview is 1×: see 2× in <b>Before / after</b>.</p></div>
+    <div>${FIX.sh}<b>Sharpen</b><p>Crisper edges and texture. 1× is made at 2× and shrunk, for finer detail. See it in <b>Before / after</b>. From 50 up, Camera Raw adds almost none of its own.</p></div></div>
+
+  <h2>Black and white</h2>
+  <p><b>B&amp;W</b> at the top of the panel saves a true black and white DNG: one 16-bit channel, no colour. <b>Lens filter</b> takes the place of white balance: like glass in front of the lens, red darkens blue skies, green brightens leaves, and greys stay as they are. It starts with no denoise, so the grain stays.</p>
 
   <h2>Bayer or Linear</h2>
   <div class="tiles two"><div class="side">${cells('GRBG', 4)}<div><b>Bayer</b><p>Opens nearly everywhere, Resolve included. About 16 MB.</p></div></div>
@@ -192,5 +197,14 @@ function tech(el, d) {
     $('focal').onclick = e => { const b = e.target.closest('button'); if (!b) return; $('focal').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); draw(); }; }
   draw(); el.redraw = draw;
 }
+// Every section of the settings panel folds at its name, in both apps; which ones are shut is remembered
+function folds() {
+  const KEY = 'f828shut', shut = new Set(JSON.parse(localStorage.getItem(KEY) || '[]'));
+  for (const g of document.querySelectorAll('aside .grp')) { const h = g.querySelector('h3'); if (!h) continue;
+    const b = document.createElement('button'), nm = h.firstChild.textContent.trim(); b.className = 'sect'; b.textContent = nm; h.replaceChild(b, h.firstChild);
+    const set = on => { g.classList.toggle('shut', on); b.setAttribute('aria-expanded', !on); }; set(shut.has(nm));
+    b.addEventListener('click', () => { const on = !g.classList.contains('shut'); set(on); shut[on ? 'add' : 'delete'](nm); localStorage.setItem(KEY, JSON.stringify([...shut])); }); }
+}
+folds();
 return {help, tech};
 })();

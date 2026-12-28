@@ -17,6 +17,8 @@ export async function load(url, force) {                 // for decoder.js -> {s
   if (!ort) { ort = await import(ORT + 'ort.webgpu.min.mjs'); ort.env.wasm.wasmPaths = ORT; ort.env.logLevel = 'error'; }
   const eps = force === 'wasm' || !navigator.gpu ? ['wasm'] : ['webgpu', 'wasm']; return {s: await ort.InferenceSession.create(url, {executionProviders: eps, graphOptimizationLevel: 'all'}), backend: eps[0]};
 }
+// Lets the page breathe between steps. Not setTimeout: browsers may slow that down in a hidden tab, and a batch should go on there.
+export function pause() { return new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); }
 export const tensor = (a, dims) => new ort.Tensor('float32', a, dims);
 export const MODEL_URL = new URL('models/model_linear.onnx', import.meta.url).href;
 export const backendName = () => backend;
@@ -57,7 +59,7 @@ async function run(rgb, W, H, progress, url) {
       wsum[di] += wt;
     }
     k++; if (progress) progress(k, n);
-    await new Promise(r => setTimeout(r, 0));
+    await pause();
   }
   const out = new Float32Array(H * W * 3);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const di = y * Wp + x, oi = (y * W + x) * 3; for (let c = 0; c < 3; c++) out[oi + c] = acc[di * 3 + c] / wsum[di]; }

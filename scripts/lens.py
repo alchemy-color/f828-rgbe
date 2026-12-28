@@ -164,10 +164,10 @@ def warp_preview(a, f):
     par.rows(go, h); return out
 
 
-def opcode_list3(f):
+def opcode_list3(f, planes=3):
     import struct
     k, _ = warp_coeffs(f)
-    params = struct.pack('>I', 3) + 3 * struct.pack('>6d', *k, 0.0, 0.0) + struct.pack('>2d', 0.5, 0.5)
+    params = struct.pack('>I', planes) + planes * struct.pack('>6d', *k, 0.0, 0.0) + struct.pack('>2d', 0.5, 0.5)
     op = struct.pack('>IIII', 1, 0x01030000, 0, len(params)) + params    # WarpRectilinear, DNG 1.3, not optional
     return struct.pack('>I', 1) + op
 

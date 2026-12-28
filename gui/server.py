@@ -31,7 +31,7 @@ PROJ_LABELS = {'adobe': "Adobe matrix space (exact with Camera Raw + all profile
                **{'edn-' + k: f'Experimental: emerald denoise, {v}' for k, v in F.OPT_LIGHTS.items()}}
 
 
-SHARED = {'/style.css': 'text/css; charset=utf-8', **{f'/{k}.js': 'text/javascript; charset=utf-8' for k in ('pages', 'convert', 'gpu')},
+SHARED = {'/style.css': 'text/css; charset=utf-8', **{f'/{k}.js': 'text/javascript; charset=utf-8' for k in ('pages', 'convert', 'gpu', 'blotch')},
           **{f'/help/{k}.jpg': 'image/jpeg' for k in ('real', 'standard', 'calibrated', 'linear')}}
 
 
@@ -161,7 +161,7 @@ def _fit(a, width, rot):
 
 
 def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, defringe=False, focal=None,
-           full=False, step=lambda f, what: None, start=0.5, blotch=0.0, iso=64):
+           full=False, step=lambda f, what: None, start=0.5, blotch=0.0, iso=64, slow=False):
     """The preview's data: the DNG's white-balanced 3 channels, plus the fully denoised version when asked for. The page
     draws them through the chosen profile (convert.js / gpu.js, shared with the online app)."""
     n = np.asarray(n, float); cal = wbcal.calibration(proj); Mr, _ = wbcal.render_matrix(cal, n); M, _ = wbcal.scene_fm(cal, n)
@@ -177,7 +177,7 @@ def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, def
             tell = lambda f: step(a + (b - a) * f, 'Removing purple fringing'); tell(0)
             c = kept(('fringe', what) + k0, lambda: F.defringe3(make(), half=not full, step=tell))
         else: c = make()
-        if blotch > 0: import blotch as B; c = B.reduce(c.astype(np.float32), n, cal, blotch, iso, step=1 if full else .5, white=float((np.asarray(cal['P']) @ (n / cal['n_ref'])).max()))
+        if blotch > 0: import blotch as B; c = B.reduce(c.astype(np.float32), n, cal, blotch, iso, step=1 if full else .5, white=float((np.asarray(cal['P']) @ (n / cal['n_ref'])).max()), slow=slow)
         return _fit(L.warp_preview(c, focal) if focal else c, width, rot)
     den = None; mid = start
     if want_dn:
@@ -189,12 +189,12 @@ def linear(img, n, proj='adobe', width=1400, want_dn=False, key=None, rot=0, def
     return finish('base', lambda: mul(toc @ Mr, None), mid), den
 
 
-def compare(path, n, cx, cy, w, h, luma=1.0, chroma=1.0, blotch=0.0, rot=0, ca=True, defringe=False, warped=False, step=lambda f, what: None, up='4ch'):
+def compare(path, n, cx, cy, w, h, luma=1.0, chroma=1.0, blotch=0.0, rot=0, ca=True, defringe=False, warped=False, step=lambda f, what: None, up='4ch', sharpen=0.0, bw=False):
     """Before / after at 100 % for one part of the photo: the plain 8 MP picture enlarged, and the photo with
     the chosen settings (up: 4ch = the 4-channel decoder, std = Standard, no = 8 MP enlarged), both white-balanced.
     cx, cy: the centre, 0..1 of the photo as shown (rotated; warped = with the distortion corrected); w, h: size in 2x pixels."""
     import decoder as D
-    n = np.asarray(n, float); cal = wbcal.calibration('adobe'); focal = focal_of(path); dec = up == '4ch'; img, _ = half(path, focal if ca else None, True)
+    n = np.asarray(n, float); cal = wbcal.calibration('adobe'); focal = focal_of(path); via = up == 'no' and (sharpen > 0 or bw) and not D.missing(); dec = up == '4ch' or via; img, _ = half(path, focal if ca else None, True)
     H, W = (s // 2 * 2 for s in img.shape[:2]); wh = np.asarray(cal['P']) @ (n / cal['n_ref']); A = (np.asarray(cal['P']) / cal['n_ref'] / wh[:, None]).astype(np.float32); top = float(wh.max())
     x, y = {90: (cy, 1 - cx), 180: (1 - cx, 1 - cy), 270: (1 - cy, cx)}.get(rot % 360, (cx, cy))          # back to the sensor's frame
     if warped and focal:
@@ -202,8 +202,11 @@ def compare(path, n, cx, cy, w, h, luma=1.0, chroma=1.0, blotch=0.0, rot=0, ca=T
     if rot % 180: w, h = h, w
     rw, rh = (min(s, max(320, min(1400, (v + 3) // 4 * 2))) for v, s in ((w, W), (h, H)))
     x0, y0 = (int(np.clip(round(v * s - r / 2), 0, s - r)) // 2 * 2 for v, s, r in ((x, W, rw), (y, H, rh)))
-    if dec: step(0.6, 'Decoding'); raw = mosaic(path); after = D.decode(raw[0], img, raw[2], n, cal, luma, chroma, (y0, y0 + rh, x0, x0 + rw), blotch=blotch, iso=F.iso_of(path)) / wh.astype(np.float32)
-    m = 8 if dec else 128 if blotch > 0 else 32; a, b, c, d = max(0, y0 - m), min(H, y0 + rh + m), max(0, x0 - m), min(W, x0 + rw + m); now = img[a:b, c:d] @ A.T; at = np.s_[2 * (y0 - a):2 * (y0 - a + rh), 2 * (x0 - c):2 * (x0 - c + rw)]
+    import sharpen as SH
+    s = SH.REACH // 2 + 1 if dec and sharpen > 0 else 0; E = max(0, y0 - s), min(H, y0 + rh + s), max(0, x0 - s), min(W, x0 + rw + s)      # sharpening looks a little further
+    crisp = lambda q, size: SH.sharpen(q, sharpen / 2 if via else sharpen, F.iso_of(path), F.slow_of(path), luma, size) if sharpen > 0 else q
+    if dec: step(0.6, 'Decoding'); raw = mosaic(path); after = D.decode(raw[0], img, raw[2], n, cal, luma, chroma, E, blotch=blotch, iso=F.iso_of(path), slow=F.slow_of(path)) / wh.astype(np.float32)
+    m = 8 + s if dec else (128 if blotch > 0 else 32) + (40 if sharpen > 0 else 0); a, b, c, d = max(0, y0 - m), min(H, y0 + rh + m), max(0, x0 - m), min(W, x0 + rw + m); now = img[a:b, c:d] @ A.T; at = np.s_[2 * (y0 - a):2 * (y0 - a + rh), 2 * (x0 - c):2 * (x0 - c + rw)]
     def flat():                                            # the whole photo on the DNG's scale
         q = np.empty(img.shape[:2] + (3,), np.float32)
         def go(i, j): q[i:j] = img[i:j] @ A.T * top
@@ -211,9 +214,14 @@ def compare(path, n, cx, cy, w, h, luma=1.0, chroma=1.0, blotch=0.0, rot=0, ca=T
     clean = lambda q: F.defringe3(q, half=False, step=lambda f: step(0.6 + 0.35 * f, 'Removing purple fringing')) / top
     if defringe:
         f = kept(('fringe', 'compare', path, ca, n.tobytes()), lambda: clean(flat()))[a:b, c:d]
-        if dec: after = np.maximum(after + D.double((f - now).astype(np.float32))[at], 0)
+        if dec: after += D.double((f - now).astype(np.float32))[2 * (E[0] - a):2 * (E[1] - a), 2 * (E[2] - c):2 * (E[3] - c)]
         now = f
-    if not dec:                                            # in the order of saving: denoise, purple fringing, blotches, upscale
+    if dec:
+        after = crisp(after, 2)
+        if defringe: after = np.maximum(after, 0)
+        if via: after = D.double(SH.shrink(after), 3)        # 1x: shrunk, and enlarged again only to be shown
+        after = after[2 * (y0 - E[0]):2 * (y0 - E[0] + rh), 2 * (x0 - E[2]):2 * (x0 - E[2] + rw)]
+    else:                                                  # in the order of saving: denoise, purple fringing, blotches, upscale, sharpen
         part = now.astype(np.float32)
         if max(luma, chroma) > 0:
             import neural_dn
@@ -229,11 +237,11 @@ def compare(path, n, cx, cy, w, h, luma=1.0, chroma=1.0, blotch=0.0, rot=0, ca=T
             part = kept(('dn', 'compare', path, ca, n.tobytes(), luma, chroma, defringe), denoised)[a:b, c:d].astype(np.float32)
         if blotch > 0:
             import blotch as B
-            part = B.reduce(part * top, n, cal, blotch, F.iso_of(path), step=1, white=top) / top
+            part = B.reduce(part * top, n, cal, blotch, F.iso_of(path), step=1, white=top, slow=F.slow_of(path)) / top
         if up == 'std':
             import upscale as U
-            asn = np.asarray(wbcal.as_shot(cal, n), np.float32); after = (U.upscale(part * top * asn, lambda k, m: step(0.2 + 0.75 * k / m, f'Upscaling {k} of {m}')) / asn / top)[at]
-        else: after = D.double(part.astype(np.float32), 3)[at]
+            asn = np.asarray(wbcal.as_shot(cal, n), np.float32); after = crisp(U.upscale(part * top * asn, lambda k, m: step(0.2 + 0.75 * k / m, f'Upscaling {k} of {m}')) / asn / top, 2)[at]
+        else: after = D.double(crisp(part.astype(np.float32), 1), 3)[at]
     before = D.double(now.astype(np.float32), 3)[at]; x, y = (x0 + rw / 2) / W, (y0 + rh / 2) / H
     x, y = {90: (1 - y, x), 180: (1 - x, 1 - y), 270: (y, 1 - x)}.get(rot % 360, (x, y))
     t = lambda v: np.ascontiguousarray(np.rot90(v, -(rot % 360) // 90)); return t(before * top), t(after * top), x, y, 2 * (H if rot % 180 else W), 2 * (W if rot % 180 else H)
@@ -304,6 +312,9 @@ def dn_of(body):
 def blotch_of(body): return min(1.0, max(0.0, float(body.get('blotch') or 0)))
 
 
+def sharpen_of(body): return min(1.0, max(0.0, float(body.get('sharpen') or 0)))
+
+
 def nr(body):
     (l, c), b = (round(100 * v) for v in dn_of(body)), round(100 * blotch_of(body)); return f'nr{l}' + ('' if l == c else f'c{c}') + (f'b{b}' if b else '')
 
@@ -317,9 +328,12 @@ def options_of(body):
          'profile': dcp_slug(body.get('dcp')), 'size': 'half' if body.get('half') else 'full',
          'distort': 'distort' if distortion else '', 'ca': 'ca' if ca else '', 'pf': 'defringe' if body.get('defringe') else '',
          'dn': nr(body) if max(*dn_of(body), blotch_of(body)) > 0 and body.get('upscale') != '4ch' else '',
-         'up': 'x2-4ch-' + nr(body) if body.get('upscale') == '4ch' else 'x2' if body.get('upscale') else ''}
-    o['opts'] = '_'.join(v for v in (o['mode'], '' if proj == 'adobe' else proj, o['wb'], o['profile'], 'half' if body.get('half') else '',
-                                     o['distort'], o['ca'], o['pf'], o['dn'], o['up']) if v)      # the same names as the online app
+         'up': 'x2-4ch-' + nr(body) if body.get('upscale') == '4ch' else 'x2' if body.get('upscale') else '',
+         'fl': filter_name(filter_of(body)),
+         'sh': f'sharp{round(100 * sharpen_of(body))}' if sharpen_of(body) > 0 else ''}
+    if o['mode'] == 'bw': l = round(100 * dn_of(body)[0]); o.update(profile='', dn=f'nr{l}' if l else '', up='x2' if body.get('upscale') else '')
+    o['opts'] = '_'.join(v for v in (o['mode'], '' if proj == 'adobe' else proj, o['wb'], o['fl'], o['profile'], 'half' if body.get('half') else '',
+                                     o['distort'], o['ca'], o['pf'], o['dn'], o['up'], o['sh']) if v)      # the same names as the online app
     return o
 
 
@@ -417,7 +431,7 @@ class H(BaseHTTPRequestHandler):
                 at = 0.5 if time.time() - t0 > 0.25 else 0.05   # the raw was in memory: the bar belongs to what follows
                 prog(job, at, 'Full resolution' if full else 'Rendering')
                 base, den = linear(img, n, q.get('proj', 'adobe'), w, q.get('dn') == '1', (q['path'], ca), rot,
-                                              q.get('pf') == '1', focal if q.get('distort') == '1' else None, full, lambda f, what: prog(job, f, what), at, blotch_of(q), F.iso_of(q['path']))
+                                              q.get('pf') == '1', focal if q.get('distort') == '1' else None, full, lambda f, what: prog(job, f, what), at, blotch_of(q), F.iso_of(q['path']), F.slow_of(q['path']))
                 prog(job, 0.92, 'Drawing')
                 f2 = lambda x: b''.join(par.rows(lambda a, b: x[a:b].astype('<f2').tobytes(), len(x)))
                 body = f2(base) + (f2(den) if den is not None else b'')
@@ -432,7 +446,7 @@ class H(BaseHTTPRequestHandler):
                     if _newest['compare'] is not mine: raise RuntimeError('newer settings')      # the page has asked for something else: stop here
                     prog(job, f, what)
                 a, b, x, y, fw, fh = compare(q['path'], n, float(q['cx']), float(q['cy']), int(q['cw']), int(q['ch']), *dn_of(q), blotch_of(q), int(q.get('rot') or 0),
-                                     q.get('ca') == '1', q.get('pf') == '1', q.get('warped') == '1', tell, q.get('up', '4ch'))
+                                     q.get('ca') == '1', q.get('pf') == '1', q.get('warped') == '1', tell, q.get('up', '4ch'), sharpen_of(q), q.get('bw') == '1')
                 return self.send(a.astype('<f2').tobytes() + b.astype('<f2').tobytes(), 'application/octet-stream',
                                  extra={'X-W': str(a.shape[1]), 'X-H': str(a.shape[0]), 'X-CX': f'{x:.6f}', 'X-CY': f'{y:.6f}', 'X-Full-W': str(fw), 'X-Full-H': str(fh)})
             if u.path == '/api/info':                    # EXIF for the loupe overlay (exiftool, cached)
@@ -531,14 +545,14 @@ class H(BaseHTTPRequestHandler):
                     if why == 'exists': res.append({'path': p, 'dst': dst, 'skipped': 'exists'}); continue
                     wb = it.get('n') or body_i['wb']; t = time.time()
                     try:
-                        meta = {k: v for k, v in options_of(body_i).items() if k not in ('opts', 'distort', 'ca', 'lens', 'pf', 'dn', 'up')}
+                        meta = {k: v for k, v in options_of(body_i).items() if k not in ('opts', 'distort', 'ca', 'lens', 'pf', 'dn', 'up', 'fl', 'sh')}
                         meta.update(source=os.path.basename(p), neutral=None if it.get('n') is None else [round(x, 5) for x in it['n']])
                         dist, ca = lens_flags(body)
                         os.makedirs(os.path.dirname(dst), exist_ok=True)
                         part = dst + '.part'             # a DNG only gets its name once it is complete
                         r = F.convert(p, part, body.get('mode', 'bayer'), wb, dcp, bool(body.get('half')), proj=proj,
                                       meta=meta, distortion=dist, ca=ca,
-                                      denoise=dn_of(body)[0], chroma=dn_of(body)[1], blotch=blotch_of(body),
+                                      denoise=dn_of(body)[0], chroma=dn_of(body)[1], blotch=blotch_of(body), bwfilter=filter_of(body), sharpen=sharpen_of(body),
                                       rotate=int(it.get('rot') or 0) % 360, defringe=bool(body.get('defringe')), upscale='4ch' if body.get('upscale') == '4ch' else bool(body.get('upscale')),
                                       stage=lambda f, what: prog(body.get('job'), f, what))
                         os.rename(part, dst)
@@ -559,4 +573,5 @@ if __name__ == '__main__':
     port = int(os.environ.get('PORT', 8795))
     threading.Thread(target=lambda: wbcal.calibration('adobe'), daemon=True).start()      # ready before the first photo (0.5 s)
     print(f'F828 RGBE GUI on http://127.0.0.1:{port}', flush=True)
+    ThreadingHTTPServer.request_queue_size = 256      # hundreds of thumbnails are asked for at once; with the usual 5 some were dropped
     ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()

@@ -8,13 +8,12 @@
 <style>
   #view { display:flex; align-items:center; justify-content:center; } #view #prev { max-width:100%; max-height:100%; display:block; flex:none; transform-origin:0 0; will-change:transform; }
   #view.zoomed #prev { position:absolute; left:0; top:0; }   /* fixed origin: the view must not move when the full-size image arrives */
-  .uprow { display:none; } .grp:has(#up:checked) .uprow { display:block; } .uprow .seg { margin:4px 0 2px; } .uprow.std #updnrow, .grp:has(#dn:disabled) .dnrow { display:none !important; } #updnrow h4 { margin:8px 0 0; font-size:12px; font-weight:400; color:var(--dim); }
   #cmp { position:absolute; inset:0; z-index:4; display:none; background:#161618; overflow:hidden; cursor:grab; touch-action:none; } #cmp.on { display:block; } #cmp.drag { cursor:grabbing; }
   #cmp canvas { position:absolute; left:0; top:0; transform-origin:0 0; } #cmp canvas + canvas { clip-path:inset(0 0 0 var(--at)); }
   #cmp .bar { position:absolute; top:0; bottom:0; width:32px; margin-left:-16px; left:var(--at); cursor:ew-resize; } #cmp .bar::before { content:''; position:absolute; left:15px; top:0; bottom:0; width:2px; background:#fff; box-shadow:0 0 4px rgba(0,0,0,.6); }
   #cmp .bar::after { content:'‹ ›'; position:absolute; top:50%; left:0; width:32px; height:32px; margin-top:-16px; border-radius:50%; background:#fff; color:#222; font:600 15px/30px system-ui; text-align:center; box-shadow:0 1px 6px rgba(0,0,0,.5); }
   #view .lb b { font-weight:700; margin-right:3px; } #view .lb.x2 b, #view .lb .x2 { color:var(--acc); } #xtag { left:10px; z-index:3; } #xtag:empty, #cmp .lb:empty { display:none; }
-  #view:has(#prev[style*='none']) #xtag { display:none; }
+  #view:has(#prev:is([style*='display:none'], [style*='display: none'])) #xtag { display:none; }
   #xtag, #cmp .lb { position:absolute; bottom:10px; padding:4px 11px; border-radius:12px; background:rgba(30,30,33,.85); color:#f2f2f3; font-size:12px; pointer-events:none; } #cmp .lb.a { left:10px; } #cmp .lb.b { right:10px; }
 </style>
 </head>
@@ -51,24 +50,36 @@
 <aside>
   <div class="scroll">
   <div class="histo"><canvas id="histo"></canvas><span id="hl" title="Shadows clipped"></span><span id="hr" title="Highlights clipped"></span></div>
+  <div class="tone"><div class="seg" id="toneseg"><button data-v="colour" class="on">Colour</button><button data-v="bw" title="A true B&amp;W DNG: one 16-bit channel. Lens filters set how bright each colour turns out">B&amp;W</button></div></div>
   <section class="grp" title="Screen brightness only. The DNG is not changed"><h3>Preview<span class="acts expo"><label class="auto"><input type="checkbox" id="auto" checked><span>Auto</span></label></span></h3>
     <div class="slider"><span>EV</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" aria-label="Preview exposure"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" aria-label="Preview exposure in EV"></div></section>
-  <section class="grp"><h3>White balance<span class="acts"><button class="ib" id="wbcopy" title="Copy white balance (⌘ ⇧ C)" aria-label="Copy white balance (⌘ ⇧ C)"><svg class="i"><use href="#i-copy"/></svg></button><button class="ib" id="wbpaste" title="Paste onto the selected photos (⌘ ⇧ V)" aria-label="Paste onto the selected photos (⌘ ⇧ V)"><svg class="i"><use href="#i-paste"/></svg></button><button class="ib" id="wbreset" title="Reset to As shot" aria-label="Reset to As shot"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
+  <section class="grp" id="flgrp"><h3>Lens filter<span class="acts"><button class="ib" id="flreset" title="No filter" aria-label="No filter"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
+    <div class="row" style="margin:3px 0 6px"><select id="flseg" aria-label="Lens filter" title="Like a coloured filter on the lens: its own colour gets lighter, the opposite darker. Greys stay the same"><option value="0,0">None</option><option value="20,0">Yellow</option><option value="50,0">Orange</option><option value="90,0">Red</option><option value="0,40">Green</option><option value="own" hidden>Custom</option></select></div>
+    <div class="slider" title="Blue ↔ Red. Towards red: darker skies, lighter skin. Double-click: 0"><span>Red</span><input type="range" id="flr" class="flr" min="-100" max="100" step="5" value="0" aria-label="Blue to red filter"><input type="number" class="num" id="flrout" step="5" min="-100" max="100" value="0" aria-label="Blue to red filter value"></div>
+    <div class="slider" title="Magenta ↔ Green. Towards green: lighter foliage. Double-click: 0"><span>Green</span><input type="range" id="flg" class="flg" min="-100" max="100" step="5" value="0" aria-label="Magenta to green filter"><input type="number" class="num" id="flgout" step="5" min="-100" max="100" value="0" aria-label="Magenta to green filter value"></div></section>
+  <section class="grp" id="wbgrp"><h3>White balance<span class="acts"><button class="ib" id="wbcopy" title="Copy white balance (⌘ ⇧ C)" aria-label="Copy white balance (⌘ ⇧ C)"><svg class="i"><use href="#i-copy"/></svg></button><button class="ib" id="wbpaste" title="Paste onto the selected photos (⌘ ⇧ V)" aria-label="Paste onto the selected photos (⌘ ⇧ V)"><svg class="i"><use href="#i-paste"/></svg></button><button class="ib" id="wbreset" title="Reset to As shot" aria-label="Reset to As shot"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
     <div class="row" style="margin:3px 0 6px"><select id="wbseg" aria-label="White balance"><option value="asshot">As shot</option><option value="daylight">Daylight</option><option value="cloudy">Cloudy</option><option value="shade">Shade</option><option value="tungsten">Tungsten</option><option value="pick">Custom</option></select><button class="ib" id="pickbtn" title="Pick a grey in the photo (W)" aria-label="Pick a grey in the photo (W)"><svg class="i"><use href="#i-pip"/></svg></button></div>
     <div class="slider"><span>Temp</span><input type="range" id="temp" class="temp" min="0" max="1000" step="1" value="500" aria-label="Temperature"><input type="number" class="num" id="tempnum" step="50" min="2000" max="12000" aria-label="Temperature in kelvin"></div>
     <div class="slider"><span>Tint</span><input type="range" id="tint" class="tint" min="-150" max="150" step="1" value="0" aria-label="Tint"><input type="number" class="num" id="tintnum" step="1" min="-150" max="150" aria-label="Tint value"></div></section>
-  <section class="grp"><h3>Profile</h3>
+  <section class="grp" id="lookgrp"><h3>Profile</h3>
     <div class="row" style="margin:3px 0 4px"><select id="dcp" aria-label="Profile" title="The look Camera Raw and Lightroom open the DNG with"><option value="">Calibrated</option><option value="linear">Calibrated linear</option></select><details class="menu"><summary class="ib" title="Profile files" aria-label="Profile files"><svg class="i"><use href="#i-dots"/></svg></summary><div class="pop"><button id="dcpdl"><svg class="i"><use href="#i-dl"/></svg>Download as DCP</button><button id="install"><svg class="i"><use href="#i-install"/></svg>Install in Camera Raw</button><button id="revealProf"><svg class="i"><use href="#i-folder"/></svg>Show installed</button></div></details></div></section>
-  <section class="grp"><label class="sw h" title="Neural denoise, written into the DNG">Denoise<input type="checkbox" id="dn"></label>
-    <div class="slider dnrow" title="Brightness noise. Lower keeps more fine grain"><span>Luma</span><input type="range" id="dnl" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise luma"><input type="number" class="num" id="dnlout" step="5" min="0" max="100" value="50" aria-label="Denoise luma value"></div>
-    <div class="slider dnrow" title="Colour noise"><span>Chroma</span><input type="range" id="dnc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Denoise chroma"><input type="number" class="num" id="dncout" step="5" min="0" max="100" value="100" aria-label="Denoise chroma value"></div>
-    <div class="slider dnrow" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="dnb" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise blotches"><input type="number" class="num" id="dnbout" step="5" min="0" max="100" value="50" aria-label="Denoise blotches value"></div><div class="note" id="dnnote"></div></section>
-  <section class="grp"><label class="sw h" title="32 MP instead of 8, made when saving. Before / after shows it">Upscale 2×<input type="checkbox" id="up"></label>
-    <div class="uprow"><div class="seg" id="upseg"><button data-v="4ch" class="on" title="Made for the F828: reads all four sensor colours, removes noise too">4-channel</button><button data-v="std" title="General upscaler, slower">Standard</button></div>
-    <div id="updnrow"><h4>Denoise</h4><div class="slider" title="Brightness noise. Lower keeps more fine grain"><span>Luma</span><input type="range" id="upl" min="0" max="100" step="5" value="50" data-d="50" aria-label="Upscale denoise luma"><input type="number" class="num" id="uplout" step="5" min="0" max="100" value="50" aria-label="Upscale denoise luma value"></div><div class="slider" title="Colour noise"><span>Chroma</span><input type="range" id="upc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Upscale denoise chroma"><input type="number" class="num" id="upcout" step="5" min="0" max="100" value="100" aria-label="Upscale denoise chroma value"></div><div class="slider" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="upb" min="0" max="100" step="5" value="0" data-d="0" aria-label="Upscale denoise blotches"><input type="number" class="num" id="upbout" step="5" min="0" max="100" value="0" aria-label="Upscale denoise blotches value"></div></div></div><div class="note" id="upnote"></div></section>
+  <section class="grp"><h3>Size</h3>
+    <div class="seg" id="sizeseg"><button data-v="1" class="on" title="The sensor's own size">1× 8 MP</button><button data-v="2" title="Made when saving, by a network built for the F828. Before / after shows it">2× 32 MP</button></div><input type="checkbox" id="up" hidden><div class="note" id="upnote"></div></section>
+  <section class="grp" id="dngrp"><h3>Denoise<span class="acts"><label class="sw s1" title="Neural denoise, written into the DNG"><input type="checkbox" id="dn" checked aria-label="Denoise"></label><label class="sw s2" title="At 2× edges are always cleaned. Off leaves the noise in smooth areas"><input type="checkbox" id="dn2" aria-label="Denoise at 2×" checked></label></span></h3>
+    <div class="set s1">
+      <div class="slider" title="Brightness noise. Lower keeps more fine grain. Starts lower at high ISO and when the preview is brightened, until you move it. Double-click: automatic again"><span>Luma</span><input type="range" id="dnl" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise luma"><input type="number" class="num" id="dnlout" step="5" min="0" max="100" value="50" aria-label="Denoise luma value"></div>
+      <div class="slider" title="Colour noise"><span>Chroma</span><input type="range" id="dnc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Denoise chroma"><input type="number" class="num" id="dncout" step="5" min="0" max="100" value="100" aria-label="Denoise chroma value"></div>
+      <div class="slider" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="dnb" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise blotches"><input type="number" class="num" id="dnbout" step="5" min="0" max="100" value="50" aria-label="Denoise blotches value"></div></div>
+    <div class="set s2">
+      <div class="slider" title="Brightness noise. Lower keeps more fine grain. Starts lower at high ISO and when the preview is brightened, until you move it. Double-click: automatic again"><span>Luma</span><input type="range" id="upl" min="0" max="100" step="5" value="80" data-d="100" aria-label="Denoise luma"><input type="number" class="num" id="uplout" step="5" min="0" max="100" value="80" aria-label="Denoise luma value"></div>
+      <div class="slider" title="Colour noise"><span>Chroma</span><input type="range" id="upc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Denoise chroma"><input type="number" class="num" id="upcout" step="5" min="0" max="100" value="100" aria-label="Denoise chroma value"></div>
+      <div class="slider" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="upb" min="0" max="100" step="5" value="0" data-d="0" aria-label="Denoise blotches"><input type="number" class="num" id="upbout" step="5" min="0" max="100" value="0" aria-label="Denoise blotches value"></div></div><div class="note" id="dnnote"></div></section>
+  <section class="grp" id="shgrp"><h3>Sharpen</h3>
+    <div class="slider s1" title="Crisper edges and texture: made at 2×, then shrunk to 1×. Saving takes as long as 2×. 0 = off"><span>Amount</span><input type="range" id="sh1" min="0" max="100" step="5" value="50" data-d="50" aria-label="Sharpen"><input type="number" class="num" id="sh1out" step="5" min="0" max="100" value="50" aria-label="Sharpen value"></div>
+    <div class="slider s2" title="Crisper edges and texture. Tuned to the size, the ISO and Denoise; adds a little grain. 0 = off"><span>Amount</span><input type="range" id="sh2" min="0" max="100" step="5" value="50" data-d="50" aria-label="Sharpen at 2×"><input type="number" class="num" id="sh2out" step="5" min="0" max="100" value="50" aria-label="Sharpen at 2× value"></div><div class="note" id="shnote"></div></section>
   <section class="grp"><h3>Lens</h3>
     <label class="sw">Distortion<input type="checkbox" id="distort" checked></label><label class="sw">Chromatic aberration<input type="checkbox" id="ca" checked></label><label class="sw">Purple fringing<input type="checkbox" id="pf" checked></label></section>
-  <section class="grp"><h3>Output</h3>
+  <section class="grp" id="outgrp"><h3>Output</h3>
     <div class="seg" id="modeseg"><button data-v="bayer" class="on" title="Opens in Resolve and nearly every raw app">Bayer</button><button data-v="linear" title="Already demosaiced: Camera Raw, Lightroom">Linear</button></div>
     <div class="seg" id="destseg"><button data-v="beside">Next to raw</button><button data-v="folder" title="Choose a folder">Folder…</button></div>
     <button id="destdir" hidden><svg class="i"><use href="#i-folder"/></svg><span></span></button>
@@ -115,10 +126,12 @@ const VIEW = (() => {
   return {
     async initPair() { cv2 = document.createElement('canvas'); G2 = gpu ? await import('/gpu.js?pair') : null; if (G2 && !G2.init(cv2)) G2 = null; },      // own GL context
     pair(d, proj, look, ev) {                            // before over after, in one picture so both get the same highlights
-      const cam = d.cam || (d.cam = f16(new Uint16Array(d.buf))), L = {w: d.w, h: 2 * d.h}, prof = {look, ev, auto: false};
+      const cam = d.cam || (d.cam = f16(new Uint16Array(d.buf))), L = {w: d.w, h: 2 * d.h}, prof = {look, ev, auto: false, ...grey()};
       if (G2) G2.render(cv2, C, L, proj, D.n, 0, cam, prof); else { const r = K.render(C, L, proj, D.n, null, 0, cam, prof); cv2.width = L.w; cv2.height = L.h; cv2.getContext('2d').putImageData(r.image, 0, 0); }
       return cv2;
     },
+    bwMix: (r, g) => K.bwMix(r, g),
+    lumaAt: (base, iso, ev) => K ? K.lumaAt(base, iso, ev) : base,
     async init() { [K, G, C] = await Promise.all([import('/convert.js'), import('/gpu.js'), fetch('/api/calib').then(r => r.json())]); gpu = !/[?&]cpu\b/.test(location.search) && G.init(cv); await this.initPair(); },
     set(buf, w, h, hasDn, n) { const N = w * h * 3; mix = {}; D = {w, h, n, base: f16(new Uint16Array(buf, 0, N)), den: hasDn ? f16(new Uint16Array(buf, N * 2, N)) : null}; },
     draw(proj, look, ev, auto, [l, c]) {                     // returns the exposure used
@@ -127,7 +140,7 @@ const VIEW = (() => {
         if (mix.k !== k) { const a = D.base, b = D.den, o = new Float32Array(a.length);
           for (let i = 0; i < o.length; i += 3) { const r = b[i] - a[i], g = b[i + 1] - a[i + 1], u = b[i + 2] - a[i + 2], y = (l - c) * (.25 * r + .65 * g + .1 * u); o[i] = a[i] + c * r + y; o[i + 1] = a[i + 1] + c * g + y; o[i + 2] = a[i + 2] + c * u + y; }
           mix = {k, o}; } cam = mix.o; }
-      const L = {w: D.w, h: D.h}, prof = {look, ev: auto ? 0 : ev, auto}; let e;
+      const L = {w: D.w, h: D.h}, prof = {look, ev: auto ? 0 : ev, auto, ...grey()}; let e;
       if (gpu) e = G.render(cv, C, L, proj, D.n, 0, cam, prof).ev;
       else { const r = K.render(C, L, proj, D.n, null, 0, cam, prof); cv.width = D.w; cv.height = D.h; cv.getContext('2d').putImageData(r.image, 0, 0); e = r.ev; }
       drawn = true; cv.style.display = 'block'; return e;
@@ -175,9 +188,8 @@ async function init() {
   for (const d of cfg.dcps) { const o = new Option(d.label + (d.ok ? '' : ' (missing)'), d.path); o.disabled = !d.ok; $('#dcp').add(o); }
   for (const p of cfg.projections) if (p.key.startsWith('rgb-')) $('#light').add(new Option(p.label.replace(/^R,G,B only, fitted for /, ''), p.key.slice(4)));
   setDefaults();
-  if (cfg.upscale_missing) { $('#up').disabled = true; $('#upnote').textContent = cfg.upscale_missing === 'model' ? 'Model not installed' : 'onnxruntime not installed'; }
-  if (cfg.decoder_missing) { $('#upseg').style.display = $('#updnrow').style.display = $('#cmpbtn').style.display = 'none'; upKind = 'std'; } upState();
-  if (cfg.denoise_missing) { $('#dn').disabled = true; $('#dnnote').textContent = cfg.denoise_missing === 'model' ? 'Model not installed' : 'onnxruntime not installed'; $('#dnnote').title = 'See README: Neural denoise'; }
+  if (cfg.decoder_missing) { $('#cmpbtn').style.display = 'none'; if (cfg.upscale_missing) { $('#sizeseg [data-v="2"]').disabled = true; $('#upnote').textContent = '2×: ' + lacks(cfg.upscale_missing); } }
+  $('#dn').disabled = !!(cfg.denoise_missing && cfg.decoder_missing); upState();
   await loadList(); namePreview();
   const v = visible(); if (v.length) show(v[0]);
 }
@@ -223,13 +235,18 @@ $('#addsrc').addEventListener('click', async e => {
   try { r = await post('/api/choose_folder', {prompt: 'Folder with F828 raws (.SRF)'}); }
   catch (err) { r = {error: 'the app\'s server does not answer: is it still running?'}; } finally { $('#addsrc').disabled = false; }
   if (r.error) { log('Could not add a folder: ' + r.error, 'bad'); return; }
-  if (!r.path) return;
-  if (!cfg.folders.includes(r.path)) cfg.folders.push(r.path);
-  for (const p of [...hidden]) if (p.startsWith(r.path + '/')) hidden.delete(p);      // adding a folder brings back photos removed from the list
+  if (r.path) await addFolders([r.path]); });
+async function addFolders(paths) {                       // from the + button, or dropped on the Mac app's window (mac/main.swift)
+  paths = paths.map(p => p.replace(/(.)\/+$/, '$1')); const r = {path: paths[0]};
+  for (const f of paths) { if (!cfg.folders.includes(f)) cfg.folders.push(f);
+    for (const p of [...hidden]) if (p.startsWith(f + '/')) hidden.delete(p); }      // adding a folder brings back photos removed from the list
   saveHidden(); await post('/api/config', {folders: cfg.folders}); cfg = {...cfg, ...(await (await fetch('/api/config')).json())};
   filt = {root: r.path, folder: null}; await loadList();
-  const v = visible(); log(v.length ? `Added ${r.path}: ${v.length} photo${v.length > 1 ? 's' : ''}` : `Added ${r.path}, but it holds no .SRF raws of its own`, v.length ? 'ok' : 'bad');
-  if (v.length) show(v[0]); });
+  const v = visible(); log(paths.length > 1 ? `Added ${paths.length} folders` : v.length ? `Added ${r.path}: ${v.length} photo${v.length > 1 ? 's' : ''}` : `Added ${r.path}, but it holds no .SRF raws of its own`, v.length || paths.length > 1 ? 'ok' : 'bad');
+  if (v.length) show(v[0]); }
+// a browser does not tell a page where a dropped folder is; the Mac app does, and handles the drop itself
+document.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); toast('Use + next to Folders to add a folder', 'bad'); });
 
 async function loadList() {
   const all = await (await fetch('/api/list')).json();
@@ -260,7 +277,7 @@ function badges(i) {
 function toggleSel(i, on) { const p = files[i].path; on ? selected.add(p) : selected.delete(p);
   const el = document.querySelector(`.item[data-i="${i}"]`); el.querySelector('.tick').setAttribute('aria-checked', on); el.classList.toggle('sel', on); selCount(); }
 function saveNote() {
-  const n = selected.size; $('#savenote').textContent = n ? `${Math.round(n * (mode === 'linear' ? 49 : 16.4) * ($('#up').checked ? 4 : 1))} MB · ${cfg.dest === 'folder' ? 'in ' + base(cfg.destdir) : 'next to the raw' + (n > 1 ? 's' : '')}${cfg.sub ? (cfg.dest === 'folder' ? ' / ' : ', in ') + cfg.subname : ''}` : 'Select photos below';
+  const n = selected.size; $('#savenote').textContent = n ? `${Math.round(n * (mode === 'linear' && !bw() ? 49 : 16.4) * ($('#up').checked ? 4 : 1))} MB · ${cfg.dest === 'folder' ? 'in ' + base(cfg.destdir) : 'next to the raw' + (n > 1 ? 's' : '')}${cfg.sub ? (cfg.dest === 'folder' ? ' / ' : ', in ') + cfg.subname : ''}` : 'Select photos below';
 }
 let scQ = false;
 function selCount() { if (scQ) return; scQ = true; queueMicrotask(() => { scQ = false; selCountNow(); }); }   // once per change, also for Tick all
@@ -279,6 +296,7 @@ $('#remsel').addEventListener('click', () => removeFromList([...selected]));
 $('#unhide').addEventListener('click', () => { hidden.clear(); saveHidden(); loadList(); log('Restored all hidden photos', 'ok'); });
 
 function wbParams(path) {
+  if (bw()) return 'wb=asshot';                         // B&W has a lens filter instead
   if (wbMode === 'pick' && picks[path]) return 'n=' + picks[path].join(',');
   return 'wb=' + (wbMode === 'pick' ? 'asshot' : wbMode);
 }
@@ -318,8 +336,8 @@ function preview(key, job) {
 }
 function trim() { let n = 0; for (const e of seen.values()) n += e.bytes; for (const [s, e] of seen) { if (n <= BUDGET || seen.size < 2) return; if (e.ready) { seen.delete(s); n -= e.bytes; } } }
 function keyOf(path, own, w) {                          // own = with the white balance chosen now (else as show() would set it for that photo)
-  const wb = own ? wbParams(path) : picks[path] ? 'n=' + picks[path].join(',') : 'wb=' + (wbMode === 'pick' ? 'asshot' : wbMode);
-  return `path=${encodeURIComponent(path)}&${wb}&proj=${$('#proj').value}&w=${w}&rot=${rotOf(path)}&distort=${$('#distort').checked ? 1 : 0}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}&blotch=${decOn() ? 0 : blAmt()}`;
+  const wb = own || bw() ? wbParams(path) : picks[path] ? 'n=' + picks[path].join(',') : 'wb=' + (wbMode === 'pick' ? 'asshot' : wbMode);
+  return `path=${encodeURIComponent(path)}&${wb}&proj=${$('#proj').value}&w=${w}&rot=${rotOf(path)}&distort=${$('#distort').checked ? 1 : 0}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}&blotch=${decOn() || via() ? 0 : blAmt()}`;
 }
 let going = 1;                                          // the direction last moved in
 function ahead(id) {
@@ -335,6 +353,7 @@ async function stats() {                                // only worked out while
 details.addEventListener('toggle', stats);
 async function refresh(_) {
   if (cur < 0) return;
+  { const p = files[cur].path; if (p in isos) lumaAuto(p); else isoOf(p).then(() => { if (cur >= 0 && files[cur].path === p && lumaAuto(p) && (dnOn() || decOn())) refresh(); }); }
   const f = files[cur], proj = $('#proj').value, want = dnOn();
   const pf = $('#pf').checked, key = keyOf(f.path, true, Z.fit || CMP.on ? 1400 : 4000);      // Before / after has its own pixels
   if (!lin || lin.key !== key || (want && !lin.dn)) {
@@ -353,6 +372,7 @@ async function refresh(_) {
   }
   $('#ev').value = VIEW.draw(proj, lookOf(), +$('#ev').value, $('#auto').checked, lin.dn && dnOn() ? dnAmt() : [0, 0]); histogram(); applyZ();
   if (document.activeElement !== $('#evout')) $('#evout').value = (+$('#ev').value).toFixed(1);
+  if ($('#auto').checked && Math.abs(+$('#ev').value - (pushed[f.path] ?? 0)) > .15) { pushed[f.path] = +$('#ev').value; if (lumaAuto(f.path) && dnOn()) return refresh(); }      // Auto has found how much it brightens
   namePreview(); CMP.update(true);
 }
 // Lightroom-style histogram of the preview (sRGB), channels added with 'lighter' so overlaps turn grey / white
@@ -450,7 +470,7 @@ window.addEventListener('mouseup', () => { if (drag) { drag = null; $('#view').c
 window.addEventListener('resize', () => view === 'photo' && applyZ());
 // white-balance picker: an explicit tool (button / W); clicks on the photo pick only while it is on
 let picking = false;
-function setPicking(on) { picking = !!on && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking); }
+function setPicking(on) { picking = !!on && !bw() && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking); }
 $('#pickbtn').addEventListener('click', () => setPicking(!picking));
 $('#prev').addEventListener('click', async e => {
   if (moved) { moved = false; e.stopImmediatePropagation(); return; }
@@ -527,23 +547,41 @@ $('#evout').addEventListener('change', () => { $('#ev').value = Math.min(6, Math
 document.querySelectorAll('.num').forEach(el => el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); }));
 document.querySelectorAll('.slider > span').forEach(sp => sp.addEventListener('dblclick', () => {
   const id = sp.parentElement.querySelector('input[type=range]').id;
-  if (id === 'ev') $('#evreset').click(); else if (AMTS.includes(id)) slReset(id); else wbReset();
+  if (id === 'ev') $('#evreset').click(); else if (AMTS.includes(id)) slReset(id); else if (id[0] === 'f') $('#' + id).dispatchEvent(new Event('dblclick')); else wbReset();
 }));
 ['#temp', '#tint'].forEach(s => $(s).addEventListener('dblclick', wbReset));
 
 // Best options, applied on every launch (conversion settings are not remembered between launches).
-let upKind = '4ch';                                      // which upscaler: '4ch' = the F828's own decoder, 'std' = LiteRAWFormer
-const decOn = () => $('#up').checked && upKind === '4ch', amt = id => +$('#' + id).value / 100;
-function upState() {                                    // the decoder denoises by itself
-  const on = decOn(); $('.uprow').classList.toggle('std', upKind !== '4ch'); if (cfg.denoise_missing) return;
-  for (const x of ['#dn', '#dnl', '#dnlout', '#dnc', '#dncout', '#dnb', '#dnbout']) $(x).disabled = on; $('#dnnote').textContent = on ? 'Set in Upscale 2×' : '';
+const upKind = () => $('#proj').value === 'adobe' && !cfg.decoder_missing ? '4ch' : 'std';      // which upscaler: '4ch' = the F828's own decoder, 'std' = LiteRAWFormer, for the colour mixes the decoder does not know
+const decOn = () => $('#up').checked && upKind() === '4ch', amt = id => +$('#' + id).value / 100;
+const lacks = m => m === 'model' ? 'Model not installed' : 'onnxruntime not installed';
+function upState() {                                    // the decoder denoises by itself, with its own amounts: each size keeps its sliders and switch
+  setSeg('#sizeseg', $('#up').checked ? '2' : '1'); $('#dngrp').classList.toggle('x2', decOn()); const no = bw() ? cfg.decoder_missing : !decOn() && !via() && cfg.denoise_missing;
+  $('#dnnote').textContent = no ? lacks(no) : bw() || (decOn() ? $('#dn2').checked : via() && $('#dn').checked) ? 'See it in Before / after' : ''; $('#dnnote').title = no ? 'See README: Neural denoise' : ''; shNote();
 }
-seg('#upseg', v => { upKind = v; upState(); refresh(); namePreview(); });
+seg('#sizeseg', v => { if ($('#up').checked !== (v === '2')) { $('#up').checked = v === '2'; $('#up').dispatchEvent(new Event('change')); } });
+$('#dn2').addEventListener('change', () => { upState(); redo(); namePreview(); });
 $('#up').addEventListener('change', () => { upState(); refresh(); namePreview(); });
 let grT; const redo = () => { clearTimeout(grT); grT = setTimeout(CMP.update, 120); };
 
+// Colour | B&W, at the top of the panel: each keeps its own Denoise and Sharpen. B&W starts at Luma 0, Sharpen 50 at both sizes (user, 2026-12-28)
+let tone = 'colour'; const held = {}, bw = () => tone === 'bw', grey = () => bw() ? {look: '', bw: true, mix: VIEW.bwMix(...flOf())} : {};
+function setTone(v) {
+  if (v === tone) return; const ids = ['dnl', 'upl', 'sh1', 'sh2'], on = ['dn', 'dn2'], now = {hand: {...byHand}, on: on.map(i => $('#' + i).checked)}; for (const i of ids) now[i] = [$('#' + i).value, $('#' + i).dataset.d];
+  held[tone] = now; tone = v; const s = held[v] || {hand: {}, on: [true, true], dnl: [0, 0], upl: [0, 0], sh1: [50, 50], sh2: [50, 50]};
+  for (const i of ids) { const e = $('#' + i); e.dataset.d = s[i][1]; e.value = $(`#${i}out`).value = s[i][0]; } on.forEach((i, k) => { $('#' + i).checked = s.on[k]; });
+  for (const i of LUMA) byHand[i] = !!s.hand[i]; document.body.classList.toggle('bw', bw()); setPicking(false); $('#mark').style.display = 'none'; upState(); saveNote(); namePreview(); refresh();
+}
+seg('#toneseg', setTone);
+// B&W: a lens filter in place of the white balance, which is always As shot there (user, 2026-12-28)
+const flOf = () => bw() ? [$('#flr').value / 100, $('#flg').value / 100] : [0, 0], flName = () => { const [r, g] = flOf().map(v => Math.round(100 * v)); return r || g ? 'filter-' + (r ? (r > 0 ? 'r' : 'b') + Math.abs(r) : '') + (g ? (g > 0 ? 'g' : 'm') + Math.abs(g) : '') : ''; };
+function setFl(r, g) { $('#flr').value = $('#flrout').value = r; $('#flg').value = $('#flgout').value = g; const v = [r, g].join(); $('#flseg').value = [...$('#flseg').options].some(o => o.value === v) ? v : 'own'; namePreview(); refresh(); }
+$('#flseg').addEventListener('change', () => setFl(...$('#flseg').value.split(',').map(Number))); $('#flreset').addEventListener('click', () => setFl(0, 0));
+for (const id of ['flr', 'flg']) { const e = $('#' + id), o = $(`#${id}out`), go = () => setFl(+$('#flr').value, +$('#flg').value); e.addEventListener('input', go); e.addEventListener('dblclick', () => { e.value = 0; go(); });
+  o.addEventListener('change', () => { e.value = Math.min(100, Math.max(-100, +o.value || 0)); go(); }); }
+
 // what Before / after shows on its right side: the photo as the settings would save it
-const cmpWhat = () => { const dn = !decOn() && (dnOn() || blAmt() > 0), up = decOn() ? '4ch' : $('#up').checked ? 'std' : ''; return {up, l: dnAmt()[0], c: dnAmt()[1], b: blAmt(), label: up === '4ch' ? '<b>2×</b> 32 MP, 4-channel' : up ? '<b>2×</b> 32 MP, Standard' + (dn ? ', denoised' : '') : '<b>1×</b> 8 MP, ' + (dn ? 'denoised' : 'no denoise or upscale')}; };
+const cmpWhat = () => { const dn = (bw() ? dnAmt()[0] : Math.max(...dnAmt(), blAmt())) > 0, up = decOn() ? '4ch' : $('#up').checked ? 'std' : ''; return {up, l: dnAmt()[0], c: dnAmt()[1], b: blAmt(), s: shAmt(), label: (up ? '<b>2×</b> 32 MP' : '<b>1×</b> 8 MP') + (dn ? ', denoised' : ', no denoise') + (shAmt() > 0 ? ', sharpened' : '')}; };
 // the tag on the normal preview, which is always the 8 MP picture
 function scaleTag() { $('#xtag').innerHTML = cur < 0 ? '' : '<b>1×</b> 8 MP' + ($('#up').checked ? ' <span class="x2">· saves 2×</span>' : ''); }
 // ---- Before / after, 100 to 800 %: the plain 8 MP picture enlarged | the photo with the chosen denoise and upscale (100 % = one 2x pixel per screen pixel). Only the part on screen is made.
@@ -564,7 +602,7 @@ const CMP = (() => {
   const covers = () => { const [, w, h] = span(), ok = (v, half, m, size, full) => { const a = m - size / full / 2, b = m + size / full / 2, e = 3 / full; return v - half >= Math.min(a, b) - e && v + half <= b + e || size >= full - 2; }; return ok(c.x, w / 2, D.x, D.w, D.W) && ok(c.y, h / 2, D.y, D.h, D.H); };
   async function update(wait) {                              // new data when the view leaves the part loaded or a setting changed, else only redrawn (exposure, profile)
     if (!on || cur < 0) return; const r = box.getBoundingClientRect(), d = devicePixelRatio, path = files[cur].path, more = z > 1 ? 1.3 : 1, W = cmpWhat();
-    const base = `path=${encodeURIComponent(path)}&${wbParams(path)}&rot=${rotOf(path)}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}&up=${W.up || 'no'}&denoise=${W.l}&chroma=${W.c}&blotch=${W.b}`;
+    const base = `path=${encodeURIComponent(path)}&${wbParams(path)}&rot=${rotOf(path)}&ca=${$('#ca').checked ? 1 : 0}&pf=${$('#pf').checked ? 1 : 0}&up=${W.up || 'no'}&denoise=${W.l}&chroma=${W.c}&blotch=${W.b}&sharpen=${W.s}&bw=${bw() ? 1 : 0}`;
     place(); if (D && D.base === base && covers()) { id++; loadEnd(); return draw(); } if (wait === true && D) return redo();
     const me = ++id, w = watch((p, what) => { if (me === id) load(p, what + '…'); });
     try {
@@ -594,11 +632,22 @@ const CMP = (() => {
   return {open, close, update, zoom, get on() { return on; }, get z() { return z; }};
 })();
 // Luma and chroma amounts, of the denoise at 8 MP and of the 4-channel upscale. Double-click: back to data-d.
-const AMTS = ['dnl', 'dnc', 'dnb', 'upl', 'upc', 'upb'], blAmt = () => decOn() ? amt('upb') : $('#dn').checked ? amt('dnb') : 0, dnAmt = () => decOn() ? [amt('upl'), amt('upc')] : $('#dn').checked ? [amt('dnl'), amt('dnc')] : [0, 0], dnOn = () => !decOn() && Math.max(...dnAmt()) > 0;
+const AMTS = ['dnl', 'dnc', 'dnb', 'upl', 'upc', 'upb', 'sh1', 'sh2'], dnSet = () => decOn() ? $('#dn2').checked ? 'up' : '' : $('#dn').checked ? 'dn' : '',      // the sliders in use, '' = off
+  blAmt = () => bw() ? 0 : dnSet() ? amt(dnSet() + 'b') : 0, dnAmt = () => bw() ? [amt(dnSet() + 'l'), 1] : dnSet() ? [amt(dnSet() + 'l'), amt(dnSet() + 'c')] : [0, 0], dnWant = () => !bw() && !decOn() && Math.max(...dnAmt()) > 0, dnOn = () => dnWant() && !via();      // dnOn: the 8 MP denoiser, shown in the preview; with via() the decoder does it
 const nr = () => { const [l, c] = dnAmt().map(v => Math.round(100 * v)); const b = Math.round(100 * blAmt()); return 'nr' + (l === c ? l : l + 'c' + c) + (b ? 'b' + b : ''); };
-function slReset(id) { const e = $('#' + id); e.value = e.dataset.d; e.dispatchEvent(new Event('input')); }
+// Sharpen: its own amount at each size
+const via = () => (shAmt() > 0 || bw()) && !$('#up').checked && !$('#half').checked && $('#proj').value === 'adobe' && !cfg.decoder_missing;      // Sharpen at 1x: made at 2x, sharpened by half the amount, shrunk (scripts/sharpen.py)
+const shAmt = () => amt($('#up').checked ? 'sh2' : 'sh1'), shName = () => shAmt() > 0 ? 'sharp' + Math.round(100 * shAmt()) : '';
+function shNote() { $('#shgrp').classList.toggle('x2', $('#up').checked); $('#shnote').textContent = shAmt() > 0 && !/^See/.test($('#dnnote').textContent) ? 'See it in Before / after' : ''; }
+const LUMA = ['dnl', 'upl'], byHand = {};               // Luma follows ISO and brightening (lumaAt) until it is moved by hand
+const isos = {}, pushed = {}, pushOf = path => $('#auto').checked ? pushed[path] ?? 0 : +$('#ev').value;
+const lumaOf = (path, id) => byHand[id] ? +$('#' + id).value : VIEW.lumaAt(+$('#' + id).dataset.d, isos[path], pushOf(path));
+function lumaAuto(path) { let moved = false; for (const id of LUMA) { const e = $('#' + id), v = lumaOf(path, id); if (+e.value !== v) { e.value = $(`#${id}out`).value = v; moved = true; } } return moved; }
+async function isoOf(path) { if (!(path in isos)) try { isos[path] = +(await (await fetch('/api/info?path=' + encodeURIComponent(path))).json()).iso || 64; } catch (e) { return 64; } return isos[path]; }
+function slReset(id) { const e = $('#' + id); e.value = e.dataset.d; e.dispatchEvent(new Event('input')); if (LUMA.includes(id)) { byHand[id] = false; if (cur >= 0) lumaAuto(files[cur].path); } }
+let was = null;                                         // via() as the preview last knew it
 for (const id of AMTS) { const e = $('#' + id), o = $(`#${id}out`);
-  e.addEventListener('input', () => { o.value = e.value; namePreview(); if (id[0] === 'u') redo(); else if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, lin && lin.dn && id !== 'dnb' ? 0 : 200); } });
+  e.addEventListener('input', () => { if (LUMA.includes(id)) byHand[id] = true; o.value = e.value; namePreview(); if (id === 'sh1' && was !== via()) { was = via(); upState(); clearTimeout(dnT); dnT = setTimeout(refresh, 150); } else if (id[0] === 's') { shNote(); redo(); } else if (id[0] === 'u') redo(); else if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, lin && lin.dn && id !== 'dnb' ? 0 : 200); } });
   o.addEventListener('change', () => { e.value = Math.min(100, Math.max(0, +o.value || 0)); e.dispatchEvent(new Event('input')); }); e.addEventListener('dblclick', () => slReset(id)); }
 $('#dn').addEventListener('change', () => { refresh(); namePreview(); });
 $('#pf').addEventListener('change', () => { refresh(); namePreview(); });
@@ -611,7 +660,7 @@ function setDefaults() {
   $('#emerald').checked = true; $('#method').value = 'adobe'; $('#light').value = 'daylight';
   { const real = [...$('#dcp').options].find(o => /^Real/.test(o.textContent) && !o.disabled); $('#dcp').value = real ? real.value : ''; }   // default look: Real SOOC
   $('#half').checked = false; $('#distort').checked = true; $('#ca').checked = true; $('#pf').checked = true; $('#up').checked = false;
-  $('#dn').checked = false; AMTS.forEach(slReset); setProj();
+  $('#dn').checked = !cfg.decoder_missing; $('#dn2').checked = true; AMTS.forEach(slReset); setProj();
 }
 function setProj() {
   const em = $('#emerald').checked, m = $('#method').value, l = $('#light').value;
@@ -634,12 +683,13 @@ function projState() {
 function namePreview() { scaleTag();
   const f = cur >= 0 ? files[cur] : null, stem = f ? f.name.replace(/\.srf$/i, '') : 'DSC00123';
   const dcpOpt = $('#dcp').selectedOptions[0];
-  const o = {mode, proj: $('#proj').value, wb: (wbMode === 'pick' && f && picks[f.path]) ? wbName(f.path) : (wbMode === 'pick' || wbMode === 'asshot' ? ((lin && lin.wb) || 'daylight') : wbMode),
+  const o = {mode, proj: $('#proj').value, wb: bw() ? (lin && lin.wb) || 'daylight' : (wbMode === 'pick' && f && picks[f.path]) ? wbName(f.path) : (wbMode === 'pick' || wbMode === 'asshot' ? ((lin && lin.wb) || 'daylight') : wbMode),
              profile: $('#dcp').value ? dcpOpt.textContent.split(' (')[0].toLowerCase().replace(/ /g, '-') : 'calibrated',
              size: $('#half').checked ? 'half' : '', distort: $('#distort').checked ? 'distort' : '', ca: $('#ca').checked ? 'ca' : '',
-             pf: $('#pf').checked ? 'defringe' : '', dn: dnOn() || (!decOn() && blAmt()) ? nr() : '', up: decOn() ? 'x2-4ch-' + nr() : $('#up').checked ? 'x2' : '',
+             pf: $('#pf').checked ? 'defringe' : '', dn: dnWant() || (!decOn() && blAmt()) ? nr() : '', up: decOn() ? 'x2-4ch-' + nr() : $('#up').checked ? 'x2' : '', sh: shName(),
              date: f ? new Date(f.mtime * 1000).toISOString().slice(0, 10).replace(/-/g, '') : 'YYYYMMDD', stem};
-  o.opts = [o.mode, o.proj === 'adobe' ? '' : o.proj, o.wb, o.profile, o.size, o.distort, o.ca, o.pf, o.dn, o.up].filter(Boolean).join('_');
+  if (bw()) { const l = Math.round(100 * dnAmt()[0]); Object.assign(o, {mode: 'bw', profile: '', dn: l ? 'nr' + l : '', up: $('#up').checked ? 'x2' : ''}); }
+  o.opts = [o.mode, o.proj === 'adobe' ? '' : o.proj, o.wb, flName(), o.profile, o.size, o.distort, o.ca, o.pf, o.dn, o.up, o.sh].filter(Boolean).join('_');
   $('#sel').title = o.stem + '_' + o.opts + '.dng';
 }
 ['#dcp', '#half', '#distort', '#ca', '#pf', '#up'].forEach(s => $(s).addEventListener('input', namePreview));
@@ -675,16 +725,17 @@ $('#revealProf').addEventListener('click', () => post('/api/reveal', {path: cfg.
 
 async function convert(paths) {                          // one photo per request, so the card shows real progress and Stop works
   if (!paths.length || converting) return;
-  const own = p => picks[p] && (wbMode === 'pick' || curPath !== p);      // a photo's own white balance, unless a preset is chosen for the one on screen
+  const own = p => !bw() && picks[p] && (wbMode === 'pick' || curPath !== p);      // a photo's own white balance, unless a preset is chosen for the one on screen
   const items = paths.map(p => ({...(own(p) ? {path: p, n: picks[p], wbname: wbName(p)} : {path: p}), rot: rotOf(p)}));
-  const set = {wb: wbMode === 'pick' ? 'asshot' : wbMode, mode, proj: $('#proj').value, dcp: $('#dcp').value, half: $('#half').checked,
-    distortion: $('#distort').checked, ca: $('#ca').checked, defringe: $('#pf').checked, denoise: dnAmt()[0], chroma: dnAmt()[1], blotch: blAmt(), upscale: decOn() ? '4ch' : $('#up').checked};
+  const set = {wb: bw() || wbMode === 'pick' ? 'asshot' : wbMode, mode: bw() ? 'bw' : mode, proj: $('#proj').value, dcp: bw() ? '' : $('#dcp').value, half: $('#half').checked,
+    distortion: $('#distort').checked, ca: $('#ca').checked, defringe: $('#pf').checked, denoise: dnAmt()[0], chroma: dnAmt()[1], blotch: blAmt(), sharpen: shAmt(), filter: flOf(), upscale: decOn() ? '4ch' : $('#up').checked};
   const N = items.length, errs = [], dsts = []; let ok = 0, old = 0, k = 0; converting = true; stopSaving = false; selCount();
   try {
     for (const it of items) {
       if (stopSaving) break; k++; const nm = base(it.path), at = k;
       cardSaving(k, N, nm, 0, 'starting'); const w = watch((f, what) => { if (converting && at === k) cardSaving(at, N, nm, f, what); }); let x;
-      try { const j = await post('/api/convert', {...set, items: [it], job: w.job}); x = j.error ? {error: j.error} : j.results[0]; } catch (e) { x = {error: "the app's server does not answer"}; } finally { w.stop(); }
+      try { await isoOf(it.path); const own = dnSet() ? lumaOf(it.path, dnSet() + 'l') / 100 : 0;      // each photo's own: its ISO may differ
+        const j = await post('/api/convert', {...set, denoise: own, items: [it], job: w.job}); x = j.error ? {error: j.error} : j.results[0]; } catch (e) { x = {error: "the app's server does not answer"}; } finally { w.stop(); }
       if (x.error) { errs.push(`${nm}: ${x.error}`); log(`${nm}: not saved, ${x.error}`, 'bad'); continue; }
       dsts.push(x.dst); const i = files.findIndex(f => f.path === it.path); if (i >= 0) { files[i].done = true; badges(i); }
       if (x.skipped) { old++; logLink(`${nm}: already saved with these settings`, x.dst); }
@@ -709,8 +760,8 @@ document.addEventListener('keydown', e => {
   if (e.key === '[') { e.preventDefault(); rotate(-90); }
   if (e.key === ']') { e.preventDefault(); rotate(90); }
   if (e.key === 'i' || e.key === 'I') { e.preventDefault(); infoMode = (infoMode + 1) % 3; localStorage.setItem('f828info', infoMode); showInfo(); }
-  if (e.metaKey && e.shiftKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); wbCopy(); return; }
-  if (e.metaKey && e.shiftKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); wbPaste(); return; }
+  if (e.metaKey && e.shiftKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); if (!bw()) wbCopy(); return; }
+  if (e.metaKey && e.shiftKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); if (!bw()) wbPaste(); return; }
   if (e.key === 'w' || e.key === 'W') setPicking(!picking);
   if (e.key === 'Escape' && CMP.on) CMP.close();
   if ((e.key === 'b' || e.key === 'B') && !e.metaKey) { e.preventDefault(); CMP.on ? CMP.close() : CMP.open(); }

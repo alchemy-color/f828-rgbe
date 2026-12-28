@@ -2,22 +2,21 @@
 
 Only colour is touched, never brightness. It is split into sizes; at each one, colour variation no stronger than the sensor's
 own noise at that brightness is taken out, anything stronger (a red cheek, an edge) stays, so nothing smears. The noise level
-comes from the sensor (docs/NOTES.md: full well 7200 e-, read noise 6.3 e- at ISO 64) and the white balance, not from the
+comes from the sensor as measured at each ISO (decoder.noise) and the white balance, not from the
 picture, so a part of the photo gives the same as the whole. Shadows get the full amount, highlights less."""
 import numpy as np
 import par
 from neural_dn import LUM
 
-FULL, READ = 7200., 6.3
 SIG = (1., 2., 4., 8., 16.)                            # sizes, in pixels of the half-size colour picture
 BETA = (.0203, .0077, .0022, .00057)                   # share of one sensor pixel's noise in each size after the demosaic (simulated flat greys)
-RAW, DECODED = (1., 1., 1., 1.), (.11, .22, .5, .8)    # how much of it is still there: 8 MP (denoised or not) | after the 4-channel decoder
+RAW, DECODED = (1., 1., 1., 1.), (.06, .14, .38, .7)    # how much of it is still there: 8 MP (denoised or not) | after the 4-channel decoder
 
 
-def _noise(n, cal, iso, white=1.0):
+def _noise(n, cal, iso, white=1.0, slow=False):
     """-> f(Y): variance of the two colour differences together, one sensor pixel, at white-balanced brightness Y."""
-    P = np.asarray(cal['P'], float); w = P @ (np.asarray(n) / cal['n_ref']); A = P / cal['n_ref'] / w[:, None]; Q = (A - LUM @ A)[[0, 2]]; q = (Q ** 2).sum(0); g = iso / 64
-    k1, k0 = float((q * n).sum()) * g / FULL, float(q.sum()) * (READ / FULL) ** 2 * g; return lambda Y: white * k1 * np.maximum(Y, 0) + white ** 2 * k0
+    P = np.asarray(cal['P'], float); w = P @ (np.asarray(n) / cal['n_ref']); A = P / cal['n_ref'] / w[:, None]; Q = (A - LUM @ A)[[0, 2]]; q = (Q ** 2).sum(0); from decoder import noise; full, read = noise(iso, slow)
+    k1, k0 = float((q * n).sum()) / full, float(q.sum()) * read ** 2; return lambda Y: white * k1 * np.maximum(Y, 0) + white ** 2 * k0
 
 
 def _bands(c):
@@ -26,14 +25,14 @@ def _bands(c):
     return [G[i] - G[i + 1] for i in range(len(SIG) - 1)]
 
 
-def reduce(a, n, cal, amount, iso=64, left=RAW, step=1, white=1.0):
+def reduce(a, n, cal, amount, iso=64, left=RAW, step=1, white=1.0, slow=False):
     """a: (H, W, 3) white-balanced; amount 0..1; step: 1 at the sensor's size, 2 at 2x, .5 at half size;
     left: RAW or DECODED; white: the value a clipped neutral has in a."""
     from scipy.ndimage import gaussian_filter, map_coordinates
     if amount <= 0: return a
     s = int(2 * step); H, W = a.shape[:2]; h, w = H // s, W // s; lo = np.empty((h, w, 3), np.float32)
     def bin_(i, j): lo[i:j] = a[i * s:j * s, :w * s].reshape(j - i, s, w, s, 3).mean((1, 3))
-    par.rows(bin_, h, 1); Y = lo @ LUM; c = (lo - Y[..., None])[..., [0, 2]]; Ys = gaussian_filter(Y, 2, mode='nearest'); v = _noise(n, cal, iso, white)(Ys)
+    par.rows(bin_, h, 1); Y = lo @ LUM; c = (lo - Y[..., None])[..., [0, 2]]; Ys = gaussian_filter(Y, 2, mode='nearest'); v = _noise(n, cal, iso, white, slow)(Ys)
     t = np.clip(np.log2(np.maximum(Ys / white, 1e-5) / .1) / 3, 0, 1); k = 3 * amount * (1 - .6 * t)            # full up to 10 % of white, 40 % at white
     D = _bands(c)
     def one(i):

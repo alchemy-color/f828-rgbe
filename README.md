@@ -46,15 +46,20 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
 - **Real white balance.** The data is not white-balanced. Each DNG carries As Shot white balance and the dual-illuminant
   calibration, so presets and the temperature slider work in every app. The F828's own presets are matched; Temp and
   Tint sliders and a grey picker set your own, per photo, with copy / paste.
-- **Neural denoise (optional).** darktable's RawNIND model cleans the image before it is written, so the DNG
-  is clean in every app; fine texture the model smooths away is put back. Separate **Luma**, **Chroma** and **Blotches** sliders
+- **Neural denoise (optional).** The image is cleaned before it is written, so the DNG is clean in every app: by the F828's own
+  4-channel network, or by darktable's RawNIND model at 1× with Sharpen at 0, where fine texture the model smooths away is put back. The start
+  settings favour texture over smoothness, and high ISO keeps more grain. Separate **Luma**, **Chroma** and **Blotches** sliders
   (blotches: large soft patches of colour noise). Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
   AI **Denoise** (Enhance) on them, which Camera Raw greys out for the SRF (not on Linear 3ch DNGs either, which are
   already demosaiced).
-- **Upscale 2× (optional), made for this sensor.** The **4-channel** upscaler is a small network trained for the F828: it reads all
-  four raw colours and makes a clean 32 MP DNG in about 10 seconds. **Standard** is a general one (LiteRAWFormer), about a
-  minute. Bayer files grow to 65 MB. **Before / after** compares the plain 8 MP picture with
+- **Size 2× (optional), made for this sensor.** The **4-channel** upscaler is a small network trained for the F828: it reads all
+  four raw colours, knows the sensor's noise at each ISO (64 to 800), and makes a clean 32 MP DNG in 5 to 10 seconds on an M1 Max. Denoise has its own
+  settings at each size. Bayer files grow to 65 MB. **Before / after** compares the plain 8 MP picture with
   your denoise and upscale settings, up to 800 %; a tag shows which side is 1× and which is 2×.
+- **Sharpen.** One slider, tuned for each size, ISO and denoise setting: edges and texture get crisper without
+  halos, for a little more grain. It starts at 50. At 1× the picture is made by the 4-channel network at 2×, which denoises it too, and
+  shrunk: much finer detail than an ordinary 8 MP conversion ([scores](docs/TECHNICAL.md#where-the-sliders-start-and-why)). Denoised or sharpened files also tell Camera Raw to sharpen less and to expect less noise; from 50 up, its default sharpening adds almost nothing.
+- **Black and white.** A switch at the top of the panel saves true monochrome DNGs: one 16-bit channel, at 8 or 32 MP. A lens filter section (yellow, orange, red, green, or any mix) takes the place of white balance.
 - **A simple app.** The preview runs on the graphics card, so sliders follow at once. Filmstrip, zoom, histogram, white
   balance picker, rotation, batch saving with progress, and file names that record every option. A visual **Help** page,
   and a **Tech** page with the sensor's curves, colour accuracy, dynamic range and lens measurements.
@@ -85,7 +90,7 @@ demosaic, denoise and enlargement in one step, so it never has to repair an earl
 a known answer it kept 44 % of the finest 32 MP detail, against 26 % for a general upscaler working on the finished picture.
 More in [TECHNICAL §3](docs/TECHNICAL.md#from-four-colours-to-three-detail).
 
-<img src="docs/img/upscale.jpg" width="820" alt="Two crops of the sample photo: 8 MP enlarged on the left, the 4-channel upscale on the right" title="The sample raw at 200 %: 8 MP enlarged (left) and the 4-channel upscale (right), default settings">
+<img src="docs/img/upscale.jpg" width="820" alt="Two crops of the sample photo: 8 MP enlarged on the left, the 4-channel upscale on the right" title="The sample raw at 200 %: plain 8 MP enlarged (left) and the 4-channel upscale with its default settings (right)">
 
 ## Dynamic range
 
@@ -104,11 +109,23 @@ matches the SRF's.
 
 | | SRF | DNG, daylight | DNG, tungsten |
 |---|---|---|---|
-| Full well / read noise | 7,200 e⁻ / 6.3 e⁻ (all four channels) | | |
+| Full well / read noise, from the brackets | 7,200 e⁻ / 6.3 e⁻ (all four channels) | | |
 | Engineering DR (raw, clip ÷ read noise) | 10.2 EV | | |
 | Image luminance, highlights to SNR 1 | 9.1 EV | 10.0 EV | 9.5 EV |
 | … to SNR 4 (usable shadows) | 6.9 EV | 7.9 EV | 7.3 EV |
 | … to SNR 10 (clean) | 5.3 EV | 6.3 EV | 5.8 EV |
+
+**The sensor is close to ISO invariant.** Counted in electrons, the shadow noise hardly changes with the ISO setting:
+
+| ISO | 64 | 100 | 200 | 400 | 800 |
+|---|---|---|---|---|---|
+| Read noise, e⁻ (1/30 s and faster) | 6.1 | 6.2 | 6.3 | 6.5 | 7.2 |
+
+Measured later from pairs of frames, hence 6.1 e⁻ at ISO 64 here and 6.3 e⁻ from the brackets above.
+
+So with the same aperture and shutter speed, an ISO 64 raw brightened afterwards should be about as clean as ISO 800, with about 3 stops
+more room in the highlights. This follows from the noise measurements; it has not been checked with matching photos. At 1/25 s and slower the
+shadow noise is about 1.4 times higher at every ISO.
 
 <img src="docs/img/dr.png" width="820" alt="Left: luminance signal-to-noise ratio against brightness relative to raw clip, chart patches from both brackets and a noise model. Right: dynamic range at SNR 1, 4 and 10 for the SRF and the DNG in daylight and tungsten" title="Left: each grey mark is a chart patch from one exposure (circles daylight, triangles tungsten); the line is the shot + read noise model; black dots mark SNR 1, 4 and 10. Vertical lines: where the SRF and the DNG clip. Right: the dynamic range each gives">
 
@@ -136,8 +153,9 @@ Figures: `scripts/emerald_figs.py`.
 
 ## Quick start
 **Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, select photos and press
-**Save**. The DNGs are the desktop app's (identical tags, pixels within 1/65535), neural denoise and both upscalers included (WebGPU; denoise about 4 s a photo).
-- Defaults: **Real SOOC** profile (the camera's own JPEG look) and Auto exposure in the preview.
+**Save**. The DNGs are the desktop app's (identical tags, pixels within 1/65535), neural denoise and both upscalers included (WebGPU; about 10 s a photo on an M1 Max).
+- Defaults: **Real SOOC** profile (the camera's own JPEG look), Auto exposure in the preview, Denoise on and Sharpen 50. Without
+  WebGPU the online app starts at 1× with both off, because the network is slow on the processor.
 - The preview shows the DNG through the chosen profile, as Camera Raw opens it. Its Exposure slider is preview only;
   white balance goes into the DNG as its As Shot (starting) value.
 - **Adobe Standard** is Adobe's and can't be shipped: choose *Adobe Standard: load yours* and pick `Sony DSC-F828 Adobe Standard.dcp`
@@ -171,7 +189,7 @@ python scripts/f828_to_3ch.py samples/DSC01867.SRF out.dng --mode bayer --wb ass
 python scripts/f828_to_3ch.py in.SRF out.dng --mode linear --denoise 0.5 --rotate 90
 ```
 Neural denoise works out of the box: `requirements.txt` installs `onnxruntime`, and the model is in `docs/models/`. So do `--decoder` (4-channel 2×)
-and `--upscale` (the general one). `--chroma` and `--blotch` are the other two denoise sliders.
+and `--upscale` (the general one). `--chroma` and `--blotch` are the other two denoise sliders, `--sharpen` sharpens (0 to 1; 0.5 with `--decoder`). `--mode bw` writes a black and white DNG, `--filter red` (or yellow, orange, green, or `R,G`) puts a lens filter on it.
 
 More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the folder chooser uses macOS dialogs
 (elsewhere, type paths into `config.local.json`, see [config.example.json](config.example.json)).
@@ -180,7 +198,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | Path | What |
 |---|---|
 | `gui/` | the desktop app: `server.py` (local web server) + `index.html` |
-| `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `gpu.js`, `denoise.js`, `decoder.js`, `blotch.js`, `pool.js`, `worker.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, graphics-card preview, work shared by all processor cores, neural denoise and upscaling (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
+| `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `gpu.js`, `denoise.js`, `decoder.js`, `blotch.js`, `sharpen.js`, `pool.js`, `worker.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, graphics-card preview, work shared by all processor cores, neural denoise and upscaling (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
 | `docs/pages.js`, `docs/style.css`, `docs/help/` | Help, Tech and the design, shared by both apps |
 | `scripts/f828_to_3ch.py` | the converter (CLI and module) |
 | `scripts/demosaic.py` | the full-size demosaic |
@@ -192,6 +210,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `scripts/decoder.py` | the 4-channel 2× upscaler (raw mosaic → 32 MP) |
 | `scripts/upscale.py` | the general 2× upscaler |
 | `scripts/blotch.py` | the Blotches slider: large-scale colour noise |
+| `scripts/sharpen.py` | the Sharpen slider |
 | `scripts/emerald_dn.py` | experimental emerald-denoise projection |
 | `scripts/emerald_figs.py` | the emerald figures above |
 | `scripts/trace_lelong.py` | traces the only published F828 sensitivity curves (Lelong et al. 2008) |

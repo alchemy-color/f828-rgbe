@@ -1,14 +1,14 @@
 // GPU preview: the same profile render as convert.js render() (matrix -> highlight shoulder -> HueSatMap -> LookTable ->
 // Adobe RGB tone curve -> sRGB), run per pixel in a WebGL2 fragment shader straight into the preview canvas.
 // The per-photo setup (auto exposure, shoulder table) comes from convert.js renderPlan(), so both paths match.
-import * as K from './convert.js?v=68';
+import * as K from './convert.js?v=77';
 
 const VS = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }`;
 const FS = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform sampler2D src, shT, hsmT, lutT, curveT;
-uniform vec4 B0, B1, B2; uniform vec3 A0, A1, A2, asn; uniform int nc, rot, useSh, useHsm, useLut, useCurve; uniform ivec2 srcWH, outWH;
+uniform vec4 B0, B1, B2; uniform vec3 A0, A1, A2, asn, mixv; uniform int nc, bw, rot, useSh, useHsm, useLut, useCurve; uniform ivec2 srcWH, outWH;
 uniform float gain, shK, shS; uniform int shN; uniform mat3 toSRGB;
 uniform ivec3 hsmD, lutD; uniform int lutSrgb;
 out vec4 o;
@@ -43,7 +43,7 @@ void main() {
   ivec2 q = ivec2(gl_FragCoord.xy); q.y = outWH.y - 1 - q.y; ivec2 s;
   if (rot == 90) s = ivec2(q.y, srcWH.y - 1 - q.x); else if (rot == 180) s = ivec2(srcWH.x - 1 - q.x, srcWH.y - 1 - q.y);
   else if (rot == 270) s = ivec2(srcWH.x - 1 - q.y, q.x); else s = q;
-  vec4 t = texelFetch(src, s, 0); vec3 v = recover(nc == 4 ? vec3(dot(B0, t), dot(B1, t), dot(B2, t)) : t.rgb);
+  vec4 t = texelFetch(src, s, 0); vec3 v = nc == 4 ? vec3(dot(B0, t), dot(B1, t), dot(B2, t)) : t.rgb; if (bw == 1) v = vec3(dot(v, mixv)); v = recover(v);
   vec3 c = max(vec3(dot(A0, v), dot(A1, v), dot(A2, v)) * gain, 0.);
   if (useSh == 1) { float m = max(c.r, max(c.g, c.b));
     if (m > shK) { int i = min(shN - 1, int(floor((m - shK) / (shS - shK) * float(shN - 1) + .5))); vec2 yd = texelFetch(shT, ivec2(i, 0), 0).rg;
@@ -66,7 +66,7 @@ export function init(canvas) {
   gl.useProgram(prog);
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  for (const n of ['src', 'shT', 'hsmT', 'lutT', 'curveT', 'A0', 'A1', 'A2', 'B0', 'B1', 'B2', 'asn', 'nc', 'rot', 'useSh', 'useHsm', 'useLut', 'useCurve', 'srcWH', 'outWH', 'gain', 'shK', 'shS', 'shN', 'toSRGB', 'hsmD', 'lutD', 'lutSrgb'])
+  for (const n of ['src', 'shT', 'hsmT', 'lutT', 'curveT', 'A0', 'A1', 'A2', 'B0', 'B1', 'B2', 'asn', 'mixv', 'nc', 'bw', 'rot', 'useSh', 'useHsm', 'useLut', 'useCurve', 'srcWH', 'outWH', 'gain', 'shK', 'shS', 'shN', 'toSRGB', 'hsmD', 'lutD', 'lutSrgb'])
     U[n] = gl.getUniformLocation(prog, n);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   return true;
@@ -101,7 +101,7 @@ export function render(canvas, C, L, proj, n, rot, cam, prof) {
   else { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cache.tex); }
   gl.uniform1i(U.src, 0);
   for (let k = 0; k < 3; k++) { gl.uniform3fv(U['A' + k], A[k]); if (B) gl.uniform4fv(U['B' + k], B[k]); }
-  gl.uniform3fv(U.asn, a3); gl.uniform1i(U.nc, nc); gl.uniform1i(U.rot, rot % 360);
+  gl.uniform3fv(U.asn, a3); gl.uniform1i(U.nc, nc); gl.uniform1i(U.bw, prof.bw ? 1 : 0); gl.uniform3fv(U.mixv, prof.mix || [.25, .65, .1]); gl.uniform1i(U.rot, rot % 360);
   gl.uniform2i(U.srcWH, L.w, L.h); gl.uniform2i(U.outWH, W, H); gl.uniform1f(U.gain, pf.gain);
   gl.uniformMatrix3fv(U.toSRGB, false, [0, 1, 2].flatMap(j => [0, 1, 2].map(i => K.PP_TO_SRGB_M[i][j])));
   if (sh) { const yd = new Float32Array(sh.n * 2); for (let i = 0; i < sh.n; i++) { yd[2 * i] = sh.y[i]; yd[2 * i + 1] = sh.d[i]; }

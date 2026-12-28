@@ -76,10 +76,10 @@ def upscale(rgb, progress=None):
     for y in ys: wy[2 * y:2 * (y + TILE)] += f
     for z in xs: wx[2 * z:2 * (z + TILE)] += f
     acc = np.zeros((2 * x.shape[1], 2 * x.shape[2], 3), np.float32); w2 = np.outer(f, f)[..., None]; k, n = 0, len(ys) * len(xs)
-    for y in ys:
-        for z in xs:
-            acc[2 * y:2 * (y + TILE), 2 * z:2 * (z + TILE)] += tile(x[:, y:y + TILE, z:z + TILE]).transpose(1, 2, 0) * w2; k += 1
-            if progress: progress(k, n)
+    session()
+    for (y, z), t in par.ahead(lambda a: (a, tile(x[:, a[0]:a[0] + TILE, a[1]:a[1] + TILE]).transpose(1, 2, 0) * w2), [(y, z) for y in ys for z in xs]):
+        acc[2 * y:2 * (y + TILE), 2 * z:2 * (z + TILE)] += t; k += 1
+        if progress: progress(k, n)
     o = 2 * OVL; out = acc[o:o + 2 * H, o:o + 2 * W]; wy, wx = wy[o:o + 2 * H], wx[o:o + 2 * W]
     def div(a, b): out[a:b] /= (wy[a:b, None] * wx)[..., None]
     par.rows(div, 2 * H); return out

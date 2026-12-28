@@ -189,7 +189,7 @@ def exif(path):
     try: key = (path, os.stat(path).st_mtime_ns)
     except OSError: return {}
     if key not in _exif:
-        try: _exif[key] = json.loads(subprocess.run(['exiftool', '-j', '-DateTimeOriginal', '-CreateDate', '-ModifyDate', '-LightSource', '-FocalLength#', '-FNumber#', path],
+        try: _exif[key] = json.loads(subprocess.run(['exiftool', '-j', '-DateTimeOriginal', '-CreateDate', '-ModifyDate', '-LightSource', '-FocalLength#', '-FNumber#', '-ISO', '-ExposureTime#', path],
                                                     capture_output=True, text=True, timeout=20).stdout)[0]
         except Exception: return {}
     return _exif[key]
@@ -201,6 +201,12 @@ def iso_of(path):
         try: return float(str(e[k]).split()[0].strip('[](),'))
         except (KeyError, ValueError, IndexError): pass
     return 64.0
+
+
+def slow_of(path):
+    """1/25 s or longer: the camera takes a dark frame off, which adds shadow noise."""
+    try: return float(exif(path)['ExposureTime']) >= .039
+    except (KeyError, ValueError, TypeError): return False
 
 
 def exif_date(path):
@@ -217,7 +223,7 @@ ORIENT = {0: 1, 90: 6, 180: 3, 270: 8}   # clockwise degrees -> TIFF/DNG Orienta
 def write_dng(path, data, cfa, tags_extra, model, thumb=None, orientation=1, date=None):
     """IFD0 = 8-bit sRGB preview (what Finder / Resolve's browser show) + camera tags; SubIFD = the raw.
     `date` is copied into IFD0 DateTime and an EXIF IFD (DateTimeOriginal / DateTimeDigitized)."""
-    h, w = data.shape[:2]; spp = 1 if cfa else 3
+    h, w = data.shape[:2]; spp = 1 if data.ndim == 2 else 3      # one channel without a CFA = black and white
     img = np.ascontiguousarray(data.astype('<u2', copy=False)).tobytes()
     T = [(254, 4, [0]), (256, 4, [w]), (257, 4, [h]), (258, 3, [16] * spp), (259, 3, [1]), (262, 3, [32803 if cfa else 34892]),
          (271, 2, b"SONY\0"), (272, 2, (model + "\0").encode()), (273, 4, [0]), (274, 3, [orientation]), (277, 3, [spp]), (278, 4, [h]),
@@ -265,7 +271,14 @@ def profile_tags(dcp_path, name):
     return t
 
 
-VERSION = 6        # written in the DNG's ImageDescription; raised when the same settings give different pixels (4-5: new defringe; 6: sharper demosaic)
+VERSION = 10        # written in the DNG's ImageDescription; raised when the same settings give different pixels (4-5: new defringe; 6: sharper demosaic; 7: Blotches uses the photo's ISO; 8: Sharpen at 1x goes through 2x; 9: BaselineSharpness almost 0 from Sharpen 50; 10: Blotches uses the measured noise of each ISO)
+
+
+def adobe_tags(luma, chroma, sharpen):
+    """BaselineNoise and BaselineSharpness: Camera Raw then does less of what was already done here. Its sliders stay as they are
+    and still work, only more gently. (Embedded crs: settings would also fix the profile and the process version.)"""
+    t = [(50731, 5, srat(1 - .4 * (luma + chroma), 1000))] if max(luma, chroma) > 0 else []
+    return t + ([(50732, 5, srat(max(.01, 1 - 2 * sharpen), 1000))] if sharpen > 0 else [])
 
 
 def dng_info(path):
@@ -343,10 +356,24 @@ def defringe3(a, half=False, strength=1.0, step=lambda f: None):
     par.rows(take, H); return out
 
 
+FILTERS = {'yellow': (.2, 0), 'orange': (.5, 0), 'red': (.9, 0), 'green': (0, .4)}
+
+
+def filter_mix(red=0.0, green=0.0):
+    """The B&W lens filter: red -1..1 (blue filter .. red filter), green -1..1 (magenta .. green) -> the shares of the
+    white-balanced R, G, B, which add up to 1, so greys keep their brightness (as bwMix in web/convert.js)."""
+    from neural_dn import LUM
+    e = np.array([2.3, -2.3, -6] if red > 0 else [4, 2, -4]); f = np.array([-2, 1, -2] if green > 0 else [-1, 2.5, -1.5])
+    m = np.asarray(LUM, float) * 2 ** (e * red + f * green); return m / m.sum()
+
+
 def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='DSC-F828 3ch', proj='adobe', meta=None,
-            lens=None, denoise=0.0, progress=None, rotate=0, defringe=False, distortion=None, ca=None, stage=None, upscale=False, chroma=None, blotch=0.0):
+            lens=None, denoise=0.0, progress=None, rotate=0, defringe=False, distortion=None, ca=None, stage=None, upscale=False, chroma=None, blotch=0.0, bwfilter=(0, 0), sharpen=0.0):
     # denoise: amount for the brightness noise; chroma: for the colour noise (None = the same); blotch: colour noise in large lumps (scripts/blotch.py)
     # upscale: True = 2x with LiteRAWFormer; '4ch' = the 4-channel decoder (scripts/decoder.py), which denoises by itself, by the same two amounts
+    # bwfilter: (red, green), -1..1 each, only for mode 'bw' (filter_mix)
+    # sharpen: 0..1, the last step on the picture (scripts/sharpen.py)
+    # mode 'bw': one channel, the brightness (neural_dn.LUM) of the white-balanced picture, always from the 4-channel decoder (1x = its 2x, shrunk)
     # stage(fraction, what): called as the work moves on, for a progress bar
     stage = stage or (lambda f, what: None); stage(0.05, 'reading the raw')
     # lens is the legacy master switch; distortion and ca are independent. None means on.
@@ -361,7 +388,12 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
         import lens as L
         try: f_mm = L.focal(src)[0]
         except Exception: distortion = ca = False      # no focal length in the EXIF
-    dec = upscale == '4ch'
+    bw = mode == 'bw'; dec = upscale == '4ch'; via = False
+    if bw:
+        import decoder; dcp = None
+        if decoder.missing() or half or (proj or 'adobe') != 'adobe' or (upscale and not dec): raise ValueError('B&W needs the 4-channel decoder, the full size and the adobe projection')
+    if (sharpen > 0 or bw) and not upscale and not half and (proj or 'adobe') == 'adobe':      # 1x: made at 2x, sharpened, shrunk (sharpen.shrink)
+        import decoder; via = dec = not decoder.missing()
     if dec and (half or (proj or 'adobe') != 'adobe'): raise ValueError('the 4-channel decoder needs the full size and the adobe projection')
     chroma = denoise if chroma is None else chroma; dn = max(denoise, chroma) > 0 and not dec
     if dec: raw = mosaic(src)
@@ -390,49 +422,61 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
         out = asn * defringe3(out / asn, half, step=tell)
     if blotch > 0 and not dec:
         import blotch as B
-        out = asn * B.reduce(out / asn, n, cal, blotch, iso_of(src), step=.5 if half else 1, white=float((P @ (n / n_ref)).max()))
+        out = asn * B.reduce(out / asn, n, cal, blotch, iso_of(src), step=.5 if half else 1, white=float((P @ (n / n_ref)).max()), slow=slow_of(src))
+    import sharpen as S
+    def crisp(o, size):                                 # knows the ISO, the size and what Denoise left
+        if sharpen <= 0: return o
+        stage(0.92 if size == 2 else 0.78, 'sharpening'); return S.sharpen(o, sharpen / 2 if via else sharpen, iso_of(src), slow_of(src), denoise, size, P @ (n / n_ref))
     lost = dropped_variance(img[::4, ::4] / n if wbi is None else wbi[::4, ::4], P, 1)
     if dec:                                             # from the mosaic; what the fringing step changed is carried over
         import decoder as D
         was = np.empty_like(out) if defringe else None
         if defringe: mix_into(was)
-        big = D.decode(raw[0], img, raw[2], n, cal, denoise, chroma, progress=lambda k, m: stage(0.45 + 0.45 * k / m, f'decoding {k} of {m}'), blotch=blotch, iso=iso_of(src))
-        if defringe: big += D.double((out - was)[:big.shape[0] // 2, :big.shape[1] // 2].astype(np.float32)); np.maximum(big, 0, out=big)
+        big = D.decode(raw[0], img, raw[2], n, cal, denoise, chroma, progress=lambda k, m: stage(0.45 + 0.45 * k / m, f'decoding {k} of {m}'), blotch=blotch, iso=iso_of(src), slow=slow_of(src))
+        if defringe: big += D.double((out - was)[:big.shape[0] // 2, :big.shape[1] // 2].astype(np.float32))
+        big = crisp(big, 2)
+        if defringe: np.maximum(big, 0, out=big)
+        if via: big = S.shrink(big)
         out = big; H = out.shape[0]
     elif upscale:                                       # 2x (LiteRAWFormer), last: on the clean picture
         import upscale as U
-        at = 0.45 if dn or defringe else 0.4; out = U.upscale(out, lambda k, m: stage(at + (0.95 - at) * k / m, f'upscaling {k} of {m}')); H = out.shape[0]
-    stage(0.95 if upscale else 0.8, 'writing the file')
+        at = 0.45 if dn or defringe else 0.4; out = U.upscale(out, lambda k, m: stage(at + (0.95 - at) * k / m, f'upscaling {k} of {m}')); out = crisp(out, 2); H = out.shape[0]
+    else: out = crisp(out, 1)
+    stage(0.95 if upscale or dec else 0.8, 'writing the file')
     peak = 1.0                                          # P is scaled so raw clip = white level in all 3 channels
     be = NATIVE_EV - np.log2((P @ (n / n_ref)).max())  # same brightness as Camera Raw on the native SRF
     neg = sum(par.rows(lambda a, b: np.count_nonzero(out[a:b] < 0), H)) / out.size
     h, w = (s // 2 * 2 for s in out.shape[:2]) if mode == 'bayer' else out.shape[:2]
-    q = np.empty((h, w) if mode == 'bayer' else (h, w, 3), '<u2')
+    q = np.empty((h, w, 3) if mode == 'linear' else (h, w), '<u2')
+    if bw: mix = filter_mix(*bwfilter); wh = P @ (n / n_ref); grey = mix / wh; top = float(grey @ (P @ (1 / n_ref)))      # top: every sensor colour clipped = white
     def code(a, b):
+        if bw: q[a:b] = np.round(np.clip(out[a:b] @ grey / top, 0, 1) * 65535); return
         if mode != 'bayer': q[a:b] = np.round(np.clip(out[a:b] / peak, 0, 1) * 65535); return
         for dy, dx, c in ((0, 0, 1), (0, 1, 0), (1, 0, 2), (1, 1, 1)):    # as the sensor: G (E) R / B G
             q[a + dy:b:2, dx::2] = np.round((np.clip(out[a + dy:b:2, dx:w:2, c] / peak, 0, 1) * 65535).astype(np.float32))
     par.rows(code, h)
     tags = wbcal.tags(cal) + [(50728, 5, srat(asn)),
-            (50730, 10, srat([be], 1000)), (50827, 2, (os.path.basename(src) + "\0").encode())]
+            (50730, 10, srat([be], 1000)), (50827, 2, (os.path.basename(src) + "\0").encode())] + adobe_tags(denoise, chroma, sharpen)
+    if bw: tags = [(50730, 10, srat([NATIVE_EV + np.log2(top)], 1000)), (50827, 2, (os.path.basename(src) + "\0").encode())] + adobe_tags(denoise, denoise, sharpen)      # a monochrome camera: no colour tags
     lens_info = None
     if distortion:                                      # DNG opcode, applied by the raw converter
-        tags.append((51022, 7, L.opcode_list3(f_mm)))
+        tags.append((51022, 7, L.opcode_list3(f_mm, 1 if bw else 3)))
     if distortion or ca:
         lens_info = {'focal_mm': f_mm, 'zoom': round(float(1 / L.warp_coeffs(f_mm)[1]), 4) if distortion else 1, 'distortion': distortion, 'ca': ca}
     import json
     info = {'f828_rgbe': VERSION, 'mode': mode, 'proj': proj or 'adobe', 'wb': wb if isinstance(wb, str) else 'grey', 'wb_K': T,
             'neutral_RGBE': [round(float(v), 5) for v in n], 'dcp': os.path.basename(dcp) if dcp else None,
-            'half': bool(half), 'denoise': round(float(denoise), 2), **({'chroma': round(float(chroma), 2)} if chroma != denoise else {}), **({'blotch': round(float(blotch), 2)} if blotch else {}), 'defringe': bool(defringe), 'rotate': int(rotate) % 360,
+            'half': bool(half), 'denoise': round(float(denoise), 2), **({'chroma': round(float(chroma), 2)} if chroma != denoise else {}), **({'blotch': round(float(blotch), 2)} if blotch else {}), **({'sharpen': round(float(sharpen), 2)} if sharpen else {}), **({'filter': [round(float(v), 2) for v in bwfilter]} if bw and any(bwfilter) else {}), 'defringe': bool(defringe), 'rotate': int(rotate) % 360,
             'source': os.path.basename(src), 'date': date, **(meta or {})}
     if upscale: info['upscale'] = 2
     if dec: info.update(upscaler=D.NAME)
     if lens_info: info['lens'] = lens_info
     tags.append((270, 2, ('F828 RGBE ' + json.dumps(info, ensure_ascii=True) + '\0').encode()))
-    if not dcp: tags += [(50936, 2, b'F828 Calibrated linear\0' if lin else b'F828 Calibrated\0'), (50941, 4, [0])]  # own matrices, named
+    if bw: model = 'DSC-F828 BW'
+    elif not dcp: tags += [(50936, 2, b'F828 Calibrated linear\0' if lin else b'F828 Calibrated\0'), (50941, 4, [0])]  # own matrices, named
     if lin: tags += [(50940, 11, [0.0, 0.0, 1.0, 1.0])]                                # ProfileToneCurve: identity (scene-linear)
     if dcp: tags += profile_tags(dcp, os.path.splitext(os.path.basename(dcp))[0] + " (3ch)")
-    st = max(1, out.shape[1] // 256); thumb = thumbnail(np.clip(out[::st, ::st] / asn, 0, None), M)             # as Camera Raw renders it at As Shot
+    st = max(1, out.shape[1] // 256); small = np.clip(out[::st, ::st] / asn, 0, None); thumb = thumbnail(np.repeat((small @ mix)[..., None], 3, 2) if bw else small, M)             # as Camera Raw renders it at As Shot
     write_dng(dst, q, mode == 'bayer', tags, model, thumb=thumb, orientation=ORIENT[int(rotate) % 360], date=date)
     return dict(neutral=n, P=P, M=M, wb_K=T, as_shot=asn, peak=peak, neg_frac=neg, clip_frac=clip.mean(), shape=q.shape, lost_frac=lost,
                 model='Sony ' + model)
@@ -440,7 +484,7 @@ def convert(src, dst, mode='bayer', wb='daylight', dcp=None, half=False, model='
 
 if __name__ == '__main__':
     a = argparse.ArgumentParser(); a.add_argument('src'); a.add_argument('dst')
-    a.add_argument('--mode', default='bayer', choices=['linear', 'bayer']); a.add_argument('--wb', default='asshot', help='asshot | daylight | cloudy | shade | tungsten | fluorescent | flash | k5200 | x,y,w,h')
+    a.add_argument('--mode', default='bayer', choices=['linear', 'bayer', 'bw'], help='bw: one-channel black and white'); a.add_argument('--wb', default='asshot', help='asshot | daylight | cloudy | shade | tungsten | fluorescent | flash | k5200 | x,y,w,h')
     a.add_argument('--dcp'); a.add_argument('--half', action='store_true')
     a.add_argument('--no-distortion', action='store_true', help='skip the lens-distortion DNG opcode (lateral CA stays on)')
     a.add_argument('--no-ca', action='store_true', help='skip the lateral-CA correction of the pixels (distortion stays on)')
@@ -448,19 +492,24 @@ if __name__ == '__main__':
     a.add_argument('--defringe', action='store_true', help='purple-fringing reduction in the pixels (off by default)')
     a.add_argument('--lens', action='store_true', help=argparse.SUPPRESS)   # accepted for scripts; default is now on
     a.add_argument('--rotate', type=int, default=0, choices=[0, 90, 180, 270], help='clockwise; written as the DNG Orientation tag')
-    a.add_argument('--denoise', type=float, help='neural denoise amount 0..1 (RawNIND model; default 0 = off, with --decoder 0.5)')
+    a.add_argument('--denoise', type=float, help='neural denoise amount 0..1 (RawNIND model; default 0 = off, with --decoder 0.8 at ISO 64 down to 0.65 at ISO 800)')
     a.add_argument('--chroma', type=float, help='its own amount for the colour noise (default: as --denoise, with --decoder 1)')
     a.add_argument('--blotch', type=float, default=0.0, help='colour blotches, strongest in the shadows, 0..1 (default 0)')
+    a.add_argument('--sharpen', type=float, help='0..1, tuned to the size, the ISO and the denoise (default 0, with --decoder or bw 0.5)')
+    a.add_argument('--filter', default='', help='lens filter for bw: yellow | orange | red | green, or red,green from -1 to 1 (blue and magenta below 0)')
     a.add_argument('--upscale', action='store_true', help='2x the size (LiteRAWFormer model), after denoise')
     a.add_argument('--decoder', action='store_true', help='2x with the 4-channel decoder (scripts/decoder.py) instead; it denoises too')
     a.add_argument('--proj', default='adobe', help='adobe | <light> | rgb-<light> | edn-<light>; light = ' + ' | '.join(OPT_LIGHTS))
     o = a.parse_args()
     if (o.upscale or o.decoder) and o.half: a.error('--upscale and --decoder work on the full size, not with --half')
-    if o.denoise is None: o.denoise = 0.5 if o.decoder else 0.0
-    if o.chroma is None and o.decoder: o.chroma = 1.0
+    if o.denoise is None:
+        import decoder
+        o.denoise = float(decoder.luma_at(iso_of(o.src))) if o.decoder and o.mode != 'bw' else 0.0
+    if o.chroma is None and (o.decoder or o.mode == 'bw'): o.chroma = 1.0
+    if o.sharpen is None: o.sharpen = 0.5 if o.decoder or o.mode == 'bw' else 0.0
     np.set_printoptions(precision=4, suppress=True)
     both = not o.no_lens
     r = convert(o.src, o.dst, o.mode, o.wb, o.dcp, o.half, proj=o.proj,
                 distortion=both and not o.no_distortion, ca=both and not o.no_ca,
-                denoise=o.denoise, rotate=o.rotate, defringe=o.defringe, upscale='4ch' if o.decoder else o.upscale, chroma=o.chroma, blotch=o.blotch)
+                denoise=o.denoise, rotate=o.rotate, defringe=o.defringe, upscale='4ch' if o.decoder else o.upscale, chroma=o.chroma, blotch=o.blotch, bwfilter=FILTERS.get(o.filter) or ([float(v) for v in o.filter.split(',')] if o.filter else (0, 0)), sharpen=o.sharpen)
     for k, v in r.items(): print(k, v)

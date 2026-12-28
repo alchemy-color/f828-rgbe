@@ -55,6 +55,7 @@ export function readMeta(buf) {
   return {
     make: ifd0[0x10f], model: ifd0[0x110], date: dto ? dto.slice(0, 10).replace(/:/g, '-') + dto.slice(10, 16) : '', dateExif: dto || '',
     shutter: t ? (t < 0.5 ? '1/' + Math.round(1 / t) : String(+t.toFixed(2))) : '', f: exif[0x829d] ? +exif[0x829d].toFixed(1) : '',
+    slow: t >= .039,                        // 1/25 s or longer: the camera takes a dark frame off, which adds shadow noise
     iso: exif[0x8827] || '', focal: exif[0x920a] ? +exif[0x920a].toFixed(1) : null,
     ec: exif[0x9204] ? (exif[0x9204] > 0 ? '+' : '') + (+exif[0x9204].toFixed(1)) : '',
     wb: LIGHT[exif[0x9208]] || null,        // camera WB setting (LightSource); Auto stores none

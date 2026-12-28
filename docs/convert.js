@@ -271,12 +271,21 @@ function recover(v, a) {
 // The per-photo setup of a profile render (shared by the CPU loop below and the WebGL renderer in gpu.js):
 // matrix to ProPhoto, auto exposure, highlight shoulder table.
 export let AUTO_HI = 0.92; export const setAutoHi = v => { AUTO_HI = v; };
+const LUM = [.25, .65, .1], grey = (v, m = LUM) => m[0] * v[0] + m[1] * v[1] + m[2] * v[2];      // brightness of white-balanced 3 channels (neural_dn.LUM)
+// The B&W lens filter: red -1..1 (blue filter .. red filter), green -1..1 (magenta .. green) -> the shares of the white-balanced R, G, B, which
+// add up to 1, so greys keep their brightness (as filter_mix in scripts/f828_to_3ch.py)
+export function bwMix(red = 0, green = 0) {
+  const e = red > 0 ? [2.3, -2.3, -6] : [4, 2, -4], f = green > 0 ? [-2, 1, -2] : [-1, 2.5, -1.5], m = LUM.map((v, k) => v * 2 ** (e[k] * red + f[k] * green)), s = m[0] + m[1] + m[2]; return m.map(v => v / s);
+}
+const mixOf = o => bwMix(...(o.filter || []));
+export const greyTop = (p, n, m) => { const f = mv(p.P, p.n_ref.map(v => 1 / v)), w = mv(p.P, n.map((v, i) => v / p.n_ref[i])); return grey(f.map((v, i) => v / w[i]), m); };      // B&W: every sensor colour clipped = white
 export function renderPlan(C, L, proj, n, cam, prof) {
   let pf = profileOf(C, proj, n, prof); const N = L.w * L.h;
   const pre = pf.p, a3 = asShot(pre, n), A = mm(XYZ_D50_TO_PP, sceneFM(C, pre, n).FM), nc = cam ? 3 : 4, src = cam || L.img;
   const B = cam ? null : mm(mm(diag(a3.map(v => 1 / v)), pre.P), diag(pre.n_ref.map(v => 1 / v)));      // 4 raw channels -> the DNG's white-balanced 3
   const v3 = [0, 0, 0], px = i => {                                                                     // pixel i as white-balanced 3 channels, highlights rebuilt; returns its green before that
     if (B) { const o = i * 4; for (let k = 0; k < 3; k++) v3[k] = B[k][0] * src[o] + B[k][1] * src[o + 1] + B[k][2] * src[o + 2] + B[k][3] * src[o + 3]; } else { v3[0] = src[i * 3]; v3[1] = src[i * 3 + 1]; v3[2] = src[i * 3 + 2]; }
+    if (prof.bw) v3[0] = v3[1] = v3[2] = grey(v3, prof.mix);      // B&W: as the one channel of its DNG
     const g = v3[1]; recover(v3, a3); return g; };
   if (prof.auto) {   // auto exposure (preview): scene luminance before the tone curve; median -> 18 %, the shoulder keeps highlights
     // mid-tones to 18 %, but the brightest 0.5 % (brightest channel) may only reach AUTO_HI of the tone curve's output,
@@ -369,7 +378,7 @@ function ifd(T, start, img, sub = null, ptrs = {}) {
   return {parts, len};
 }
 export function writeDNG(q, w, h, cfa, extra, model, thumb, orientation, date = '') {
-  const spp = cfa ? 1 : 3, img = new Uint8Array(q.buffer, q.byteOffset, q.byteLength);
+  const spp = cfa || q.length === w * h ? 1 : 3, img = new Uint8Array(q.buffer, q.byteOffset, q.byteLength);
   const T = [[254, 4, [0]], [256, 4, [w]], [257, 4, [h]], [258, 3, Array(spp).fill(16)], [259, 3, [1]], [262, 3, [cfa ? 32803 : 34892]],
     [271, 2, 'SONY\0'], [272, 2, model + '\0'], [273, 4, [0]], [274, 3, [orientation]], [277, 3, [spp]], [278, 4, [h]],
     [279, 4, [img.length]], [284, 3, [1]], [305, 2, 'f828_to_3ch (web)\0'],
@@ -390,17 +399,17 @@ export function writeDNG(q, w, h, cfa, extra, model, thumb, orientation, date = 
   return new Blob([hdr, ...b.parts, ...ex.parts, ...c.parts], {type: 'image/x-adobe-dng'});
 }
 export const lensOf = (C, focal) => C.lens[Math.min(51, Math.max(7.1, Math.round(focal * 10) / 10)).toFixed(1)];
-function opcodeList3(C, focal) {   // WarpRectilinear: lens distortion, the same for all planes
-  const p = lensOf(C, focal), dv = new DataView(new ArrayBuffer(4 + 16 + 4 + 3 * 48 + 16)); let o = 0;
+function opcodeList3(C, focal, N = 3) {   // WarpRectilinear: lens distortion, the same for all planes
+  const p = lensOf(C, focal), dv = new DataView(new ArrayBuffer(4 + 16 + 4 + N * 48 + 16)); let o = 0;
   const u = v => { dv.setUint32(o, v, false); o += 4; }, d = v => { dv.setFloat64(o, v, false); o += 8; };
-  u(1); u(1); u(0x01030000); u(0); u(4 + 3 * 48 + 16); u(3);
-  for (let i = 0; i < 3; i++) { p.k.forEach(d); d(0); d(0); }
+  u(1); u(1); u(0x01030000); u(0); u(4 + N * 48 + 16); u(N);
+  for (let i = 0; i < N; i++) { p.k.forEach(d); d(0); d(0); }
   d(0.5); d(0.5);
   return {bytes: Array.from(new Uint8Array(dv.buffer)), zoom: 1 / p.zoom};
 }
 
 // Written in the DNG's ImageDescription; raised when the same settings give different pixels (as f828_to_3ch.VERSION)
-export const VERSION = 6;
+export const VERSION = 10;
 // Is this DNG (its first bytes) this converter's, made with the same white balance, rotation and version? The name tells the rest.
 export function sameSettings(buf, n, rotate, date = '', upscaler = '') {
   try {
@@ -551,9 +560,12 @@ export function* convertSteps(C, dec, opt) {   // the same, yielding [fraction, 
   const g = pixels(C, S, opt, L.img, opt.out3 || null, {a: 0, b: L.h, y0: 0, y1: L.h, w: L.w, h: L.h}); let r; while (!(r = g.next()).done) yield [r.value, 'removing purple fringing'];
   return finish(C, dec, opt, S, {...r.value, w: L.w, h: L.h});
 }
+// BaselineNoise, BaselineSharpness: Camera Raw then does less of what was already done here (as adobe_tags in f828_to_3ch.py)
+const adobeTags = (l, c, s) => [...(Math.max(l, c) > 0 ? [[50731, 5, srat([1 - .4 * (l + c)], 1000)]] : []), ...(s > 0 ? [[50732, 5, srat([Math.max(.01, 1 - 2 * s)], 1000)]] : [])];
 // The pixels (pixels(), or join() of strips) -> the DNG
 export function finish(C, dec, opt, {lin, look, p, n, M, T, asn}, {q, tl, neg, w: W, h: H}) {
   const wbName = Array.isArray(opt.wb) ? 'grey' : opt.wb, {P, n_ref: nr} = p, h = opt.mode === 'bayer' ? H & ~1 : H, w = opt.mode === 'bayer' ? W & ~1 : W;
+  const bw = opt.mode === 'bw'; if (bw) for (let i = 0; i < tl.length; i += 3) tl[i] = tl[i + 1] = tl[i + 2] = grey([tl[i], tl[i + 1], tl[i + 2]], mixOf(opt));
   const thumbStep = Math.max(1, Math.floor(W / 256)), tw = Math.ceil(W / thumbStep), th = Math.ceil(H / thumbStep);
   // thumbnail: as Camera Raw renders it at As Shot (auto exposure)
   const A = mm(XYZ_D50_TO_SRGB_THUMB, M), tn = tw * th, Ys = new Float32Array(tn);
@@ -564,19 +576,20 @@ export function finish(C, dec, opt, {lin, look, p, n, M, T, asn}, {q, tl, neg, w
     let x = (A[k][0] * tl[i * 3] + A[k][1] * tl[i * 3 + 1] + A[k][2] * tl[i * 3 + 2]) * g; x = Math.min(1, Math.max(0, x));
     tdata[i * 3 + k] = Math.floor((x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055) * 255 + 0.5);
   }
-  const extra = [...profileTags(p, look, lin),
-    [50728, 5, srat(asn)], [50730, 10, srat([(C.native_ev ?? p.native_ev ?? -1.28) - Math.log2(Math.max(...mv(P, n.map((v, i) => v / nr[i]))))], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0']];
+  const native = C.native_ev ?? p.native_ev ?? -1.28, extra = bw ? [[50730, 10, srat([native + Math.log2(greyTop(p, n, mixOf(opt)))], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0'], ...adobeTags(opt.denoise || 0, opt.denoise || 0, opt.sharpen || 0)]      // a monochrome camera: no colour tags
+    : [...profileTags(p, look, lin),
+    [50728, 5, srat(asn)], [50730, 10, srat([native - Math.log2(Math.max(...mv(P, n.map((v, i) => v / nr[i]))))], 1000)], [50827, 2, (opt.name || 'raw.SRF') + '\0'], ...adobeTags(opt.denoise || 0, opt.chroma ?? opt.denoise ?? 0, opt.sharpen || 0)];
   const info = {f828_rgbe: VERSION, mode: opt.mode, proj: opt.proj, wb: wbName, wb_K: T, neutral_RGBE: n.map(v => +v.toFixed(5)), dcp: look ? look.label : null,
-    half: !!opt.half, denoise: +(opt.denoise || 0).toFixed(2), ...((opt.chroma ?? opt.denoise ?? 0) !== (opt.denoise || 0) ? {chroma: +opt.chroma.toFixed(2)} : {}), ...(opt.blotch ? {blotch: +opt.blotch.toFixed(2)} : {}), defringe: !!opt.defringe, rotate: opt.rotate || 0,
+    half: !!opt.half, denoise: +(opt.denoise || 0).toFixed(2), ...((opt.chroma ?? opt.denoise ?? 0) !== (opt.denoise || 0) ? {chroma: +opt.chroma.toFixed(2)} : {}), ...(opt.blotch ? {blotch: +opt.blotch.toFixed(2)} : {}), ...(opt.sharpen ? {sharpen: +opt.sharpen.toFixed(2)} : {}), ...(bw && opt.filter?.some(v => v) ? {filter: opt.filter} : {}), defringe: !!opt.defringe, rotate: opt.rotate || 0,
     source: opt.name || '', date: opt.date || '', converter: 'web', ...(opt.meta || {})}; if (opt.upscale) info.upscale = 2; if (opt.upscaler) info.upscaler = opt.upscaler;
   const distortion = opt.distortion !== false && opt.lens !== false, chroma = opt.ca !== false && opt.lens !== false;
   if (dec.focal && (distortion || chroma)) {      // distortion: DNG opcode; CA: already in the pixels (load4)
-    const lc = distortion ? opcodeList3(C, dec.focal) : null; if (lc) extra.push([51022, 7, lc.bytes]);
+    const lc = distortion ? opcodeList3(C, dec.focal, bw ? 1 : 3) : null; if (lc) extra.push([51022, 7, lc.bytes]);
     info.lens = {focal_mm: dec.focal, zoom: lc ? +lc.zoom.toFixed(4) : 1, distortion, ca: chroma};
   }
   extra.push([270, 2, 'F828 RGBE ' + JSON.stringify(info) + '\0']);
-  const blob = writeDNG(q, w, h, opt.mode === 'bayer', extra, p.model, {data: tdata, w: tw, h: th}, ORIENT[(opt.rotate || 0) % 360], opt.date || '');
-  return {blob, wb_K: T, neg: neg / (W * H), w, h, model: 'Sony ' + p.model};
+  const blob = writeDNG(q, w, h, opt.mode === 'bayer', extra, bw ? 'DSC-F828 BW' : p.model, {data: tdata, w: tw, h: th}, ORIENT[(opt.rotate || 0) % 360], opt.date || '');
+  return {blob, wb_K: T, neg: neg / (W * H), w, h, model: 'Sony ' + (bw ? 'DSC-F828 BW' : p.model)};
 }
 
 // ---------- emerald denoise (scripts/emerald_dn.py) ----------
@@ -622,4 +635,12 @@ export function emeraldDN(C, L, proj, n, half) {
   const cs = guided(Y, c, L.w, L.h, r, C.edn.eps), img = new Float32Array(L.img.length);
   for (let i = 0; i < N; i++) { const o = i * 4, d = cs[i] - c[i]; for (let k = 0; k < 4; k++) img[o + k] = L.img[o + k] + u[k] * d; }
   return {...L, img};
+}
+// Where the Luma slider starts: base (%) at ISO 64, eased off to 65 % of that at ISO 800, so that high ISO keeps some grain, and never above 80, where simulated and real photos match best. Brightening the photo
+// by ev stops counts like raising the ISO (the sensor's shadow noise is the same number of electrons at every ISO). In steps of 5.
+const EASE = [[0, 1], [.644, .92], [1.644, .82], [2.644, .72], [3.644, .65]];      // stops above ISO 64
+export function lumaAt(base, iso = 64, ev = 0) {
+  const x = Math.max(0, Math.log2((+iso || 64) / 64)) + Math.max(0, ev), i = EASE.findIndex(e => e[0] > x); let f = .65;
+  if (i > 0) { const [a, p] = EASE[i - 1], [b, q] = EASE[i]; f = p + (q - p) * (x - a) / (b - a); }
+  return Math.min(80, 5 * Math.round(base * f / 5));
 }

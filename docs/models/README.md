@@ -33,8 +33,8 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEAL
 
 # 4-channel upscaling model
 
-`decoder_x2.onnx` is this project's own network (1.2 M parameters, "4-channel decoder 2"): the F828's RGBE raw mosaic and its plain
-demosaic in, 3 channels at twice the size out, 576x576 sensor pixels per tile. Trained from scratch on the author's own photos, turned
+`decoder_x2.onnx` is this project's own network (1.2 M parameters, "4-channel decoder 3"): the F828's RGBE raw mosaic and its plain
+demosaic, and how noisy the photo is (from its ISO and shutter speed) in, 3 channels at twice the size out, 576x576 sensor pixels per tile. Trained from scratch on the author's own photos, turned
 into simulated F828 raws; no other data or weights were used. See `docs/TECHNICAL.md`.
 
 **Licence: MIT**, as the rest of the repository.

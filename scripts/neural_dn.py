@@ -75,16 +75,16 @@ def run(rgb, progress=None):
     acc = np.zeros_like(x, np.float32); wsum = np.zeros(x.shape[:2], np.float32)
     wt = np.outer(_feather(TILE, OVL), _feather(TILE, OVL))
     k, n = 0, len(ys) * len(xs)
-    for y in ys:
-        for xx in xs:
-            t = np.ascontiguousarray(x[y:y + TILE, xx:xx + TILE].transpose(2, 0, 1)[None], np.float32)
-            o = s.run(None, {name: t})[0][0].transpose(1, 2, 0)
-            if not np.isfinite(o).all(): o = cpu().run(None, {name: t})[0][0].transpose(1, 2, 0)      # never a hole in the photo
-            ti = t[0].transpose(1, 2, 0)                # gain match per tile and channel (model gain is arbitrary)
-            g = (ti.mean((0, 1)) + 1e-6) / (o.mean((0, 1)) + 1e-6)
-            acc[y:y + TILE, xx:xx + TILE] += o * g * wt[..., None]; wsum[y:y + TILE, xx:xx + TILE] += wt
-            k += 1
-            if progress: progress(k, n)
+    def tile(at):
+        y, xx = at; t = np.ascontiguousarray(x[y:y + TILE, xx:xx + TILE].transpose(2, 0, 1)[None], np.float32)
+        o = s.run(None, {name: t})[0][0].transpose(1, 2, 0)
+        if not np.isfinite(o).all(): o = cpu().run(None, {name: t})[0][0].transpose(1, 2, 0)      # never a hole in the photo
+        ti = t[0].transpose(1, 2, 0)                    # gain match per tile and channel (model gain is arbitrary)
+        g = (ti.mean((0, 1)) + 1e-6) / (o.mean((0, 1)) + 1e-6); return y, xx, o * g * wt[..., None]
+    import par
+    for y, xx, o in par.ahead(tile, [(y, xx) for y in ys for xx in xs]):
+        acc[y:y + TILE, xx:xx + TILE] += o; wsum[y:y + TILE, xx:xx + TILE] += wt; k += 1
+        if progress: progress(k, n)
     return (acc / wsum[..., None])[:H, :W]
 
 

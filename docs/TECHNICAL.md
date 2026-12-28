@@ -149,9 +149,13 @@ fringes at sharp edges: experimental.
 - Works with Bayer and Linear output; Linear keeps every denoised value.
 - **Luma and Chroma** (`blend`): the change the model makes is split into brightness (0.25 R + 0.65 G + 0.1 B of the white-balanced
   channels, the same on all three) and the rest, each with its own amount. Defaults: 50 and 100.
+- **Where Luma starts** (both apps, `lumaAt` in `convert.js`): 50 at ISO 64, easing off to 35 at ISO 800 (at 2× 80 to 65), so high ISO keeps some of its grain.
+  Brightening the preview counts like raising the ISO, one stop for one, because the sensor's shadow noise is about the same number of
+  electrons at every ISO. Moving the slider by hand switches this off; a double-click brings it back. Chroma does not change.
 - **Blotches** (`scripts/blotch.py`): colour noise in lumps of about 4 to 60 pixels, which denoisers leave because it looks like
   colour. The colour differences of the half-size picture are split into four sizes; at each, variation no stronger than the
-  sensor's own noise at that brightness (7,200 e⁻ full well, 6.3 e⁻ read noise) is taken out, anything stronger stays. Brightness
+  sensor's own noise at that brightness, as measured at each ISO, is taken out, anything stronger stays. Between pairs of real frames
+  the lumps at ISO 200 to 800 are 0.99 to 1.13 times as strong as it expects (dark ISO 64 frames: up to 1.75). Brightness
   is untouched. On simulated flat greys 50 leaves half of it and 100 a fifth; at 100 a 5 % tint in deep shadow mostly goes too.
 
 ## 8. Embedded looks (`scripts/jpeg_look.py`, `data/looks/`)
@@ -223,28 +227,103 @@ true 496), over-subtracting R and G so shadows turn blue. The converter takes th
 (492–498 in every file checked); all fits were redone with it.
 
 ### Upscaling 2×, 4-channel (`scripts/decoder.py`)
-Optional, off by default. A network of 1.2 M parameters trained for this camera: the raw mosaic (R, G, B and E cells, divided by
+At 2×, and at 1× when Sharpen is on (then shrunk). A network of 1.2 M parameters trained for this camera: the raw mosaic (R, G, B and E cells, divided by
 the white balance) and the plain demosaic go in, the DNG's three channels at 2× come out. It adds detail to a bicubic enlargement of the
-demosaic, so colour stays. Demosaic, denoise and enlargement are one step; the 8 MP Denoise is not used with it.
+demosaic, so colour stays. Demosaic, denoise and enlargement are one step; the RawNIND denoise is not used with it.
 
 - **Training.** From scratch, on 12 of the author's own photos from two modern cameras, halved to about 8 MP and turned into F828
   raws: colours through the estimated sensitivities at 2800–7500 K, a lens blur of 0.1–0.3 px and an anti-alias split of about
-  1 px (matched to 31 real SRFs), and the sensor's noise at ISO 64.
+  1 px (matched to 31 real SRFs), and the sensor's noise from ISO 64 to 800, measured on the camera's own frames at each ISO.
+- **Told the noise level**, from the ISO and the shutter speed (from 1/25 s the camera takes a dark frame off, which adds shadow noise).
 - **Scores**, 12 crops of 6 other photos, simulated the same way (PSNR white-balanced, square-root encoded):
 
   | | PSNR | finest detail kept | false detail | colour error ΔE00 mean / p95 |
   |---|---|---|---|---|
   | Standard (LiteRAWFormer) | 31.8 dB | 26 % | 41 % | 1.63 / 3.90 |
-  | **4-channel** | **34.2 dB** | **44 %** | **45 %** | **1.16 / 2.70** |
+  | **4-channel** | **34.2 dB** | **44 %** | **46 %** | **1.18 / 2.78** |
 
-- **Luma / Chroma** (defaults 50 / 100): below 100, part of what the network took out of smooth areas is put back; edges are left
+  At ISO 64. The 4-channel network by ISO:
+
+  | | 64 | 100 | 200 | 400 | 800 |
+  |---|---|---|---|---|---|
+  | PSNR, dB | 34.2 | 33.9 | 33.3 | 32.4 | 31.3 |
+  | finest detail kept | 44 % | 43 % | 40 % | 37 % | 33 % |
+  | colour error, mean ΔE00 | 1.18 | 1.27 | 1.50 | 1.82 | 2.25 |
+
+- **Luma / Chroma**: Chroma starts at 100, Luma at 80 up to ISO 200 and lower above (65 at ISO 800), so high ISO keeps some grain. Below 100, part of what the network took out of smooth areas is put back; edges are left
   alone. **Blotches** (default 0) as in section 7, on what is left.
 - **Lens.** Lateral CA is corrected in the demosaic it gets; what purple-fringing reduction changed at 8 MP is carried over.
 - **Limits.** The scores are simulations: on real raws there is no known answer. Weak low-contrast texture is partly smoothed with the
-  noise. Trained for ISO 64, and for the default colour mix only.
-- **Both apps** give the same file: 99.9 % of the values within 1/65535, a few isolated pixels more. About 10 s a photo on an M1 Max.
+  noise. Trained for the default colour mix only.
+- **Both apps** give the same file: more than 99.9 % of the values within 1/65535, a few isolated pixels more. On an M1 Max about 5 s a photo in the desktop app, 10 s online.
+
+### Sharpen (`scripts/sharpen.py`)
+The last step before the file is written, at either size. At 1× (default colour mix) the 4-channel network makes the picture at 2×, it is
+sharpened there by half the slider's amount and shrunk by averaging 2 × 2 pixels. The step works on brightness only (the channels of a pixel are scaled together, so
+colour stays): on its square root, what a small blur takes away (0.9 pixel at 1×, 1.3 at 2×) is added back. It fades out where the local contrast
+is no more than the noise that denoise left there, worked out from the sensor's noise at that ISO and brightness and the Luma amount, and it
+stays close to the range of the pixels around it, which prevents halos.
+
+The slider is set so that 50 makes the steepest edges of the simulated test pictures about as steep as in the originals, at every ISO. At 1×,
+error against the originals (12 simulated pictures, dB, higher is better; Bayer after a raw app's demosaic, here Malvar's):
+
+| 1× at 50 | sharpened at 1× | made at 2×, shrunk | Bayer: sharpened at 1× | Bayer: made at 2×, shrunk |
+|---|---|---|---|---|
+| ISO 64 | 34.9 | **37.3** | 34.0 | **34.8** |
+| ISO 400 | 32.4 | **34.5** | 31.9 | **32.9** |
+| ISO 800 | 30.5 | **32.5** | 30.2 | **31.4** |
+
+So Linear files keep most of the gain and Bayer files part of it. Plain averages were level with or ahead of the other filters that keep
+edges as steep (Lanczos 2 and 3); Mitchell was softer. At 2×, fine contrast on real photos (two still lifes, against an average of
+ISO 64 frames) goes from 92 to 96 % at ISO 64, 83 to 88 % at ISO 400 and 79 to 83 % at ISO 800, for a little more grain. It starts at 50 at both sizes.
+
+**Camera Raw.** Files that were denoised or sharpened carry lower `BaselineNoise` and `BaselineSharpness` tags, so Camera Raw's own sliders
+stay where they are but do less. The sharpness tag falls to 0.01 at Sharpen 50 and stays there above it. Checked with Adobe DNG Converter: its default sharpening then adds practically nothing
+(edge contrast in its rendering is a third lower than without the tag), and colour and tone stay. Not checked in Camera Raw itself.
+`BaselineNoise` has only a small effect, and `NoiseReductionApplied` had none. Embedded Camera Raw settings were not used: they also changed the colours.
+
+### Where the sliders start, and why
+The aim is texture first. Five places in two still lifes against an average of ISO 64 frames (the tested frames left out of it),
+and six simulated pictures with a known original. Match: how well the fine texture agrees with the average, 0 to 1. Noise is the
+difference between two frames, x 1000.
+
+| 1×, real frames | ISO 64 | 200 | 400 | 800 |
+|---|---|---|---|---|
+| Plain conversion: noise / texture kept / match | 5.8 / 92 % / 0.88 | 11.9 / 97 % / 0.81 | 16.1 / 97 % / 0.74 | 26.0 / 96 % / 0.61 |
+| **Start: Denoise on, Sharpen 50** | 4.9 / 94 % / 0.89 | 8.7 / 95 % / 0.83 | 11.8 / 94 % / 0.77 | 16.4 / 88 % / 0.69 |
+
+| 1×, simulated | ISO 64 | 400 | 800 |
+|---|---|---|---|
+| Plain conversion: accuracy / finest contrast kept | 35.6 dB / 81 % | 32.9 dB / 81 % | 30.5 dB / 81 % |
+| **Start** | 38.5 dB / 98 % | 35.1 dB / 95 % | 32.9 dB / 93 % |
+
+The nearest measured Luma is shown (50 at ISO 64, 35 above). At 2×, ISO 64, Luma 80 matches the average as well as 100 does and keeps a little more
+texture, so Luma starts at 80 there. Higher Luma scores a little better at ISO 400 and 800 (match 0.80 against 0.80, and 0.74 against 0.72) but
+takes away texture (83 against 89 %, and 75 against 83 %), so the start stays lower. The still lifes are two scenes under one light.
+
+### Black and white
+`--mode bw`, or B&W in the apps: a DNG with one 16-bit channel and no colour data. It holds the brightness (0.25 R + 0.65 G + 0.10 B) of the
+picture, white-balanced As shot in the apps. White is where every colour of the sensor clips. The picture always comes from the 4-channel
+network, at 1× shrunk from 2×, and starts at Luma 0 and Sharpen 50. A copy of the network trained to give brightness directly was level with it
+(0.00 to 0.02 dB better on simulated pictures), so there is no second model.
+
+The lens filter (`--filter`, or the Lens filter section that replaces white balance in the apps) changes the three shares. Two sliders, blue to red and
+magenta to green, move each share by a number of stops, and the shares are then set to add up to 1, so greys keep their brightness:
+
+| Filter | R | G | B |
+|---|---|---|---|
+| None | 0.25 | 0.65 | 0.10 |
+| Yellow | 0.40 | 0.55 | 0.05 |
+| Orange | 0.65 | 0.34 | 0.02 |
+| Red | 0.87 | 0.13 | 0.00 |
+| Green | 0.14 | 0.81 | 0.05 |
+
+The strengths are chosen by eye to act like the glass filters; they are not measured from real ones. A strong red or blue leans on the noisier channels, so
+grain and noise go up. Adobe DNG Converter opens the files as grayscale; Camera Raw and Resolve are not tested.
 
 ### Upscaling 2×, standard (`scripts/upscale.py`)
+The apps use the 4-channel network at 2×; this one is for the colour mixes it does not know, and `--upscale` on the command line.
+
 Optional, off by default, the last step before the file is written (after denoise and purple fringing). Model:
 LiteRAWFormer (1.9 M parameters, MIT), a raw super-resolution network from the NTIRE 2025 challenge, trained on DSLR raws.
 

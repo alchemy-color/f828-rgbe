@@ -1,11 +1,12 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=68';
-import * as K from './convert.js?v=68';
-import * as G from './gpu.js?v=68';
-import * as DN from './denoise.js?v=68';
-import * as P from './pool.js?v=68';
-import * as D4 from './decoder.js?v=68';
-import {blend, reduce} from './blotch.js?v=68';
+import {decode, readMeta, thumbBlob} from './srf.js?v=77';
+import * as K from './convert.js?v=77';
+import * as G from './gpu.js?v=77';
+import * as DN from './denoise.js?v=77';
+import * as P from './pool.js?v=77';
+import * as D4 from './decoder.js?v=77';
+import {blend, reduce, LUM} from './blotch.js?v=77';
+import {strength, shrink} from './sharpen.js?v=77';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -88,7 +89,10 @@ document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('#drop').c
 document.addEventListener('drop', e => { e.preventDefault(); $('#drop').classList.remove('over'); 
   const its = [...e.dataTransfer.items].filter(i => i.kind === 'file'), files = [...e.dataTransfer.files].filter(f => /\.srf$/i.test(f.name));
   if (its[0]?.getAsFileSystemHandle) Promise.all(its.map(i => i.getAsFileSystemHandle())).then(async hs => { for (const h of hs) if (h?.kind === 'directory') await addDir(h); if (files.length) addFiles(files); });
-  else addFiles(files); });
+  else {                                                  // Safari, Firefox: a dropped folder can only be read
+    const out = [], read = async en => { if (en?.isDirectory) { const rd = en.createReader(); for (;;) { const l = await new Promise((y, n) => rd.readEntries(y, n)); if (!l.length) break; for (const x of l) await read(x); } }
+      else if (en && /\.srf$/i.test(en.name) && !en.name.startsWith('.')) out.push(await new Promise((y, n) => en.file(y, n))); }, es = its.map(i => i.webkitGetAsEntry?.());
+    (async () => { for (const en of es) await read(en); if (out.length) await addFiles(out.sort((a, b) => a.name.localeCompare(b.name))); else log('No .SRF raws in what was dropped', 'bad'); })().catch(e => log('Could not open the folder: ' + e.message, 'bad')); } });
 
 // ---------- progress and the save card, over the loupe ----------
 const ic = n => `<svg class="i"><use href="#i-${n}"/></svg>`, TICK = ic('check');
@@ -117,7 +121,7 @@ function cardDone({ok, old, errs, left, where, whereFull, action, onAction, verb
 window.addEventListener('beforeunload', e => { if (converting) e.preventDefault(); });
 document.addEventListener('click', e => { if (e.detail) e.target.closest?.('button, summary')?.blur(); });      // after a mouse click, space goes on ticking photos
 $('#list').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); $('#list').scrollLeft += e.deltaY; } }, {passive: false});
-const tick = () => new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(); }, 0)); });   // let the bar paint before heavy work
+const tick = () => document.hidden ? DN.pause() : new Promise(r => { const t = setTimeout(r, 60); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); r(); }, 0)); });   // let the bar paint before heavy work
 
 // ---------- filmstrip ----------
 function renderStrip() {
@@ -133,7 +137,7 @@ function saveNote() {
   const s = photos.filter(p => p.sel), n = s.length, lone = dest === 'beside' ? s.filter(p => !p.dir).length : 0, el = $('#savenote'); el.classList.remove('warn');
   el.textContent = !n ? (photos.length ? 'Select photos below' : '')
     : lone ? 'Save will ask for a folder'
-    : `${Math.round(n * (mode === 'linear' ? 49 : 16.4) * ($('#up').checked ? 4 : 1))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') + (subName() ? ', in ' + subName() : '') : dest === 'folder' ? 'in ' + destDir.name + (subName() ? ' / ' + subName() : '') : 'Downloads folder'}`;
+    : `${Math.round(n * (mode === 'linear' && !bw() ? 49 : 16.4) * ($('#up').checked ? 4 : 1))} MB · ${dest === 'beside' ? 'next to the raw' + (n > 1 ? 's' : '') + (subName() ? ', in ' + subName() : '') : dest === 'folder' ? 'in ' + destDir.name + (subName() ? ' / ' + subName() : '') : 'Downloads folder'}`;
 }
 let lastTick = -1;
 $('#list').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; const i = +it.dataset.i;
@@ -145,7 +149,7 @@ $('#selnone').addEventListener('click', () => { photos.forEach(p => p.sel = fals
 // ---------- loupe ----------
 window.projKey = () => proj();
 function proj() { return 'adobe'; }   // one colour method: Camera Raw's own 4-colour space, so the DNG renders like the SRF
-function wbOf(p) { return p.pick && (wbMode === 'pick' || p !== photos[cur]) ? p.pick   // a photo keeps its own white balance unless a preset is chosen while it is on screen
+function wbOf(p) { return bw() ? p.meta.wb || 'daylight' : p.pick && (wbMode === 'pick' || p !== photos[cur]) ? p.pick   // a photo keeps its own white balance unless a preset is chosen while it is on screen
    : wbMode === 'asshot' || wbMode === 'pick' ? (p.meta.wb || 'daylight') : wbMode; }
 async function show(i) {
   if (i < 0 || i >= photos.length) return; if (cur >= 0 && i !== cur) going = i < cur ? -1 : 1; cur = i; const p = photos[i];
@@ -177,8 +181,9 @@ async function refresh() {
     if (wantFull() && !Lfull && !await fullImg(p, ca, t => step(0.7, t))) return;
   } catch (e) { loadEnd(); $('#view').classList.remove('stale'); $('#prev').style.display = 'none'; log(`${p.name}: ${e.message}`, 'bad'); return; }
   const full = wantFull(), Lb = full ? Lfull : L;
+  lumaAuto(p);
   const n = K.neutral(C, wbOf(p)), pr = proj(), ev = $('#auto').checked ? null : (+$('#ev').value);
-  const warp = $('#distort').checked && p.meta.focal, pf = $('#pf').checked, [al, ac] = dnAmt(), amt = Math.max(al, ac), bl = decOn() ? 0 : blAmt(), own = Array.isArray(wbOf(p)) ? 'own' : n.join();
+  const warp = $('#distort').checked && p.meta.focal, pf = $('#pf').checked, [al, ac] = dnOn() ? dnAmt() : [0, 0], amt = Math.max(al, ac), bl = decOn() || via() ? 0 : blAmt(), own = Array.isArray(wbOf(p)) ? 'own' : n.join();
   const fxSlot = ['fx', idOf(p), pr, own, full, Lca, amt > 0, pf, bl > 0, !!warp].join('|'), pfKey = [n.join(), al, ac].join('|'), fxKey = pfKey + '|' + bl, pfSlot = 'p' + fxSlot;
   const Lr = ednL(p, n, pr, Lb, full); let cam = had(fxSlot, fxKey) || null, done = !!cam;
   if (!done && amt > 0) { try { cam = await previewDN(p, n, pr, Lr, full, al, ac); } catch (e) { log('Denoise: ' + e.message, 'bad'); } if (refreshN !== my || photos[cur] !== p) return; }
@@ -192,12 +197,12 @@ async function refresh() {
         await P.defringe(cam, Lr.w, Lr.h, !full, f => { if (refreshN === my) load(from + (1 - from) * f, 'Removing purple fringing…'); }); if (refreshN !== my || photos[cur] !== p) return;
         if (bl && dnOk) keep(pfSlot, pfKey, cam.slice(), cam.byteLength);
       }
-      if (bl) { await reduce(cam, Lr.w, Lr.h, !full, n, C.projections[pr], bl, isoOf(p), P.blur); if (refreshN !== my || photos[cur] !== p) return; }
+      if (bl) { await reduce(cam, Lr.w, Lr.h, !full, n, C.projections[pr], bl, D4.noise(isoOf(p), p.meta.slow), P.blur); if (refreshN !== my || photos[cur] !== p) return; }
       if (warp) K.lensWarpRGB(cam, Lr.w, Lr.h, p.meta.focal, C);
       if (dnOk) keep(fxSlot, fxKey, cam, cam.byteLength);
     }
   }
-  const aev = $('#autoev').checked, prof = {look: $('#look').value, ev: ($('#auto').checked || aev ? 0 : +$('#ev').value), auto: aev};   // as Camera Raw opens the DNG
+  const aev = $('#autoev').checked, prof = {look: $('#look').value, ev: ($('#auto').checked || aev ? 0 : +$('#ev').value), auto: aev, ...grey()};   // as Camera Raw opens the DNG
   const cvs = $('#prev'); let e2;
   if (gpuOn) {                                          // graphics card: straight into the preview canvas
     const r = G.render(cvs, C, Lr, pr, n, p.rot, cam, prof); e2 = r.ev; histogram({data: G.pixels(r.w, r.h)});
@@ -210,7 +215,8 @@ async function refresh() {
   cvs.style.display = 'block'; shownFull = full; applyZ();
   const pe = $('#auto').checked ? 0 : aev ? Math.round(e2 * 10) / 10 : +$('#ev').value; $('#ev').value = pe;
   if (document.activeElement !== $('#evout')) $('#evout').value = pe.toFixed(1);
-  stats(p, n, pr); namePreview(); loadEnd(); CMP.update(true); $('#view').classList.remove('stale'); setTimeout(ahead, 60);
+  let again = false; if (aev && !$('#auto').checked && Math.abs(e2 - (p.pushed ?? 0)) > .15) { p.pushed = e2; again = lumaAuto(p) && dnOn(); }      // Auto has found how much it brightens
+  stats(p, n, pr); namePreview(); loadEnd(); CMP.update(true); $('#view').classList.remove('stale'); if (again) return refresh(); setTimeout(ahead, 60);
 }
 // GPU preview (WebGL2) when the browser has it; ?cpu in the address forces the processor path
 const gpuOn = !/[?&]cpu\b/.test(location.search) && G.init($('#prev'));
@@ -240,40 +246,72 @@ async function dnPair(p, n, pr, Lr, full) {              // the picture and its 
   return [c.cam, await c.job];
 }
 $('#dn').addEventListener('change', () => { namePreview(); refresh(); });
-let upKind = '4ch';                                      // which upscaler: '4ch' = the F828's own decoder, 'std' = LiteRAWFormer
-const isoOf = p => +p.meta.iso || 64, decOn = () => $('#up').checked && upKind === '4ch', amt = id => +$('#' + id).value / 100;
+const upKind = () => proj() === 'adobe' ? '4ch' : 'std';  // which upscaler: '4ch' = the F828's own decoder, 'std' = LiteRAWFormer, for the colour mixes the decoder does not know
+const isoOf = p => +p.meta.iso || 64, decOn = () => $('#up').checked && upKind() === '4ch', amt = id => +$('#' + id).value / 100;
 // Luma and chroma amounts, of the denoise at 8 MP and of the 4-channel upscale. Double-click: back to data-d.
-const AMTS = ['dnl', 'dnc', 'dnb', 'upl', 'upc', 'upb'], blAmt = () => decOn() ? amt('upb') : $('#dn').checked ? amt('dnb') : 0, dnAmt = () => decOn() ? [amt('upl'), amt('upc')] : $('#dn').checked ? [amt('dnl'), amt('dnc')] : [0, 0], dnOn = () => !decOn() && Math.max(...dnAmt()) > 0;
-const nr = () => { const [l, c] = dnAmt().map(v => Math.round(100 * v)), b = Math.round(100 * blAmt()); return 'nr' + (l === c ? l : l + 'c' + c) + (b ? 'b' + b : ''); };
-function upState() {                                    // the decoder denoises by itself
-  const on = decOn(); $('.uprow').classList.toggle('std', upKind !== '4ch');
-  for (const x of ['#dn', '#dnl', '#dnlout', '#dnc', '#dncout', '#dnb', '#dnbout']) $(x).disabled = on; $('#dnnote').textContent = on ? 'Set in Upscale 2×' : '';
-  $('#upnote').textContent = $('#up').checked && !navigator.gpu ? 'Slow in this browser' : '';
+const AMTS = ['dnl', 'dnc', 'dnb', 'upl', 'upc', 'upb', 'sh1', 'sh2'], dnSet = () => decOn() ? $('#dn2').checked ? 'up' : '' : $('#dn').checked ? 'dn' : '',      // the sliders in use, '' = off
+  blAmt = () => bw() ? 0 : dnSet() ? amt(dnSet() + 'b') : 0, dnAmt = () => bw() ? [amt(dnSet() + 'l'), 1] : dnSet() ? [amt(dnSet() + 'l'), amt(dnSet() + 'c')] : [0, 0], dnWant = () => !bw() && !decOn() && Math.max(...dnAmt()) > 0, dnOn = () => dnWant() && !via();      // dnOn: the 8 MP denoiser, shown in the preview; with via() the decoder does it
+const nr = (own = dnAmt()[0]) => { const [l, c] = [own, dnAmt()[1]].map(v => Math.round(100 * v)), b = Math.round(100 * blAmt()); return 'nr' + (l === c ? l : l + 'c' + c) + (b ? 'b' + b : ''); };
+function upState() {                                    // the decoder denoises by itself, with its own amounts: each size keeps its sliders and switch
+  setSeg('#sizeseg', $('#up').checked ? '2' : '1'); $('#dngrp').classList.toggle('x2', decOn()); $('#dnnote').textContent = bw() || (decOn() ? $('#dn2').checked : via() && $('#dn').checked) ? 'See it in Before / after' : '';
+  $('#upnote').textContent = $('#up').checked && !navigator.gpu ? 'Slow in this browser' : ''; shNote();
 }
-seg('#upseg', v => { upKind = v; upState(); refresh(); namePreview(); });
+seg('#sizeseg', v => { if ($('#up').checked !== (v === '2')) { $('#up').checked = v === '2'; $('#up').dispatchEvent(new Event('change')); } });
+$('#dn2').addEventListener('change', () => { upState(); redo(); namePreview(); });
 $('#up').addEventListener('change', () => { upState(); refresh(); namePreview(); saveNote(); });
 let dnT, grT; const redo = () => { clearTimeout(grT); grT = setTimeout(CMP.update, 120); };
-function slReset(id) { const e = $('#' + id); e.value = e.dataset.d; e.dispatchEvent(new Event('input')); }
+// Sharpen: its own amount at each size
+const via = () => (shAmt() > 0 || bw()) && !$('#up').checked && !$('#half').checked && proj() === 'adobe';      // Sharpen at 1x: made at 2x, sharpened by half the amount, shrunk (scripts/sharpen.py)
+const shAmt = () => amt($('#up').checked ? 'sh2' : 'sh1'), shName = () => shAmt() > 0 ? 'sharp' + Math.round(100 * shAmt()) : '';
+function shNote() { $('#shgrp').classList.toggle('x2', $('#up').checked); $('#shnote').textContent = shAmt() > 0 && !/^See/.test($('#dnnote').textContent) ? 'See it in Before / after' : ''; }
+const LUMA = ['dnl', 'upl'], byHand = {};               // Luma follows ISO and brightening (lumaAt) until it is moved by hand
+const pushOf = p => $('#auto').checked ? 0 : $('#autoev').checked ? p.pushed ?? 0 : +$('#ev').value, lumaOf = (p, id) => byHand[id] ? +$('#' + id).value : K.lumaAt(+$('#' + id).dataset.d, isoOf(p), pushOf(p));
+function lumaAuto(p) { let moved = false; for (const id of LUMA) { const e = $('#' + id), v = lumaOf(p, id); if (+e.value !== v) { e.value = $(`#${id}out`).value = v; moved = true; } } return moved; }
+function slReset(id) { const e = $('#' + id); e.value = e.dataset.d; e.dispatchEvent(new Event('input')); if (LUMA.includes(id)) { byHand[id] = false; if (photos[cur]) lumaAuto(photos[cur]); } }
+let was = null;                                         // via() as the preview last knew it
+if (!navigator.gpu) { $('#dn').checked = false; $('#sh1').value = $('#sh1').dataset.d = $('#sh1out').value = 0; }      // on the processor alone 1x starts plain: the network would take minutes
 for (const id of AMTS) { const e = $('#' + id), o = $(`#${id}out`);
-  e.addEventListener('input', () => { o.value = e.value; namePreview(); if (id[0] === 'u') redo(); else if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 150); } });
+  e.addEventListener('input', () => { if (LUMA.includes(id)) byHand[id] = true; o.value = e.value; namePreview(); if (id === 'sh1' && was !== via()) { was = via(); upState(); clearTimeout(dnT); dnT = setTimeout(refresh, 150); } else if (id[0] === 's') { shNote(); redo(); } else if (id[0] === 'u') redo(); else if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, 150); } });
   o.addEventListener('change', () => { e.value = Math.min(100, Math.max(0, +o.value || 0)); e.dispatchEvent(new Event('input')); }); e.addEventListener('dblclick', () => slReset(id)); }
 
+// Colour | B&W, at the top of the panel: each keeps its own Denoise and Sharpen. B&W starts at Luma 0, Sharpen 50 at both sizes (user, 2026-12-28)
+let tone = 'colour'; const held = {}, bw = () => tone === 'bw', grey = () => bw() ? {look: '', bw: true, mix: K.bwMix(...flOf())} : {};
+function setTone(v) {
+  if (v === tone) return; const ids = ['dnl', 'upl', 'sh1', 'sh2'], on = ['dn', 'dn2'], now = {hand: {...byHand}, on: on.map(i => $('#' + i).checked)}; for (const i of ids) now[i] = [$('#' + i).value, $('#' + i).dataset.d];
+  held[tone] = now; tone = v; const s = held[v] || {hand: {}, on: [true, true], dnl: [0, 0], upl: [0, 0], sh1: [50, 50], sh2: [50, 50]};
+  for (const i of ids) { const e = $('#' + i); e.dataset.d = s[i][1]; e.value = $(`#${i}out`).value = s[i][0]; } on.forEach((i, k) => { $('#' + i).checked = s.on[k]; });
+  for (const i of LUMA) byHand[i] = !!s.hand[i]; document.body.classList.toggle('bw', bw()); setPicking(false); $('#mark').style.display = 'none'; upState(); saveNote(); namePreview(); refresh();
+}
+seg('#toneseg', setTone);
+// B&W: a lens filter in place of the white balance, which is always As shot there (user, 2026-12-28)
+const flOf = () => bw() ? [$('#flr').value / 100, $('#flg').value / 100] : [0, 0], flName = () => { const [r, g] = flOf().map(v => Math.round(100 * v)); return r || g ? 'filter-' + (r ? (r > 0 ? 'r' : 'b') + Math.abs(r) : '') + (g ? (g > 0 ? 'g' : 'm') + Math.abs(g) : '') : ''; };
+function setFl(r, g) { $('#flr').value = $('#flrout').value = r; $('#flg').value = $('#flgout').value = g; const v = [r, g].join(); $('#flseg').value = [...$('#flseg').options].some(o => o.value === v) ? v : 'own'; namePreview(); live(0); }
+$('#flseg').addEventListener('change', () => setFl(...$('#flseg').value.split(',').map(Number))); $('#flreset').addEventListener('click', () => setFl(0, 0));
+for (const id of ['flr', 'flg']) { const e = $('#' + id), o = $(`#${id}out`), go = () => setFl(+$('#flr').value, +$('#flg').value); e.addEventListener('input', go); e.addEventListener('dblclick', () => { e.value = 0; go(); });
+  o.addEventListener('change', () => { e.value = Math.min(100, Math.max(-100, +o.value || 0)); go(); }); }
+
 // what Before / after shows on its right side: the photo as the settings would save it
-const cmpWhat = () => { const dn = !decOn() && (dnOn() || blAmt() > 0), up = decOn() ? '4ch' : $('#up').checked ? 'std' : ''; return {up, l: dnAmt()[0], c: dnAmt()[1], b: blAmt(), label: up === '4ch' ? '<b>2×</b> 32 MP, 4-channel' : up ? '<b>2×</b> 32 MP, Standard' + (dn ? ', denoised' : '') : '<b>1×</b> 8 MP, ' + (dn ? 'denoised' : 'no denoise or upscale')}; };
+const cmpWhat = () => { const dn = (bw() ? dnAmt()[0] : Math.max(...dnAmt(), blAmt())) > 0, up = decOn() ? '4ch' : $('#up').checked ? 'std' : ''; return {up, l: dnAmt()[0], c: dnAmt()[1], b: blAmt(), s: shAmt(), g: bw(), label: (up ? '<b>2×</b> 32 MP' : '<b>1×</b> 8 MP') + (dn ? ', denoised' : ', no denoise') + (shAmt() > 0 ? ', sharpened' : '')}; };
 // the tag on the normal preview, which is always the 8 MP picture
 function scaleTag() { $('#xtag').innerHTML = cur < 0 ? '' : '<b>1×</b> 8 MP' + ($('#up').checked ? ' <span class="x2">· saves 2×</span>' : ''); }
 // ---- Before / after, 100 to 800 %: the plain 8 MP picture enlarged | the photo with the chosen denoise and upscale (100 % = one 2x pixel per screen pixel). Only the part on screen is made.
 // Port of compare() in gui/server.py: cx, cy = the centre, 0..1 of the photo as shown; cw, ch = size in 2x pixels.
-async function compare(p, {cx, cy, cw, ch, warped, up, l, c, b}, still, say) {
+// Sharpen a finished picture in place: x (w x h x 3), white = a clipped neutral in it, size 1 or 2, l = Denoise's Luma
+const crispOf = (p, s, l, size) => ({k: strength(s, isoOf(p), size), noise: D4.noise(isoOf(p), p.meta.slow), luma: l, size});
+async function crisp(p, x, w, h, white, s, l, size) {
+  const [a, b, c] = LUM.map((v, i) => v / white[i]), Y = new Float32Array(w * h); for (let i = 0, j = 0; j < Y.length; i += 3, j++) Y[j] = a * x[i] + b * x[i + 1] + c * x[i + 2];
+  await P.sharpen(Y, w, h, crispOf(p, s, l, size)); for (let i = 0, j = 0; j < Y.length; j++) for (let k = 0; k < 3; k++, i++) x[i] *= Y[j]; return x;
+}
+async function compare(p, {cx, cy, cw, ch, warped, up, l, c, b, s: sh, g}, still, say) {
   const ca = wantCA(p), n = K.neutral(C, wbOf(p)), pj = C.projections.adobe, rot = p.rot, f = p.meta.focal, d = dec, Lf = await fullImg(p, ca, async t => { say(0.3, t); await tick(); }); if (!Lf || !still()) return null;
   const W = Lf.w & ~1, H = Lf.h & ~1, a = K.asShot(pj, n), wb = pj.P.map(q => q.reduce((s, v, k) => s + v * n[k] / pj.n_ref[k], 0)), top = Math.max(...wb), A = pj.P.map((q, i) => q.map((v, k) => v / pj.n_ref[k] / a[i]));
   let [x, y] = rot === 90 ? [cy, 1 - cx] : rot === 180 ? [1 - cx, 1 - cy] : rot === 270 ? [1 - cy, cx] : [cx, cy];      // back to the sensor's frame
   if (warped && f) { const k = K.lensOf(C, f).k, X = (x - .5) * W, Y = (y - .5) * H, r2 = (X * X + Y * Y) / ((W / 2) ** 2 + (H / 2) ** 2), m = k[0] + r2 * (k[1] + r2 * (k[2] + r2 * k[3])); x = .5 + X * m / W; y = .5 + Y * m / H; }
   if (rot % 180) [cw, ch] = [ch, cw]; const size = (v, s) => Math.min(s, Math.max(320, Math.min(1400, Math.floor((v + 3) / 4) * 2))), rw = size(cw, W), rh = size(ch, H), org = (v, s, r) => Math.floor(Math.min(s - r, Math.max(0, Math.round(v * s - r / 2))) / 2) * 2, x0 = org(x, W, rw), y0 = org(y, H, rh);
-  const M = D4.MARGIN(b), a0 = Math.max(0, y0 - M), b0 = Math.min(H, y0 + rh + M), c0 = Math.max(0, x0 - M), d0 = Math.min(W, x0 + rw + M), w = d0 - c0, h = b0 - a0, now = new Float32Array(w * h * 3);
+  const M = D4.MARGIN(b) + (sh > 0 ? 40 : 0), a0 = Math.max(0, y0 - M), b0 = Math.min(H, y0 + rh + M), c0 = Math.max(0, x0 - M), d0 = Math.min(W, x0 + rw + M), w = d0 - c0, h = b0 - a0, now = new Float32Array(w * h * 3);
   for (let i = 0, o = 0; i < h; i++) for (let j = 0, s = ((a0 + i) * Lf.w + c0) * 4; j < w; j++, s += 4) for (let k = 0; k < 3; k++) now[o++] = A[k][0] * Lf.img[s] + A[k][1] * Lf.img[s + 1] + A[k][2] * Lf.img[s + 2] + A[k][3] * Lf.img[s + 3];
-  const dec4 = up === '4ch', nd = !dec4 && Math.max(l, c) > 0, whole = (q, k) => { for (let i = 0, o = 0; i < h; i++) for (let j = 0, s = ((a0 + i) * Lf.w + c0) * 3; j < 3 * w; j++) k[o++] = q[s++]; return k; };
-  let after = null; if (dec4) { say(0.6, 'Upscaling…'); after = await D4.decode(d, now.map(v => v / top), {x0: c0, y0: a0, w, h}, n, pj, {luma: l, chroma: c, blotch: b, iso: isoOf(p), blur: P.blur}); if (!still()) return null; for (let i = 0; i < after.length; i++) after[i] *= top; }
+  const one = !up && (sh > 0 || g), dec4 = up === '4ch' || one, nd = !dec4 && Math.max(l, c) > 0, whole = (q, k) => { for (let i = 0, o = 0; i < h; i++) for (let j = 0, s = ((a0 + i) * Lf.w + c0) * 3; j < 3 * w; j++) k[o++] = q[s++]; return k; };
+  let after = null; if (dec4) { say(0.6, 'Upscaling…'); after = await D4.decode(d, now.map(v => v / top), {x0: c0, y0: a0, w, h}, n, pj, {luma: l, chroma: c, blotch: b, iso: isoOf(p), slow: p.meta.slow, blur: P.blur}); if (!still()) return null; for (let i = 0; i < after.length; i++) after[i] *= top; }
   let fr = null; if ($('#pf').checked) {
     const slot = 'cmp|' + idOf(p) + '|' + ca, key = n.join(); let q = had(slot, key);
     if (!q) { q = camOf(Lf, 'adobe', n).cam; await P.defringe(q, Lf.w, Lf.h, false, v => { if (still()) say(0.6 + 0.35 * v, 'Removing purple fringing…'); }); keep(slot, key, q, q.byteLength); if (!still()) return null; }
@@ -284,12 +322,17 @@ async function compare(p, {cx, cy, cw, ch, warped, up, l, c, b}, still, say) {
       const m = $('#pf').checked ? 80 : 0, ya = Math.max(0, a0 - m), yb = Math.min(Lf.h, b0 + m), xa = Math.max(0, c0 - m), xb = Math.min(Lf.w, d0 + m), pw = xb - xa, cut = q => { const o = new Float32Array(pw * (yb - ya) * 3); for (let i = ya; i < yb; i++) o.set(q.subarray((i * Lf.w + xa) * 3, (i * Lf.w + xb) * 3), (i - ya) * pw * 3); return o; };
       const q = blend(cut(u0), cut(u1), l, c); if (m) { await P.defringe(q, pw, yb - ya, false, v => { if (still()) say(0.6 + 0.3 * v, 'Removing purple fringing…'); }); if (!still()) return null; }
       after = new Float32Array(now.length); for (let i = 0; i < h; i++) after.set(q.subarray(((i + a0 - ya) * pw + c0 - xa) * 3, ((i + a0 - ya) * pw + d0 - xa) * 3), i * w * 3); }
-    if (b > 0) { if (after === now) after = now.slice(); await reduce(after, w, h, false, n, pj, b, isoOf(p), P.blur); if (!still()) return null; }
+    if (b > 0) { if (after === now) after = now.slice(); await reduce(after, w, h, false, n, pj, b, D4.noise(isoOf(p), p.meta.slow), P.blur); if (!still()) return null; }
     if (up) { const x = after.slice(); for (let i = 0; i < x.length; i++) x[i] *= a[i % 3];
       const u = await DN.upscale(x, w, h, false, pj.peak, (k, m) => { if (!still()) throw new Error('newer settings'); say(0.2 + 0.8 * k / m, `Upscaling ${k} of ${m}…`); }); if (!still()) return null;
-      after = new Float32Array(u.length); for (let i = 0; i < u.length; i++) after[i] = u[i] / 65535 * pj.peak / a[i % 3]; }
+      after = new Float32Array(u.length); for (let i = 0; i < u.length; i++) after[i] = u[i] / 65535 * pj.peak / a[i % 3]; if (sh > 0) { await crisp(p, after, 2 * w, 2 * h, [top, top, top], sh, l, 2); if (!still()) return null; } }
   }
-  const same = after === now, A2 = !dec4 && !up && !same ? D4.doubler(after, w, h, 3) : null, r3 = new Float32Array(6 * w);
+  if (dec4 && (sh > 0 || one)) {                                  // after the fringing, as when saving
+    if (fr) { const add = D4.doubler(fr, w, h), row = new Float32Array(6 * w); for (let y = 0, i = 0; y < 2 * h; y++) { add(y, row); for (let j = 0; j < row.length; j++, i++) after[i] += row[j]; } }
+    if (sh > 0) await crisp(p, after, 2 * w, 2 * h, [top, top, top], one ? sh / 2 : sh, l, 2); if (!still()) return null; if (fr) { fr = null; for (let i = 0; i < after.length; i++) after[i] = Math.max(0, after[i]); }
+    if (one) { const s = new Float32Array(w * h * 3); shrink(after, 2 * w, 2 * h, (i, v) => { s[i] = v; }); after = s; }
+  }
+  const same = after === now, A2 = (one || (!dec4 && !up)) && !same ? D4.doubler(after, w, h, 3) : null, r3 = new Float32Array(6 * w);
   const tw = 2 * rw, th = 2 * rh, buf = new Float32Array(2 * tw * th * 3), turn = rot % 180, ow = turn ? th : tw, oh = turn ? tw : th, B2 = D4.doubler(now, w, h, 3), F2 = fr && D4.doubler(fr, w, h), r1 = new Float32Array(6 * w), r2 = new Float32Array(6 * w);
   for (let i = 0; i < th; i++) { const Y = 2 * (y0 - a0) + i; B2(Y, r1); if (F2) F2(Y, r2); if (A2) A2(Y, r3);
     for (let j = 0; j < tw; j++) { const X = 2 * (x0 - c0) + j, s = (Y * 2 * w + X) * 3, [u, v] = rot === 90 ? [th - 1 - i, j] : rot === 180 ? [tw - 1 - j, th - 1 - i] : rot === 270 ? [i, tw - 1 - j] : [j, i], o = (v * ow + u) * 3, o2 = o + tw * th * 3;
@@ -298,9 +341,9 @@ async function compare(p, {cx, cy, cw, ch, warped, up, l, c, b}, still, say) {
   return {cam: buf, n, w: ow, h: oh, x, y, W: 2 * (turn ? H : W), H: 2 * (turn ? W : H)};
 }
 let pairGL, pairCv = null;
-async function pairInit() { if (pairCv) return; pairCv = document.createElement('canvas'); pairGL = gpuOn ? await import('./gpu.js?v=68&pair') : null; if (pairGL && !pairGL.init(pairCv)) pairGL = null; }      // its own graphics context
+async function pairInit() { if (pairCv) return; pairCv = document.createElement('canvas'); pairGL = gpuOn ? await import('./gpu.js?v=77&pair') : null; if (pairGL && !pairGL.init(pairCv)) pairGL = null; }      // its own graphics context
 function pair(d) {                                       // before over after, in one picture so both get the same highlights
-  const Lp = {w: d.w, h: 2 * d.h}, prof = {look: $('#look').value, ev: +$('#ev').value, auto: false};
+  const Lp = {w: d.w, h: 2 * d.h}, prof = {look: $('#look').value, ev: +$('#ev').value, auto: false, ...grey()};
   if (pairGL) pairGL.render(pairCv, C, Lp, 'adobe', d.n, 0, d.cam, prof); else { const r = K.render(C, Lp, 'adobe', d.n, null, 0, d.cam, prof); pairCv.width = Lp.w; pairCv.height = Lp.h; pairCv.getContext('2d').putImageData(r.image, 0, 0); }
   return pairCv;
 }
@@ -321,11 +364,11 @@ const CMP = (() => {
   const covers = () => { const [, w, h] = span(), ok = (v, half, m, size, full) => { const a = m - size / full / 2, b = m + size / full / 2, e = 3 / full; return v - half >= Math.min(a, b) - e && v + half <= b + e || size >= full - 2; }; return ok(c.x, w / 2, D.x, D.w, D.W) && ok(c.y, h / 2, D.y, D.h, D.H); };
   async function update(wait) {                              // new data when the view leaves the part loaded or a setting changed, else only redrawn (exposure, profile)
     if (!on || cur < 0) return; const p = photos[cur], r = box.getBoundingClientRect(), d = devicePixelRatio, more = z > 1 ? 1.3 : 1, W = cmpWhat();
-    const base = [idOf(p), K.neutral(C, wbOf(p)).join(), p.rot, $('#ca').checked, $('#pf').checked, W.up, W.l, W.c, W.b].join('|');
+    const base = [idOf(p), K.neutral(C, wbOf(p)).join(), p.rot, $('#ca').checked, $('#pf').checked, W.up, W.l, W.c, W.b, W.s, W.g].join('|');
     place(); if (D && D.base === base && covers()) { id++; loadEnd(); return draw(); } if (wait === true && D) return redo();
     const me = ++id, still = () => me === id && on && photos[cur] === p; load(0.2, 'Before / after…');
     try {
-      await pairInit(); const q = await compare(p, {cx: c.x, cy: c.y, cw: Math.round(r.width * d / z * more), ch: Math.round(r.height * d / z * more), warped: c.warped, up: W.up, l: W.l, c: W.c, b: W.b}, still, (f, t) => { if (still()) load(f, t); });
+      await pairInit(); const q = await compare(p, {cx: c.x, cy: c.y, cw: Math.round(r.width * d / z * more), ch: Math.round(r.height * d / z * more), warped: c.warped, up: W.up, l: W.l, c: W.c, b: W.b, s: W.s, g: W.g}, still, (f, t) => { if (still()) load(f, t); });
       if (!q || !still()) return; D = {...q, base}; { const t = box.querySelector('.lb.b'); t.innerHTML = W.label; t.classList.toggle('x2', !!W.up); } if (c.warped) c = {x: D.x, y: D.y, warped: false}; draw(); if (!covers()) redo();
     } catch (e) { if (me === id) { log('Before / after: ' + e.message, 'bad'); if (!D) close(); } } finally { if (me === id) loadEnd(); }
   }
@@ -430,7 +473,7 @@ window.addEventListener('mouseup', () => { drag = null; $('#view').classList.rem
 window.addEventListener('resize', () => { if (!CMP.on) applyZ(); });
 // white-balance picker: an explicit tool (button / W); clicks on the photo pick only while it is on
 let picking = false;
-function setPicking(on) { picking = !!on && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking); }
+function setPicking(on) { picking = !!on && !bw() && cur >= 0; $('#pickbtn').classList.toggle('on', picking); $('#view').classList.toggle('picking', picking); }
 $('#pickbtn').addEventListener('click', () => setPicking(!picking));
 $('#prev').addEventListener('click', e => {
   if (moved) { moved = false; return; }
@@ -463,13 +506,13 @@ $('#distort').addEventListener('change', () => live(0));
 $('#ca').addEventListener('change', () => live(0));
 function comboNote() {  }
 function opts(p) {
-  const wb = wbOf(p);
+  const wb = wbOf(p), l = dnSet() ? lumaOf(p, dnSet() + 'l') / 100 : 0;      // each photo's own: its ISO may differ
   const lk = $('#look').value, lkName = lk === '' ? 'calibrated' : lk === 'lin' ? 'calibrated-linear' : C.looks[+lk].label.toLowerCase().replace(/ /g, '-');
-  return {mode, proj: proj(), wb, half: $('#half').checked, distortion: $('#distort').checked, ca: $('#ca').checked,
-    defringe: $('#pf').checked, upscale: $('#up').checked, upscaler: decOn() ? D4.NAME : '', denoise: dnAmt()[0], chroma: dnAmt()[1], blotch: blAmt(), date: p.meta.dateExif || '', rotate: p.rot, name: p.name, look: lk,
-    tokens: [mode, Array.isArray(wb) ? (p.tt ? p.tt.T + 'K' + (p.tt.tint ? (p.tt.tint > 0 ? '+' : '') + p.tt.tint : '') : 'grey') : wb, lkName,
-      $('#distort').checked ? 'distort' : '', $('#ca').checked ? 'ca' : '', $('#pf').checked ? 'defringe' : '',
-      dnOn() || (!decOn() && blAmt()) ? nr() : '', decOn() ? 'x2-4ch-' + nr() : $('#up').checked ? 'x2' : ''].filter(Boolean)};
+  const wbn = Array.isArray(wb) ? (p.tt ? p.tt.T + 'K' + (p.tt.tint ? (p.tt.tint > 0 ? '+' : '') + p.tt.tint : '') : 'grey') : wb, lens = [$('#distort').checked ? 'distort' : '', $('#ca').checked ? 'ca' : '', $('#pf').checked ? 'defringe' : ''];
+  return {mode: bw() ? 'bw' : mode, proj: proj(), wb, half: $('#half').checked, distortion: $('#distort').checked, ca: $('#ca').checked,
+    defringe: $('#pf').checked, upscale: $('#up').checked, upscaler: decOn() || via() ? D4.NAME : '', denoise: l, chroma: dnAmt()[1], blotch: blAmt(), sharpen: shAmt(), filter: flOf(), date: p.meta.dateExif || '', rotate: p.rot, name: p.name, look: bw() ? '' : lk,
+    tokens: (bw() ? ['bw', wbn, flName(), ...lens, l > 0 ? 'nr' + Math.round(100 * l) : '', $('#up').checked ? 'x2' : '', shName()] : [mode, wbn, lkName, ...lens,
+      dnWant() || (!decOn() && blAmt()) ? nr(l) : '', decOn() ? 'x2-4ch-' + nr(l) : $('#up').checked ? 'x2' : '', shName()]).filter(Boolean)};
 }
 const fileName = (p, o = opts(p)) => p.name.replace(/\.srf$/i, '') + '_' + o.tokens.join('_') + '.dng';
 function namePreview() { scaleTag(); $('#sel').title = cur >= 0 ? fileName(photos[cur]) : ''; }
@@ -478,8 +521,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); show(Math.min(photos.length - 1, cur + 1)); }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); show(Math.max(0, cur - 1)); }
   if (e.key === ' ' && cur >= 0 && !e.target.closest?.('button, summary, a')) { e.preventDefault(); photos[cur].sel = !photos[cur].sel; renderStrip(); }
-  if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); wbCopy(); return; }
-  if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); wbPaste(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); if (!bw()) wbCopy(); return; }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'v' || e.key === 'V')) { e.preventDefault(); if (!bw()) wbPaste(); return; }
   if (e.key === 'w' || e.key === 'W') setPicking(!picking);
   if (e.key === 'Escape' && picking) setPicking(false);
   if (view === 'photo' && (e.key === 'b' || e.key === 'B') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); CMP.on ? CMP.close() : CMP.open(); }
@@ -534,29 +577,47 @@ async function convertOne(p, o, disk, root, say) {     // o: the options when Sa
     for (let i = 0; i < dd.length; i++) dd[i] *= a[i % 3]; o.out3 = dd; await tick();
   }
   const at = neural ? 0.8 : 0.35; let r;
-  if (o.upscale || o.blotch > 0) {      // the DNG's 3 channels as a whole: fringing, then blotches (the 4-channel decoder has its own)
+  if (o.upscale || four || o.blotch > 0 || o.sharpen > 0) {      // the DNG's 3 channels as a whole: fringing, then blotches (the 4-channel decoder has its own), sharpening last
     const S = K.setup(C, o), a = S.asn, Lw = o.L || await whole(), h = four ? Lw.h & ~1 : Lw.h, w = four ? Lw.w & ~1 : Lw.w; let x = o.out3 || K.project3(C, Lw, o.proj); o.L = null;
     if (w < Lw.w) { const y = new Float32Array(w * h * 3); for (let i = 0; i < h; i++) y.set(x.subarray(i * Lw.w * 3, (i * Lw.w + w) * 3), i * w * 3); x = y; }      // the decoder works on whole 2x2 cells
     let fr = four && o.defringe ? new Float32Array(x) : null;
     for (let i = 0; i < x.length; i++) x[i] /= a[i % 3];
     if (o.defringe) await P.defringe(x, w, h, o.half, f => say(0.35 + 0.1 * f, 'removing purple fringing'));
-    if (o.blotch > 0 && !four) { say(0.45, 'cleaning colour blotches'); await reduce(x, w, h, o.half, n, pj, o.blotch, isoOf(p), P.blur); }
+    if (o.blotch > 0 && !four) { say(0.45, 'cleaning colour blotches'); await reduce(x, w, h, o.half, n, pj, o.blotch, D4.noise(isoOf(p), p.meta.slow), P.blur); }
     for (let i = 0; i < x.length; i++) x[i] *= a[i % 3]; o.out3 = x; o.clean = true;
-    if (o.upscale) {
-      o.out3 = null; const W = 2 * w, H = 2 * h, st = Math.max(1, Math.floor(W / 256)), tl = []; let neg = 0, u;      // tl: the small preview inside the DNG
-      for (let y = 0; y < H; y += st) for (let i = 0; i < W; i += st) for (let k = 0; k < 3; k++) tl.push(Math.max(0, x[((y >> 1) * w + (i >> 1)) * 3 + k] / a[k]));
-      for (let i = 0; i < x.length; i += 3) if (x[i] < 0 || x[i + 1] < 0 || x[i + 2] < 0) neg += 4;
+    const wb = pj.P.map(q => q.reduce((s, v, k) => s + v * n[k] / pj.n_ref[k], 0)), bayer = o.mode === 'bayer', gray = o.mode === 'bw', sh = o.sharpen;
+    if (sh > 0 && !o.upscale && !four) { say(0.5, 'sharpening'); await crisp(p, x, w, h, wb, sh, o.denoise, 1); }
+    if (o.upscale || four) {
+      const one = !o.upscale, z = one ? 0 : 1; o.out3 = null; const W = w << z, H = h << z, st = Math.max(1, Math.floor(W / 256)), tl = []; let neg = 0, u;      // tl: the small preview inside the DNG
+      for (let y = 0; y < H; y += st) for (let i = 0; i < W; i += st) for (let k = 0; k < 3; k++) tl.push(Math.max(0, x[((y >> z) * w + (i >> z)) * 3 + k] / a[k]));
+      for (let i = 0; i < x.length; i += 3) if (x[i] < 0 || x[i + 1] < 0 || x[i + 2] < 0) neg += one ? 1 : 4;
       if (four) {                                        // from the raw itself; what the fringing step changed is carried over
-        const wb = pj.P.map(q => q.reduce((s, v, k) => s + v * n[k] / pj.n_ref[k], 0)); if (fr) for (let i = 0; i < x.length; i++) { const was = fr[i]; fr[i] = x[i] - was; x[i] = was; } for (let i = 0; i < x.length; i++) x[i] /= wb[i % 3];
-        const bayer = o.mode === 'bayer', v = await D4.decode(d, x, {w, h}, n, pj, {luma: o.denoise, chroma: o.chroma, blotch: o.blotch, iso: isoOf(p), bayer, blur: P.blur, progress: (k, m) => say(0.45 + 0.45 * k / m, `upscaling ${k} of ${m}`)});
-        u = new Uint16Array(v.length); const more = fr && D4.doubler(fr, w, h), row = new Float32Array(3 * W);
-        for (let y = 0, i = 0; y < H; y++) { if (more) more(y, row); for (let X = 0; X < W; X++) for (let c = bayer ? (y & 1) === (X & 1) ? 1 : y & 1 ? 2 : 0 : 0, e = bayer ? c + 1 : 3; c < e; c++, i++) u[i] = Math.round(Math.min(1, Math.max(0, (v[i] * wb[c] + row[3 * X + c]) / pj.peak)) * 65535); }
-      } else u = await DN.upscale(x, w, h, o.mode === 'bayer', pj.peak, (k, m) => say(0.45 + 0.5 * k / m, `upscaling ${k} of ${m}`));
+        if (fr) for (let i = 0; i < x.length; i++) { const was = fr[i]; fr[i] = x[i] - was; x[i] = was; } for (let i = 0; i < x.length; i++) x[i] /= wb[i % 3];
+        const W2 = 2 * w, H2 = 2 * h, cfa = bayer && !one, Y = sh > 0 ? new Float32Array(W2 * H2) : null, v = await D4.decode(d, x, {w, h}, n, pj, {luma: o.denoise, chroma: o.chroma, blotch: o.blotch, iso: isoOf(p), slow: p.meta.slow, bayer: cfa, bright: Y, blur: P.blur, progress: (k, m) => say(0.45 + 0.45 * k / m, `${one ? 'making the picture' : 'upscaling'} ${k} of ${m}`)});
+        u = new Uint16Array(one ? w * h * (bayer || gray ? 1 : 3) : gray ? W2 * H2 : v.length); let more = fr && D4.doubler(fr, w, h); const row = new Float32Array(3 * W2);
+        if (Y) {
+          if (more) for (let y = 0, i = 0, j = 0; y < H2; y++) { more(y, row); for (let X = 0, r = 0; X < W2; X++, r += 3, j++) { Y[j] += LUM[0] * row[r] / wb[0] + LUM[1] * row[r + 1] / wb[1] + LUM[2] * row[r + 2] / wb[2]; for (let c = cfa ? (y & 1) === (X & 1) ? 1 : y & 1 ? 2 : 0 : 0, e = cfa ? c + 1 : 3; c < e; c++, i++) v[i] += row[r + c] / wb[c]; } }
+          more = null; row.fill(0); say(0.92, 'sharpening'); await P.sharpen(Y, W2, H2, crispOf(p, one ? sh / 2 : sh, o.denoise, 2)); for (let i = 0, q = cfa ? 1 : 3; i < v.length; i++) v[i] *= Y[q === 1 ? i : Math.floor(i / 3)];
+        }
+        const end = q => Math.round(Math.min(1, Math.max(0, q / pj.peak)) * 65535);
+        const mix = gray && K.bwMix(...o.filter), top = gray ? K.greyTop(pj, n, mix) : 1, cut = o.defringe ? 0 : -Infinity, shade = (r, g, b) => Math.round(Math.min(1, Math.max(0, (mix[0] * Math.max(cut, r) + mix[1] * Math.max(cut, g) + mix[2] * Math.max(cut, b)) / top)) * 65535);
+        if (one && more) { for (let y = 0, i = 0; y < H2; y++) { more(y, row); for (let j = 0; j < row.length; j++, i++) v[i] += row[j] / wb[j % 3]; } more = null; }
+        if (gray && !one) for (let y = 0, i = 0, j = 0; y < H2; y++) { if (more) more(y, row); for (let r = 0; r < row.length; r += 3, i += 3, j++) u[j] = shade(v[i] + row[r] / wb[0], v[i + 1] + row[r + 1] / wb[1], v[i + 2] + row[r + 2] / wb[2]); }
+        else if (one) { if (o.defringe) for (let i = 0; i < v.length; i++) v[i] = Math.max(0, v[i]); const t = [0, 0, 0]; shrink(v, W2, H2, (i, q) => { const c = i % 3; if (gray) { t[c] = q; if (c === 2) u[(i - 2) / 3] = shade(...t); } else if (!bayer) u[i] = end(q * wb[c]); else { const j = (i - c) / 3, X = j % w, y = (j - X) / w; if (c === ((y & 1) === (X & 1) ? 1 : y & 1 ? 2 : 0)) u[j] = end(q * wb[c]); } }); }
+        else for (let y = 0, i = 0; y < H2; y++) { if (more) more(y, row); for (let X = 0; X < W2; X++) for (let c = cfa ? (y & 1) === (X & 1) ? 1 : y & 1 ? 2 : 0 : 0, e = cfa ? c + 1 : 3; c < e; c++, i++) u[i] = Math.round(Math.min(1, Math.max(0, (v[i] * wb[c] + row[3 * X + c]) / pj.peak)) * 65535); }
+      } else {
+        u = await DN.upscale(x, w, h, bayer && !(sh > 0), pj.peak, (k, m) => say(0.45 + 0.5 * k / m, `upscaling ${k} of ${m}`));
+        if (sh > 0) {                                    // all three channels first: a Bayer pixel does not know its brightness
+          const f = LUM.map((q, k) => q / wb[k] * pj.peak / 65535), Y = new Float32Array(W * H); for (let i = 0, j = 0; j < Y.length; i += 3, j++) Y[j] = f[0] * u[i] + f[1] * u[i + 1] + f[2] * u[i + 2];
+          say(0.95, 'sharpening'); await P.sharpen(Y, W, H, crispOf(p, sh, o.denoise, 2)); const q = u, end = v => Math.round(Math.min(65535, v)); if (bayer) u = new Uint16Array(W * H);
+          for (let y = 0, j = 0; y < H; y++) for (let X = 0; X < W; X++, j++) if (bayer) u[j] = end(q[3 * j + ((y & 1) === (X & 1) ? 1 : y & 1 ? 2 : 0)] * Y[j]); else for (let c = 0; c < 3; c++) u[3 * j + c] = end(q[3 * j + c] * Y[j]);
+        }
+      }
       r = K.finish(C, d, o, S, {q: u, tl: Float32Array.from(tl), neg, w: W, h: H});
     }
   }
   if (!r) r = await P.convert(d, o, f => say(at + (0.85 - at) * f, 'removing purple fringing'));
-  say(o.upscale ? 0.96 : 0.85, 'writing the file'); await tick();
+  say(o.upscale || four ? 0.96 : 0.85, 'writing the file'); await tick();
   if (disk) { if (!to) to = await root.getDirectoryHandle(subName(), {create: true}); const fh = await to.getFileHandle(name, {create: true}); try { const w = await fh.createWritable(); await w.write(r.blob); await w.close(); } catch (e) { await to.removeEntry(name).catch(() => {}); throw e; } }
   else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); got.add(id); }
   p.done = true; log(`Saved ${name} (${((performance.now() - t) / 1000).toFixed(1)} s)`, 'ok'); return 'ok';
@@ -583,12 +644,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=68')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=77')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=68')).json(); P.init(C);
+  C = await (await fetch('calib.json?v=77')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC
@@ -611,7 +672,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
       log(`Profile "${lk.label}" loaded from ${f.name} (kept in this page only).`, 'ok'); namePreview(); refresh();
     } catch (e) { log(`${f.name}: ${e.message}`, 'bad'); }
   });
-  renderStrip();
+  renderStrip(); upState();
 })();
 
 // reset buttons: preview exposure, denoise
@@ -660,6 +721,6 @@ document.querySelectorAll('.num').forEach(el => el.addEventListener('keydown', e
 // double-click a slider's name to reset it (Lightroom)
 document.querySelectorAll('.slider > span').forEach(sp => sp.addEventListener('dblclick', () => {
   const id = sp.parentElement.querySelector('input[type=range]').id;
-  if (id === 'ev') $('#evreset').click(); else if (AMTS.includes(id)) slReset(id); else wbReset();
+  if (id === 'ev') $('#evreset').click(); else if (AMTS.includes(id)) slReset(id); else if (id[0] === 'f') $('#' + id).dispatchEvent(new Event('dblclick')); else wbReset();
 }));
 ['#temp', '#tint'].forEach(s => $(s).addEventListener('dblclick', wbReset));
