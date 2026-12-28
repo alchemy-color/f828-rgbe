@@ -1,7 +1,7 @@
 """F828 RGBE: local web GUI to browse, preview, white-balance and convert Sony DSC-F828 .SRF raws to 3-channel DNG,
 with a Tech view (estimated 4-channel sensitivities and how they become the DNG's 3 channels).
 Run: python gui/server.py  ->  http://127.0.0.1:8795  (PORT env to change)"""
-import io, json, os, sys, threading, time, glob, shutil, subprocess
+import io, json, os, re, sys, threading, time, glob, shutil, subprocess, unicodedata
 from collections import OrderedDict
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -97,6 +97,25 @@ def conf():
 
 def save_conf(c):
     os.makedirs(os.path.dirname(CONF_PATH), exist_ok=True); json.dump(c, open(CONF_PATH, 'w'), indent=1)
+
+
+def find_raw(it):
+    """Where a raw dropped on the page is (a browser gives only name, size and date): in the list, else by Spotlight. None = not found, '' = in several places.
+    With `inside` (/Folder/sub/name.SRF) the answer is that dropped folder."""
+    name, tail = os.path.basename(str(it.get('name', ''))), unicodedata.normalize('NFC', str(it.get('inside') or ''))
+    if not re.fullmatch(r'[^"\\*?/]+\.srf', name, re.I): return None
+    def ok(p):
+        try: st = os.stat(p)
+        except OSError: return False
+        return st.st_size == it.get('size') and abs(st.st_mtime - float(it.get('mtime') or 0)) < 2 and '/.Trash' not in p and unicodedata.normalize('NFC', p).endswith(tail)
+    hits = [p for f in conf()['folders'] for p in glob.glob(os.path.join(glob.escape(f), '**', glob.escape(name)), recursive=True) if ok(p)][:1]
+    if not hits:
+        try: out = subprocess.run(['mdfind', f'kMDItemFSName == "{name}"c'], capture_output=True, text=True, timeout=8).stdout
+        except (OSError, subprocess.TimeoutExpired): out = ''
+        hits = [p for p in out.splitlines() if ok(p)]
+    if not hits: return None
+    if len({os.path.realpath(p) for p in hits}) > 1: return ''
+    return '/'.join(hits[0].split('/')[:2 - len(tail.split('/'))]) if tail else hits[0]
 
 
 def allowed(path):
@@ -522,6 +541,7 @@ class H(BaseHTTPRequestHandler):
                 if 'subname' in body: c['subname'] = folder_name(body['subname'])
                 if 'folders' in body: c['folders'] = [os.path.expanduser(f.strip()) for f in body['folders'] if f.strip()]
                 save_conf(c); return self.send({'ok': True, 'subname': c['subname']})
+            if u.path == '/api/find': return self.send({'paths': [find_raw(x) for x in body.get('items', [])[:200]]})      # raws and folders dropped on the page
             if u.path == '/api/choose_folder':               # native macOS folder dialog on this Mac
                 p, e = osa_choose(body.get('prompt', 'Choose a folder'))
                 return self.send({'path': p} if p else {'error': e} if e else {'cancelled': True})

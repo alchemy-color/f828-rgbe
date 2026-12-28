@@ -238,17 +238,39 @@ $('#addsrc').addEventListener('click', async e => {
   catch (err) { r = {error: 'the app\'s server does not answer: is it still running?'}; } finally { $('#addsrc').disabled = false; }
   if (r.error) { log('Could not add a folder: ' + r.error, 'bad'); return; }
   if (r.path) await addFolders([r.path]); });
-async function addFolders(paths) {                       // from the + button, or dropped on the Mac app's window (mac/main.swift)
-  paths = paths.map(p => p.replace(/(.)\/+$/, '$1')); const r = {path: paths[0]};
-  for (const f of paths) { if (!cfg.folders.includes(f)) cfg.folders.push(f);
-    for (const p of [...hidden]) if (p.startsWith(f + '/')) hidden.delete(p); }      // adding a folder brings back photos removed from the list
-  saveHidden(); await post('/api/config', {folders: cfg.folders}); cfg = {...cfg, ...(await (await fetch('/api/config')).json())};
-  filt = {root: r.path, folder: null}; await loadList();
-  const v = visible(); log(paths.length > 1 ? `Added ${paths.length} folders` : v.length ? `Added ${r.path}: ${v.length} photo${v.length > 1 ? 's' : ''}` : `Added ${r.path}, but it holds no .SRF raws of its own`, v.length || paths.length > 1 ? 'ok' : 'bad');
-  if (v.length) show(v[0]); }
-// a browser does not tell a page where a dropped folder is; the Mac app does, and handles the drop itself
-document.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
-document.addEventListener('drop', e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); toast('Use + next to Folders to add a folder', 'bad'); });
+const same = (a, b) => a.normalize() === b.normalize(), rootOf = p => cfg.folders.filter(f => inside(p.normalize(), f.normalize())).sort((a, b) => b.length - a.length)[0];
+// Folders and raws, from the + button or dropped on the window (mac/main.swift calls this too). What is in the list already is shown; a new raw brings its folder
+async function addFolders(paths) {
+  paths = [...new Set(paths.map(p => p.replace(/(.)\/+$/, '$1')))]; if (!paths.length) return;
+  const raw = p => /\.srf$/i.test(p), dir = p => raw(p) ? p.slice(0, p.lastIndexOf('/')) || '/' : p, fresh = [];
+  for (const p of paths) { const d = dir(p); if (!rootOf(d)) { cfg.folders = cfg.folders.filter(f => !inside(f.normalize(), d.normalize())); cfg.folders.push(d); fresh.push(d); }      // a listed folder inside it becomes part of its tree
+    for (const h of [...hidden]) if (same(h, p) || (!raw(p) || fresh.includes(d)) && inside(h.normalize(), d.normalize())) hidden.delete(h); }      // adding a folder or a photo brings back what was removed from the list
+  saveHidden(); if (fresh.length) { await post('/api/config', {folders: cfg.folders}); cfg = {...cfg, ...(await (await fetch('/api/config')).json())}; }
+  await loadList();
+  const p = paths.find(raw) || paths[0], d = dir(p), root = rootOf(d), rel = root ? d.normalize().slice(root.normalize().length + 1) : '', at = raw(p) ? files.findIndex(f => same(f.path, p)) : -1;
+  if (raw(p) && at < 0) { log(`${base(p)} could not be read`, 'bad'); return; }
+  const hit = at >= 0 ? at : files.findIndex(f => inside(f.path.normalize(), d.normalize()));
+  if (at < 0 || fresh.length || !visible().includes(at)) { const f = files[hit], up = rel && f ? f.folder.split('/').slice(0, rel.split('/').length).join('/') : null; filt = {root, folder: up};      // the folder's name as the list has it
+    for (let s = up; s; s = s.includes('/') ? s.slice(0, s.lastIndexOf('/')) : '') { const q = s.includes('/') ? s.slice(0, s.lastIndexOf('/')) : ''; shutDirs.delete(root + '/' + q); } applyFilter(); }
+  const n = visible().length; if (fresh.length > 1) log(`Added ${fresh.length} folders`, 'ok');
+  else if (fresh.length) log(n ? `Added ${fresh[0]}: ${plural(n, 'photo')}` : `Added ${fresh[0]}, but it holds no .SRF raws`, n ? 'ok' : 'bad');
+  else if (hit < 0) log(`${base(d)} holds no .SRF raws`, 'bad');
+  if (hit >= 0) await show(hit); }
+// The Mac app handles a drop itself and has the paths. A browser does not tell a page where a dropped file is: the server finds it by its name, size and date
+const hasFiles = e => [...e.dataTransfer.types].includes('Files'), dropping = on => document.body.classList.toggle('dropping', on);
+document.addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); dropping(true); } });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) dropping(false); });
+document.addEventListener('drop', async e => { dropping(false); if (!hasFiles(e)) return; e.preventDefault();
+  const es = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean), want = [], isRaw = x => x.isFile && /^[^.].*\.srf$/i.test(x.name);
+  const first = async d => { const rd = d.createReader(), all = []; for (;;) { const l = await new Promise((y, n) => rd.readEntries(y, n)); if (!l.length) break; all.push(...l); }      // one raw inside a folder tells where the folder is
+    const f = all.find(isRaw); if (f) return f; for (const x of all) if (x.isDirectory) { const r = await first(x); if (r) return r; } return null; };
+  try {
+    for (const x of es) { const r = x.isDirectory ? await first(x) : isRaw(x) ? x : null; if (!r) continue; const f = await new Promise((y, n) => r.file(y, n));
+      want.push({name: f.name, size: f.size, mtime: f.lastModified / 1000, ...(x.isDirectory ? {inside: r.fullPath} : {})}); }
+    if (!want.length) return toast('No .SRF raws in what was dropped', 'bad');
+    const got = await post('/api/find', {items: want}), ok = (got.paths || []).filter(Boolean);
+    if (ok.length) await addFolders(ok); if (ok.length < want.length) toast((got.paths || []).includes('') ? 'That photo is in several folders. Drop its folder instead' : 'Could not find where that is. Add its folder with +', 'bad');
+  } catch (err) { toast('Could not open what was dropped: ' + err.message, 'bad'); } });
 
 async function loadList() {
   const all = await (await fetch('/api/list')).json();

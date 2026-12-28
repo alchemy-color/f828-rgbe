@@ -26,7 +26,7 @@ function help(el, {web, base = '', dcp}) {
     <div class="flow"><div>${cells('ERBG', 4, 'RGBE', true)}<b>.SRF raw</b><span>4 colours: R G B E</span></div>${ic('go')}<div>${planes}<b>Mixed and calibrated</b><span>for this camera</span></div>${ic('go')}<div>${cells('GRBG', 3, 'RGB', true)}<b>.DNG</b><span>3 colours: standard RGB Bayer</span></div></div></section>
 
   <div class="steps">
-    <div>${ic('folder')}<b>1. Open</b><p>${web ? 'Drop raws on the page, or open a folder.' : 'Add a folder of raws with +.'}</p></div>
+    <div>${ic('folder')}<b>1. Open</b><p>${web ? 'Drop raws or folders on the page at any time, or open a folder.' : 'Drop raws or folders on the window, or add a folder with +.'}</p></div>
     <div>${ic('sliders')}<b>2. Adjust</b><p>White balance, profile and lens fixes go into the DNG.</p></div>
     <div>${ic('dl')}<b>3. Save</b><p>Select photos and save. Raws are never changed.</p></div></div>
 

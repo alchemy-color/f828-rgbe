@@ -1,5 +1,5 @@
 // The Sharpen slider: port of scripts/sharpen.py (explained there). Works on the brightness of the finished picture.
-import {gauss} from './blotch.js?v=79';
+import {gauss} from './blotch.js?v=80';
 export const REACH = 34;                                 // rows and columns a part needs around it
 const RADIUS = {1: .9, 2: 1.3}, STEP = {1: [.5, .5, .5, .5, .5], 2: [.47, .53, .6, .72, .93]}, LEFT = {1: [1.08, .51], 2: [1, .465]}, ISOS = [64, 100, 200, 400, 800];
 // 2x -> 1x by plain averages (w x h x 3 -> half); put(i, value) takes each sample

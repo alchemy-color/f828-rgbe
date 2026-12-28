@@ -1,12 +1,12 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=79';
-import * as K from './convert.js?v=79';
-import * as G from './gpu.js?v=79';
-import * as DN from './denoise.js?v=79';
-import * as P from './pool.js?v=79';
-import * as D4 from './decoder.js?v=79';
-import {blend, reduce, LUM} from './blotch.js?v=79';
-import {strength, shrink} from './sharpen.js?v=79';
+import {decode, readMeta, thumbBlob} from './srf.js?v=80';
+import * as K from './convert.js?v=80';
+import * as G from './gpu.js?v=80';
+import * as DN from './denoise.js?v=80';
+import * as P from './pool.js?v=80';
+import * as D4 from './decoder.js?v=80';
+import {blend, reduce, LUM} from './blotch.js?v=80';
+import {strength, shrink} from './sharpen.js?v=80';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -84,11 +84,12 @@ $('#samplebtn').addEventListener('click', async () => {
   }
   loadEnd(); log('Could not download the sample.', 'bad');
 });
-document.addEventListener('dragover', e => { e.preventDefault(); $('#drop').classList.add('over'); });
-document.addEventListener('dragleave', e => { if (!e.relatedTarget) $('#drop').classList.remove('over'); });
-document.addEventListener('drop', e => { e.preventDefault(); $('#drop').classList.remove('over'); 
+const dropping = on => { $('#drop').classList.toggle('over', on); document.body.classList.toggle('dropping', on && photos.length > 0); };
+document.addEventListener('dragover', e => { e.preventDefault(); if ([...e.dataTransfer.types].includes('Files')) dropping(true); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) dropping(false); });
+document.addEventListener('drop', e => { e.preventDefault(); dropping(false);
   const its = [...e.dataTransfer.items].filter(i => i.kind === 'file'), files = [...e.dataTransfer.files].filter(f => /\.srf$/i.test(f.name));
-  if (its[0]?.getAsFileSystemHandle) Promise.all(its.map(i => i.getAsFileSystemHandle())).then(async hs => { for (const h of hs) if (h?.kind === 'directory') await addDir(h); if (files.length) addFiles(files); });
+  if (its[0]?.getAsFileSystemHandle) Promise.all(its.map(i => i.getAsFileSystemHandle())).then(async hs => { for (const h of hs) if (h?.kind === 'directory') await addDir(h); if (files.length) await addFiles(files); else if (!hs.some(h => h?.kind === 'directory')) log('No .SRF raws in what was dropped', 'bad'); });
   else {                                                  // Safari, Firefox: a dropped folder can only be read
     const out = [], read = async en => { if (en?.isDirectory) { const rd = en.createReader(); for (;;) { const l = await new Promise((y, n) => rd.readEntries(y, n)); if (!l.length) break; for (const x of l) await read(x); } }
       else if (en && /\.srf$/i.test(en.name) && !en.name.startsWith('.')) out.push(await new Promise((y, n) => en.file(y, n))); }, es = its.map(i => i.webkitGetAsEntry?.());
@@ -341,7 +342,7 @@ async function compare(p, {cx, cy, cw, ch, warped, up, l, c, b, s: sh, g}, still
   return {cam: buf, n, w: ow, h: oh, x, y, W: 2 * (turn ? H : W), H: 2 * (turn ? W : H)};
 }
 let pairGL, pairCv = null;
-async function pairInit() { if (pairCv) return; pairCv = document.createElement('canvas'); pairGL = gpuOn ? await import('./gpu.js?v=79&pair') : null; if (pairGL && !pairGL.init(pairCv)) pairGL = null; }      // its own graphics context
+async function pairInit() { if (pairCv) return; pairCv = document.createElement('canvas'); pairGL = gpuOn ? await import('./gpu.js?v=80&pair') : null; if (pairGL && !pairGL.init(pairCv)) pairGL = null; }      // its own graphics context
 function pair(d) {                                       // before over after, in one picture so both get the same highlights
   const Lp = {w: d.w, h: 2 * d.h}, prof = {look: $('#look').value, ev: +$('#ev').value, auto: false, ...grey()};
   if (pairGL) pairGL.render(pairCv, C, Lp, 'adobe', d.n, 0, d.cam, prof); else { const r = K.render(C, Lp, 'adobe', d.n, null, 0, d.cam, prof); pairCv.width = Lp.w; pairCv.height = Lp.h; pairCv.getContext('2d').putImageData(r.image, 0, 0); }
@@ -644,12 +645,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=79')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=80')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=79')).json(); P.init(C);
+  C = await (await fetch('calib.json?v=80')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC

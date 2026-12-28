@@ -183,7 +183,7 @@ The default keeps Camera Raw's mix so the DNGs look like the SRFs; `--proj rgb-â
 Figures: `scripts/emerald_figs.py`.
 
 ## Quick start
-**Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files, select photos and press
+**Online:** open https://alchemy-color.github.io/f828-rgbe/, drop your `.SRF` files or a folder, select photos and press
 **Save**. The DNGs are the desktop app's (identical tags, pixels within 1/65535), neural denoise and both upscalers included (WebGPU; about 10 s a photo on an M1 Max).
 - Defaults: **Real SOOC** profile (the camera's own JPEG look), Auto exposure in the preview, Denoise on and Sharpen 50. Without
   WebGPU the online app starts at 1Ã— with both off, because the network is slow on the processor.
