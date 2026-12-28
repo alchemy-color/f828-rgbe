@@ -30,8 +30,8 @@ def level(iso, slow=False):
 
 
 def luma_at(iso):
-    """Where Luma starts, 0..1: at most 80, where the simulated and real photos match best; high ISO keeps some of its grain (as lumaAt in web/convert.js)."""
-    return min(.8, 5 * np.floor(np.interp(np.log2(iso / 64), [0, .644, 1.644, 2.644, 3.644], [1, .92, .82, .72, .65]) * 20 + .5) / 100)
+    """Where Luma starts: the same at every ISO (user, 2026-12-28: preserve noise by default); lumaAt in web/convert.js."""
+    return .25
 
 
 def missing():

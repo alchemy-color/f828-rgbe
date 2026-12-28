@@ -148,10 +148,8 @@ fringes at sharp edges: experimental.
   8 MP photo on an M1 Max; elsewhere on the CPU (`F828_DN=cpu` forces it, same result).
 - Works with Bayer and Linear output; Linear keeps every denoised value.
 - **Luma and Chroma** (`blend`): the change the model makes is split into brightness (0.25 R + 0.65 G + 0.1 B of the white-balanced
-  channels, the same on all three) and the rest, each with its own amount. Defaults: 50 and 100.
-- **Where Luma starts** (both apps, `lumaAt` in `convert.js`): 50 at ISO 64, easing off to 35 at ISO 800 (at 2× 80 to 65), so high ISO keeps some of its grain.
-  Brightening the preview counts like raising the ISO, one stop for one, because the sensor's shadow noise is about the same number of
-  electrons at every ISO. Moving the slider by hand switches this off; a double-click or the reset button brings it back. Chroma does not change.
+  channels, the same on all three) and the rest, each with its own amount. They start at 25 and 100.
+- **Where the sliders start**: Luma 25 at every ISO, to preserve the noise; Blotches 25 at 1× and 0 at 2×. The reset button brings them back.
 - **Blotches** (`scripts/blotch.py`): colour noise in lumps of about 4 to 60 pixels, which denoisers leave because it looks like
   colour. The colour differences of the half-size picture are split into four sizes; at each, variation no stronger than the
   sensor's own noise at that brightness, as measured at each ISO, is taken out, anything stronger stays. Between pairs of real frames
@@ -250,7 +248,7 @@ demosaic, so colour stays. Demosaic, denoise and enlargement are one step; the R
   | finest detail kept | 44 % | 43 % | 40 % | 37 % | 33 % |
   | colour error, mean ΔE00 | 1.18 | 1.27 | 1.50 | 1.82 | 2.25 |
 
-- **Luma / Chroma**: Chroma starts at 100, Luma at 80 up to ISO 200 and lower above (65 at ISO 800), so high ISO keeps some grain. Below 100, part of what the network took out of smooth areas is put back; edges are left
+- **Luma / Chroma**: Chroma starts at 100, Luma at 25, so most of the noise stays. Below 100, part of what the network took out of smooth areas is put back; edges are left
   alone. **Blotches** (default 0) as in section 7, on what is left.
 - **Lens.** Lateral CA is corrected in the demosaic it gets; what purple-fringing reduction changed at 8 MP is carried over.
 - **Limits.** The scores are simulations: on real raws there is no known answer. Weak low-contrast texture is partly smoothed with the
@@ -290,16 +288,16 @@ difference between two frames, x 1000.
 | 1×, real frames | ISO 64 | 200 | 400 | 800 |
 |---|---|---|---|---|
 | Plain conversion: noise / texture kept / match | 5.8 / 92 % / 0.88 | 11.9 / 97 % / 0.81 | 16.1 / 97 % / 0.74 | 26.0 / 96 % / 0.61 |
-| **Start: Denoise on, Sharpen 50** | 4.9 / 94 % / 0.89 | 8.7 / 95 % / 0.83 | 11.8 / 94 % / 0.77 | 16.4 / 88 % / 0.69 |
+| **Denoise on, Sharpen 50** | 4.9 / 94 % / 0.89 | 8.7 / 95 % / 0.83 | 11.8 / 94 % / 0.77 | 16.4 / 88 % / 0.69 |
 
 | 1×, simulated | ISO 64 | 400 | 800 |
 |---|---|---|---|
 | Plain conversion: accuracy / finest contrast kept | 35.6 dB / 81 % | 32.9 dB / 81 % | 30.5 dB / 81 % |
-| **Start** | 38.5 dB / 98 % | 35.1 dB / 95 % | 32.9 dB / 93 % |
+| **Denoise on, Sharpen 50** | 38.5 dB / 98 % | 35.1 dB / 95 % | 32.9 dB / 93 % |
 
-The nearest measured Luma is shown (50 at ISO 64, 35 above). At 2×, ISO 64, Luma 80 matches the average as well as 100 does and keeps a little more
-texture, so Luma starts at 80 there. Higher Luma scores a little better at ISO 400 and 800 (match 0.80 against 0.80, and 0.74 against 0.72) but
-takes away texture (83 against 89 %, and 75 against 83 %), so the start stays lower. The still lifes are two scenes under one light.
+These tables were measured at Luma 50 (ISO 64) and 35 (above). Luma now starts at 25, a choice by eye to preserve more of the noise, so expect
+more noise than the second row shows. At 2×, ISO 64, Luma 80 matched the average as well as 100 did and kept a little more texture; higher Luma
+scored a little better at ISO 400 and 800 but took away texture. The still lifes are two scenes under one light.
 
 ### Black and white
 `--mode bw`, or B&W in the apps: a DNG with one 16-bit channel and no colour data. It holds the brightness (0.25 R + 0.65 G + 0.10 B) of the

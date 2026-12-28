@@ -492,7 +492,7 @@ if __name__ == '__main__':
     a.add_argument('--defringe', action='store_true', help='purple-fringing reduction in the pixels (off by default)')
     a.add_argument('--lens', action='store_true', help=argparse.SUPPRESS)   # accepted for scripts; default is now on
     a.add_argument('--rotate', type=int, default=0, choices=[0, 90, 180, 270], help='clockwise; written as the DNG Orientation tag')
-    a.add_argument('--denoise', type=float, help='neural denoise amount 0..1 (RawNIND model; default 0 = off, with --decoder 0.8 at ISO 64 down to 0.65 at ISO 800)')
+    a.add_argument('--denoise', type=float, help='neural denoise amount 0..1 (RawNIND model; default 0 = off, with --decoder 0.25)')
     a.add_argument('--chroma', type=float, help='its own amount for the colour noise (default: as --denoise, with --decoder 1)')
     a.add_argument('--blotch', type=float, default=0.0, help='colour blotches, strongest in the shadows, 0..1 (default 0)')
     a.add_argument('--sharpen', type=float, help='0..1, tuned to the size, the ISO and the denoise (default 0, with --decoder or bw 0.5)')

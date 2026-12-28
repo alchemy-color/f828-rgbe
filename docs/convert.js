@@ -636,11 +636,6 @@ export function emeraldDN(C, L, proj, n, half) {
   for (let i = 0; i < N; i++) { const o = i * 4, d = cs[i] - c[i]; for (let k = 0; k < 4; k++) img[o + k] = L.img[o + k] + u[k] * d; }
   return {...L, img};
 }
-// Where the Luma slider starts: base (%) at ISO 64, eased off to 65 % of that at ISO 800, so that high ISO keeps some grain, and never above 80, where simulated and real photos match best. Brightening the photo
-// by ev stops counts like raising the ISO (the sensor's shadow noise is the same number of electrons at every ISO). In steps of 5.
-const EASE = [[0, 1], [.644, .92], [1.644, .82], [2.644, .72], [3.644, .65]];      // stops above ISO 64
-export function lumaAt(base, iso = 64, ev = 0) {
-  const x = Math.max(0, Math.log2((+iso || 64) / 64)) + Math.max(0, ev), i = EASE.findIndex(e => e[0] > x); let f = .65;
-  if (i > 0) { const [a, p] = EASE[i - 1], [b, q] = EASE[i]; f = p + (q - p) * (x - a) / (b - a); }
-  return Math.min(80, 5 * Math.round(base * f / 5));
-}
+// Where the Luma slider starts: the same for every photo (user, 2026-12-28: preserve noise by default). ISO and brightening (ev) are
+// passed in, so that it can depend on them again: the apps ask for each photo.
+export function lumaAt(base, iso = 64, ev = 0) { return base; }

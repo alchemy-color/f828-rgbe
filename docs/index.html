@@ -6,7 +6,7 @@
 <title>F828 RGBE — online converter</title>
 <meta name="description" content="Convert Sony DSC-F828 four-colour (RGBE) raws to 3-channel DNG in your browser. Nothing is uploaded.">
 <link rel="icon" href="icon.svg?v=2" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=78">
+<link rel="stylesheet" href="style.css?v=79">
 <style>
   #cmp { position:absolute; inset:0; z-index:4; display:none; background:#161618; overflow:hidden; cursor:grab; touch-action:none; } #cmp.on { display:block; } #cmp.drag { cursor:grabbing; }
   #cmp canvas { position:absolute; left:0; top:0; transform-origin:0 0; } #cmp canvas + canvas { clip-path:inset(0 0 0 var(--at)); }
@@ -57,7 +57,7 @@
   <div class="scroll">
   <div class="histo"><canvas id="histo"></canvas><span id="hl" title="Shadows clipped"></span><span id="hr" title="Highlights clipped"></span></div>
   <div class="tone"><div class="seg" id="toneseg"><button data-v="colour" class="on">Colour</button><button data-v="bw" title="A true B&amp;W DNG: one 16-bit channel. Lens filters set how bright each colour turns out">B&amp;W</button></div></div>
-  <section class="grp" title="Screen brightness only. The DNG is not changed"><h3>Preview<span class="acts expo"><label class="auto"><input type="checkbox" id="autoev" checked><span>Auto</span></label></span></h3>
+  <section class="grp" title="Screen brightness only. The DNG is not changed"><h3>Preview<span class="acts expo"><button class="ib" id="evreset" title="Back to Auto" aria-label="Reset the preview exposure"><svg class="i"><use href="#i-reset"/></svg></button><label class="auto"><input type="checkbox" id="autoev" checked><span>Auto</span></label></span></h3>
     <div class="slider"><span>EV</span><input type="range" id="ev" min="-4" max="6" step="0.1" value="0" aria-label="Preview exposure"><input type="number" class="num" id="evout" step="0.1" min="-4" max="6" value="0" aria-label="Preview exposure in EV"></div></section>
   <section class="grp" id="flgrp"><h3>Lens filter<span class="acts"><button class="ib" id="flreset" title="No filter" aria-label="No filter"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
     <div class="row" style="margin:3px 0 6px"><select id="flseg" aria-label="Lens filter" title="Like a coloured filter on the lens: its own colour gets lighter, the opposite darker. Greys stay the same"><option value="0,0">None</option><option value="20,0">Yellow</option><option value="50,0">Orange</option><option value="90,0">Red</option><option value="0,40">Green</option><option value="own" hidden>Custom</option></select></div>
@@ -71,16 +71,16 @@
     <div class="row" style="margin:3px 0 4px"><select id="look" aria-label="Profile" title="The look Camera Raw and Lightroom open the DNG with"><option value="">Calibrated</option><option value="lin">Calibrated linear</option></select><button class="ib" id="dcpdl" title="Download this profile as DCP" aria-label="Download this profile as DCP"><svg class="i"><use href="#i-dl"/></svg></button></div></section>
   <section class="grp"><h3>Size</h3>
     <div class="seg" id="sizeseg"><button data-v="1" class="on" title="The sensor's own size">1× 8 MP</button><button data-v="2" title="Made when saving, by a network built for the F828. Before / after shows it">2× 32 MP</button></div><input type="checkbox" id="up" hidden><div class="note" id="upnote"></div></section>
-  <section class="grp" id="dngrp"><h3>Denoise<span class="acts"><button class="ib" id="dnreset" title="Back to the starting values for this photo" aria-label="Reset Denoise"><svg class="i"><use href="#i-reset"/></svg></button><label class="sw s1" title="Neural denoise, written into the DNG"><input type="checkbox" id="dn" checked aria-label="Denoise"></label><label class="sw s2" title="At 2× edges are always cleaned. Off leaves the noise in smooth areas"><input type="checkbox" id="dn2" aria-label="Denoise at 2×" checked></label></span></h3>
+  <section class="grp" id="dngrp"><h3>Denoise<span class="acts"><button class="ib" id="dnreset" title="Back to the starting values" aria-label="Reset Denoise"><svg class="i"><use href="#i-reset"/></svg></button><label class="sw s1" title="Neural denoise, written into the DNG"><input type="checkbox" id="dn" checked aria-label="Denoise"></label><label class="sw s2" title="At 2× edges are always cleaned. Off leaves the noise in smooth areas"><input type="checkbox" id="dn2" aria-label="Denoise at 2×" checked></label></span></h3>
     <div class="set s1">
-      <div class="slider" title="Brightness noise. Lower keeps more fine grain. Starts lower at high ISO and when the preview is brightened, until you move it. Double-click: automatic again"><span>Luma</span><input type="range" id="dnl" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise luma"><input type="number" class="num" id="dnlout" step="5" min="0" max="100" value="50" aria-label="Denoise luma value"></div>
+      <div class="slider" title="Brightness noise. Lower keeps more fine grain"><span>Luma</span><input type="range" id="dnl" min="0" max="100" step="5" value="25" data-d="25" aria-label="Denoise luma"><input type="number" class="num" id="dnlout" step="5" min="0" max="100" value="25" aria-label="Denoise luma value"></div>
       <div class="slider" title="Colour noise"><span>Chroma</span><input type="range" id="dnc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Denoise chroma"><input type="number" class="num" id="dncout" step="5" min="0" max="100" value="100" aria-label="Denoise chroma value"></div>
-      <div class="slider" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="dnb" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise blotches"><input type="number" class="num" id="dnbout" step="5" min="0" max="100" value="50" aria-label="Denoise blotches value"></div></div>
+      <div class="slider" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="dnb" min="0" max="100" step="5" value="25" data-d="25" aria-label="Denoise blotches"><input type="number" class="num" id="dnbout" step="5" min="0" max="100" value="25" aria-label="Denoise blotches value"></div></div>
     <div class="set s2">
-      <div class="slider" title="Brightness noise. Lower keeps more fine grain. Starts lower at high ISO and when the preview is brightened, until you move it. Double-click: automatic again"><span>Luma</span><input type="range" id="upl" min="0" max="100" step="5" value="80" data-d="100" aria-label="Denoise luma"><input type="number" class="num" id="uplout" step="5" min="0" max="100" value="80" aria-label="Denoise luma value"></div>
+      <div class="slider" title="Brightness noise. Lower keeps more fine grain"><span>Luma</span><input type="range" id="upl" min="0" max="100" step="5" value="25" data-d="25" aria-label="Denoise luma"><input type="number" class="num" id="uplout" step="5" min="0" max="100" value="25" aria-label="Denoise luma value"></div>
       <div class="slider" title="Colour noise"><span>Chroma</span><input type="range" id="upc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Denoise chroma"><input type="number" class="num" id="upcout" step="5" min="0" max="100" value="100" aria-label="Denoise chroma value"></div>
       <div class="slider" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="upb" min="0" max="100" step="5" value="0" data-d="0" aria-label="Denoise blotches"><input type="number" class="num" id="upbout" step="5" min="0" max="100" value="0" aria-label="Denoise blotches value"></div></div><div class="note" id="dnnote"></div></section>
-  <section class="grp" id="shgrp"><h3>Sharpen<span class="acts"><button class="ib" id="shreset" title="Back to the starting values for this photo" aria-label="Reset Sharpen"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
+  <section class="grp" id="shgrp"><h3>Sharpen<span class="acts"><button class="ib" id="shreset" title="Back to the starting values" aria-label="Reset Sharpen"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
     <div class="slider s1" title="Crisper edges and texture: made at 2×, then shrunk to 1×. Saving takes as long as 2×. 0 = off"><span>Amount</span><input type="range" id="sh1" min="0" max="100" step="5" value="50" data-d="50" aria-label="Sharpen"><input type="number" class="num" id="sh1out" step="5" min="0" max="100" value="50" aria-label="Sharpen value"></div>
     <div class="slider s2" title="Crisper edges and texture. Tuned to the size, the ISO and Denoise; adds a little grain. 0 = off"><span>Amount</span><input type="range" id="sh2" min="0" max="100" step="5" value="50" data-d="50" aria-label="Sharpen at 2×"><input type="number" class="num" id="sh2out" step="5" min="0" max="100" value="50" aria-label="Sharpen at 2× value"></div><div class="note" id="shnote"></div></section>
   <section class="grp"><h3>Lens</h3>
@@ -93,14 +93,14 @@
   <section class="grp"><details class="more"><summary>Details</summary><div class="kv" id="stats"></div></details></section>
   </div>
   <div class="foot"><button class="btn prim big" id="sel" disabled>Save DNGs to disk</button><div class="note" id="savenote"></div></div>
-  <div hidden><input type="checkbox" id="half"><button id="evreset"></button><input type="checkbox" id="auto"></div>
+  <div hidden><input type="checkbox" id="half"><input type="checkbox" id="auto"></div>
 </aside>
 
 <footer>
   <div class="stripbar"><b id="where">Photos</b><span class="dim" id="nshown"></span><span class="grow"></span><span id="nsel"></span><button class="link" id="selall">Select all</button><button class="link" id="selnone">Clear</button></div>
   <div id="list"></div>
 </footer>
-<script src="pages.js?v=78"></script>
-<script type="module" src="app.js?v=78"></script>
+<script src="pages.js?v=79"></script>
+<script type="module" src="app.js?v=79"></script>
 </body>
 </html>

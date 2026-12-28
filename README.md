@@ -48,7 +48,7 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   Tint sliders and a grey picker set your own, per photo, with copy / paste.
 - **Neural denoise (optional).** The image is cleaned before it is written, so the DNG is clean in every app: by the F828's own
   4-channel network, or by darktable's RawNIND model at 1× with Sharpen at 0, where fine texture the model smooths away is put back. The start
-  settings favour texture over smoothness, and high ISO keeps more grain. Separate **Luma**, **Chroma** and **Blotches** sliders
+  settings preserve most of the noise and texture. Separate **Luma**, **Chroma** and **Blotches** sliders
   (blotches: large soft patches of colour noise). Or use Adobe's: Bayer DNGs are ordinary mosaic raws, so Lightroom and Photoshop can run their
   AI **Denoise** (Enhance) on them, which Camera Raw greys out for the SRF (not on Linear 3ch DNGs either, which are
   already demosaiced).
@@ -90,7 +90,7 @@ demosaic, denoise and enlargement in one step, so it never has to repair an earl
 a known answer it kept 44 % of the finest 32 MP detail, against 26 % for a general upscaler working on the finished picture.
 More in [TECHNICAL §3](docs/TECHNICAL.md#from-four-colours-to-three-detail).
 
-<img src="docs/img/upscale.jpg" width="820" alt="Two crops of the sample photo: 8 MP enlarged on the left, the 4-channel upscale on the right" title="The sample raw at 200 %: plain 8 MP enlarged (left) and the 4-channel upscale with its default settings (right)">
+<img src="docs/img/upscale.jpg" width="820" alt="Two crops of the sample photo: 8 MP enlarged on the left, the 4-channel upscale on the right" title="The sample raw at 200 %: plain 8 MP enlarged (left) and the 4-channel upscale at Luma 80 (right)">
 
 ## Dynamic range
 

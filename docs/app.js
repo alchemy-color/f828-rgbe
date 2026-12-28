@@ -1,12 +1,12 @@
 // F828 RGBE web app: Lightroom-style UI around srf.js (decode) and convert.js (colour + DNG). Runs fully in the page.
-import {decode, readMeta, thumbBlob} from './srf.js?v=78';
-import * as K from './convert.js?v=78';
-import * as G from './gpu.js?v=78';
-import * as DN from './denoise.js?v=78';
-import * as P from './pool.js?v=78';
-import * as D4 from './decoder.js?v=78';
-import {blend, reduce, LUM} from './blotch.js?v=78';
-import {strength, shrink} from './sharpen.js?v=78';
+import {decode, readMeta, thumbBlob} from './srf.js?v=79';
+import * as K from './convert.js?v=79';
+import * as G from './gpu.js?v=79';
+import * as DN from './denoise.js?v=79';
+import * as P from './pool.js?v=79';
+import * as D4 from './decoder.js?v=79';
+import {blend, reduce, LUM} from './blotch.js?v=79';
+import {strength, shrink} from './sharpen.js?v=79';
 
 const SAMPLE = ['../samples/DSC01867.SRF', 'https://raw.githubusercontent.com/alchemy-color/f828-rgbe/main/samples/DSC01867.SRF'];
 const $ = s => document.querySelector(s);
@@ -264,7 +264,7 @@ let dnT, grT; const redo = () => { clearTimeout(grT); grT = setTimeout(CMP.updat
 const via = () => (shAmt() > 0 || bw()) && !$('#up').checked && !$('#half').checked && proj() === 'adobe';      // Sharpen at 1x: made at 2x, sharpened by half the amount, shrunk (scripts/sharpen.py)
 const shAmt = () => amt($('#up').checked ? 'sh2' : 'sh1'), shName = () => shAmt() > 0 ? 'sharp' + Math.round(100 * shAmt()) : '';
 function shNote() { $('#shgrp').classList.toggle('x2', $('#up').checked); $('#shnote').textContent = shAmt() > 0 && !/^See/.test($('#dnnote').textContent) ? 'See it in Before / after' : ''; }
-const LUMA = ['dnl', 'upl'], byHand = {};               // Luma follows ISO and brightening (lumaAt) until it is moved by hand
+const LUMA = ['dnl', 'upl'], byHand = {};               // Luma starts where lumaAt says for each photo, until it is moved by hand
 const pushOf = p => $('#auto').checked ? 0 : $('#autoev').checked ? p.pushed ?? 0 : +$('#ev').value, lumaOf = (p, id) => byHand[id] ? +$('#' + id).value : K.lumaAt(+$('#' + id).dataset.d, isoOf(p), pushOf(p));
 function lumaAuto(p) { let moved = false; for (const id of LUMA) { const e = $('#' + id), v = lumaOf(p, id); if (+e.value !== v) { e.value = $(`#${id}out`).value = v; moved = true; } } return moved; }
 function slReset(id) { const e = $('#' + id); e.value = e.dataset.d; e.dispatchEvent(new Event('input')); if (LUMA.includes(id)) { byHand[id] = false; if (photos[cur]) lumaAuto(photos[cur]); namePreview(); } }
@@ -341,7 +341,7 @@ async function compare(p, {cx, cy, cw, ch, warped, up, l, c, b, s: sh, g}, still
   return {cam: buf, n, w: ow, h: oh, x, y, W: 2 * (turn ? H : W), H: 2 * (turn ? W : H)};
 }
 let pairGL, pairCv = null;
-async function pairInit() { if (pairCv) return; pairCv = document.createElement('canvas'); pairGL = gpuOn ? await import('./gpu.js?v=78&pair') : null; if (pairGL && !pairGL.init(pairCv)) pairGL = null; }      // its own graphics context
+async function pairInit() { if (pairCv) return; pairCv = document.createElement('canvas'); pairGL = gpuOn ? await import('./gpu.js?v=79&pair') : null; if (pairGL && !pairGL.init(pairCv)) pairGL = null; }      // its own graphics context
 function pair(d) {                                       // before over after, in one picture so both get the same highlights
   const Lp = {w: d.w, h: 2 * d.h}, prof = {look: $('#look').value, ev: +$('#ev').value, auto: false, ...grey()};
   if (pairGL) pairGL.render(pairCv, C, Lp, 'adobe', d.n, 0, d.cam, prof); else { const r = K.render(C, Lp, 'adobe', d.n, null, 0, d.cam, prof); pairCv.width = Lp.w; pairCv.height = Lp.h; pairCv.getContext('2d').putImageData(r.image, 0, 0); }
@@ -644,12 +644,12 @@ function log(s, cls) { if (!converting) toast(s, cls); const ph = $('#log .dim')
 
 // ---------- Tech view (ported from gui/index.html; data: tech.json from scripts/export_web.py) ----------
 let tech = null;
-async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=78')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
+async function drawTech() { if (!tech) { tech = await (await fetch('tech.json?v=79')).json(); F828Pages.tech($('#tech'), tech); } else $('#tech').redraw?.(); }
 window.addEventListener('resize', () => view === 'tech' && drawTech());
 
 // ---------- start ----------
 (async () => {
-  C = await (await fetch('calib.json?v=78')).json(); P.init(C);
+  C = await (await fetch('calib.json?v=79')).json(); P.init(C);
   (C.looks || []).forEach((l, i) => $('#look').add(new Option(l.label, i)));
   $('#look').add(new Option('Adobe Standard: load yours…', 'load'));
   { const i = (C.looks || []).findIndex(l => /^Real/.test(l.label)); if (i >= 0) $('#look').value = String(i); }   // default look: Real SOOC
@@ -678,7 +678,7 @@ window.addEventListener('resize', () => view === 'tech' && drawTech());
 // reset buttons: preview exposure, denoise
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
 $('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = false; $('#autoev').checked = true; fire('#autoev', 'change'); });   // back to the default: Auto
-// Denoise and Sharpen: the starting values of the size on screen, Luma by ISO and brightening again
+// Denoise and Sharpen: the starting values of the size on screen
 $('#dnreset').addEventListener('click', () => { const k = decOn() ? 'up' : 'dn', s = decOn() ? '#dn2' : '#dn', on = decOn() || bw() || !!navigator.gpu; for (const i of 'lcb') slReset(k + i); if ($(s).checked !== on) { $(s).checked = on; fire(s, 'change'); } });
 $('#shreset').addEventListener('click', () => slReset($('#up').checked ? 'sh2' : 'sh1'));
 
