@@ -151,7 +151,7 @@ fringes at sharp edges: experimental.
   channels, the same on all three) and the rest, each with its own amount. Defaults: 50 and 100.
 - **Where Luma starts** (both apps, `lumaAt` in `convert.js`): 50 at ISO 64, easing off to 35 at ISO 800 (at 2× 80 to 65), so high ISO keeps some of its grain.
   Brightening the preview counts like raising the ISO, one stop for one, because the sensor's shadow noise is about the same number of
-  electrons at every ISO. Moving the slider by hand switches this off; a double-click brings it back. Chroma does not change.
+  electrons at every ISO. Moving the slider by hand switches this off; a double-click or the reset button brings it back. Chroma does not change.
 - **Blotches** (`scripts/blotch.py`): colour noise in lumps of about 4 to 60 pixels, which denoisers leave because it looks like
   colour. The colour differences of the half-size picture are split into four sizes; at each, variation no stronger than the
   sensor's own noise at that brightness, as measured at each ISO, is taken out, anything stronger stays. Between pairs of real frames

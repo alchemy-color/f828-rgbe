@@ -1,16 +1,16 @@
 // The heavy work on all processor cores: the photo is cut into strips of rows, each done by a background worker (worker.js)
 // with enough rows around it that the cuts do not show. Without workers everything runs in the page, as before.
-import * as K from './convert.js?v=77';
-import {decode} from './srf.js?v=77';
-import {gauss} from './blotch.js?v=77';
-import {gain, REACH} from './sharpen.js?v=77';
+import * as K from './convert.js?v=78';
+import {decode} from './srf.js?v=78';
+import {gauss} from './blotch.js?v=78';
+import {gain, REACH} from './sharpen.js?v=78';
 
 const N = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
 let ws = null, C = null, id = 0; const queue = [];
 function lost() { const w = ws; ws = null; for (const x of w || []) { x.terminate(); if (x.job) x.job.no(new Error('worker')); } for (const j of queue.splice(0)) j.no(new Error('worker')); }
 export function init(calib) {
   C = calib;
-  try { ws = Array.from({length: N}, () => { const w = new Worker(new URL('./worker.js?v=77', import.meta.url), {type: 'module'}); w.postMessage({calib}); w.onerror = lost;
+  try { ws = Array.from({length: N}, () => { const w = new Worker(new URL('./worker.js?v=78', import.meta.url), {type: 'module'}); w.postMessage({calib}); w.onerror = lost;
     w.onmessage = ({data: m}) => { const j = w.job; if (!j || m.id !== j.id) return; if (m.step !== undefined) { j.step && j.step(m.step); return; } w.job = null; next(); m.error ? j.no(new Error(m.error)) : j.yes(m.out); }; return w; });
   } catch (e) { ws = null; }
 }

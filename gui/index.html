@@ -65,7 +65,7 @@
     <div class="row" style="margin:3px 0 4px"><select id="dcp" aria-label="Profile" title="The look Camera Raw and Lightroom open the DNG with"><option value="">Calibrated</option><option value="linear">Calibrated linear</option></select><details class="menu"><summary class="ib" title="Profile files" aria-label="Profile files"><svg class="i"><use href="#i-dots"/></svg></summary><div class="pop"><button id="dcpdl"><svg class="i"><use href="#i-dl"/></svg>Download as DCP</button><button id="install"><svg class="i"><use href="#i-install"/></svg>Install in Camera Raw</button><button id="revealProf"><svg class="i"><use href="#i-folder"/></svg>Show installed</button></div></details></div></section>
   <section class="grp"><h3>Size</h3>
     <div class="seg" id="sizeseg"><button data-v="1" class="on" title="The sensor's own size">1× 8 MP</button><button data-v="2" title="Made when saving, by a network built for the F828. Before / after shows it">2× 32 MP</button></div><input type="checkbox" id="up" hidden><div class="note" id="upnote"></div></section>
-  <section class="grp" id="dngrp"><h3>Denoise<span class="acts"><label class="sw s1" title="Neural denoise, written into the DNG"><input type="checkbox" id="dn" checked aria-label="Denoise"></label><label class="sw s2" title="At 2× edges are always cleaned. Off leaves the noise in smooth areas"><input type="checkbox" id="dn2" aria-label="Denoise at 2×" checked></label></span></h3>
+  <section class="grp" id="dngrp"><h3>Denoise<span class="acts"><button class="ib" id="dnreset" title="Back to the starting values for this photo" aria-label="Reset Denoise"><svg class="i"><use href="#i-reset"/></svg></button><label class="sw s1" title="Neural denoise, written into the DNG"><input type="checkbox" id="dn" checked aria-label="Denoise"></label><label class="sw s2" title="At 2× edges are always cleaned. Off leaves the noise in smooth areas"><input type="checkbox" id="dn2" aria-label="Denoise at 2×" checked></label></span></h3>
     <div class="set s1">
       <div class="slider" title="Brightness noise. Lower keeps more fine grain. Starts lower at high ISO and when the preview is brightened, until you move it. Double-click: automatic again"><span>Luma</span><input type="range" id="dnl" min="0" max="100" step="5" value="50" data-d="50" aria-label="Denoise luma"><input type="number" class="num" id="dnlout" step="5" min="0" max="100" value="50" aria-label="Denoise luma value"></div>
       <div class="slider" title="Colour noise"><span>Chroma</span><input type="range" id="dnc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Denoise chroma"><input type="number" class="num" id="dncout" step="5" min="0" max="100" value="100" aria-label="Denoise chroma value"></div>
@@ -74,7 +74,7 @@
       <div class="slider" title="Brightness noise. Lower keeps more fine grain. Starts lower at high ISO and when the preview is brightened, until you move it. Double-click: automatic again"><span>Luma</span><input type="range" id="upl" min="0" max="100" step="5" value="80" data-d="100" aria-label="Denoise luma"><input type="number" class="num" id="uplout" step="5" min="0" max="100" value="80" aria-label="Denoise luma value"></div>
       <div class="slider" title="Colour noise"><span>Chroma</span><input type="range" id="upc" min="0" max="100" step="5" value="100" data-d="100" aria-label="Denoise chroma"><input type="number" class="num" id="upcout" step="5" min="0" max="100" value="100" aria-label="Denoise chroma value"></div>
       <div class="slider" title="Large soft patches of colour noise, mostly in the shadows. High values can also mute very faint colour"><span>Blotches</span><input type="range" id="upb" min="0" max="100" step="5" value="0" data-d="0" aria-label="Denoise blotches"><input type="number" class="num" id="upbout" step="5" min="0" max="100" value="0" aria-label="Denoise blotches value"></div></div><div class="note" id="dnnote"></div></section>
-  <section class="grp" id="shgrp"><h3>Sharpen</h3>
+  <section class="grp" id="shgrp"><h3>Sharpen<span class="acts"><button class="ib" id="shreset" title="Back to the starting values for this photo" aria-label="Reset Sharpen"><svg class="i"><use href="#i-reset"/></svg></button></span></h3>
     <div class="slider s1" title="Crisper edges and texture: made at 2×, then shrunk to 1×. Saving takes as long as 2×. 0 = off"><span>Amount</span><input type="range" id="sh1" min="0" max="100" step="5" value="50" data-d="50" aria-label="Sharpen"><input type="number" class="num" id="sh1out" step="5" min="0" max="100" value="50" aria-label="Sharpen value"></div>
     <div class="slider s2" title="Crisper edges and texture. Tuned to the size, the ISO and Denoise; adds a little grain. 0 = off"><span>Amount</span><input type="range" id="sh2" min="0" max="100" step="5" value="50" data-d="50" aria-label="Sharpen at 2×"><input type="number" class="num" id="sh2out" step="5" min="0" max="100" value="50" aria-label="Sharpen at 2× value"></div><div class="note" id="shnote"></div></section>
   <section class="grp"><h3>Lens</h3>
@@ -87,7 +87,7 @@
   <section class="grp"><details class="more"><summary>Details</summary><div class="kv" id="stats"></div></details></section>
   </div>
   <div class="foot"><button class="btn prim big" id="sel" disabled>Save DNGs to disk</button><div class="note" id="savenote"></div></div>
-  <div hidden><input type="checkbox" id="half"><button id="evreset"></button><button id="dnreset"></button><input id="proj" value="adobe"><input type="checkbox" id="emerald" checked><select id="method"><option value="adobe"><option value="opt"><option value="edn"></select><select id="light"></select><span id="methodrow"></span><span id="lightrow"></span><span id="projnote"></span></div>
+  <div hidden><input type="checkbox" id="half"><button id="evreset"></button><input id="proj" value="adobe"><input type="checkbox" id="emerald" checked><select id="method"><option value="adobe"><option value="opt"><option value="edn"></select><select id="light"></select><span id="methodrow"></span><span id="lightrow"></span><span id="projnote"></span></div>
 </aside>
 
 <footer>
@@ -501,7 +501,9 @@ $('#ev').addEventListener('dblclick', () => { $('#auto').checked = true; refresh
 // reset buttons: preview exposure, denoise
 const fire = (s, t) => $(s).dispatchEvent(new Event(t));
 $('#evreset').addEventListener('click', () => { $('#ev').value = 0; $('#auto').checked = true; fire('#auto', 'change'); });
-$('#dnreset').addEventListener('click', () => { slReset('dnl'); slReset('dnc'); $('#dn').checked = false; fire('#dn', 'change'); });
+// Denoise and Sharpen: the starting values of the size on screen, Luma by ISO and brightening again
+$('#dnreset').addEventListener('click', () => { const k = decOn() ? 'up' : 'dn', s = decOn() ? '#dn2' : '#dn'; for (const i of 'lcb') slReset(k + i); if (!$(s).checked) { $(s).checked = true; fire(s, 'change'); } });
+$('#shreset').addEventListener('click', () => slReset($('#up').checked ? 'sh2' : 'sh1'));
 
 // ---- Temp / Tint (Lightroom-style), typed values, double-click resets, copy / paste white balance ----
 const M0 = 500, M1 = 1e6 / 12000;                                  // the Temp slider is even in mired
@@ -644,7 +646,7 @@ const isos = {}, pushed = {}, pushOf = path => $('#auto').checked ? pushed[path]
 const lumaOf = (path, id) => byHand[id] ? +$('#' + id).value : VIEW.lumaAt(+$('#' + id).dataset.d, isos[path], pushOf(path));
 function lumaAuto(path) { let moved = false; for (const id of LUMA) { const e = $('#' + id), v = lumaOf(path, id); if (+e.value !== v) { e.value = $(`#${id}out`).value = v; moved = true; } } return moved; }
 async function isoOf(path) { if (!(path in isos)) try { isos[path] = +(await (await fetch('/api/info?path=' + encodeURIComponent(path))).json()).iso || 64; } catch (e) { return 64; } return isos[path]; }
-function slReset(id) { const e = $('#' + id); e.value = e.dataset.d; e.dispatchEvent(new Event('input')); if (LUMA.includes(id)) { byHand[id] = false; if (cur >= 0) lumaAuto(files[cur].path); } }
+function slReset(id) { const e = $('#' + id); e.value = e.dataset.d; e.dispatchEvent(new Event('input')); if (LUMA.includes(id)) { byHand[id] = false; if (cur >= 0) lumaAuto(files[cur].path); namePreview(); } }
 let was = null;                                         // via() as the preview last knew it
 for (const id of AMTS) { const e = $('#' + id), o = $(`#${id}out`);
   e.addEventListener('input', () => { if (LUMA.includes(id)) byHand[id] = true; o.value = e.value; namePreview(); if (id === 'sh1' && was !== via()) { was = via(); upState(); clearTimeout(dnT); dnT = setTimeout(refresh, 150); } else if (id[0] === 's') { shNote(); redo(); } else if (id[0] === 'u') redo(); else if ($('#dn').checked) { clearTimeout(dnT); dnT = setTimeout(refresh, lin && lin.dn && id !== 'dnb' ? 0 : 200); } });
