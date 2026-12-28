@@ -315,6 +315,15 @@ def blotch_of(body): return min(1.0, max(0.0, float(body.get('blotch') or 0)))
 def sharpen_of(body): return min(1.0, max(0.0, float(body.get('sharpen') or 0)))
 
 
+def filter_name(f):
+    r, g = (round(100 * v) for v in f); return 'filter-' + (f"{'r' if r > 0 else 'b'}{abs(r)}" if r else '') + (f"{'g' if g > 0 else 'm'}{abs(g)}" if g else '') if r or g else ''
+
+
+def filter_of(body):
+    """The B&W lens filter: (red, green), -1..1 each."""
+    return tuple(min(1.0, max(-1.0, float(v))) for v in body.get('filter') or (0, 0)) if body.get('mode') == 'bw' else (0, 0)
+
+
 def nr(body):
     (l, c), b = (round(100 * v) for v in dn_of(body)), round(100 * blotch_of(body)); return f'nr{l}' + ('' if l == c else f'c{c}') + (f'b{b}' if b else '')
 
