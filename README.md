@@ -64,6 +64,37 @@ preview (within about 1 ΔE00 of Camera Raw) and its Auto exposure: +0.4 EV for 
   balance picker, rotation, batch saving with progress, and file names that record every option. A visual **Help** page,
   and a **Tech** page with the sensor's curves, colour accuracy, dynamic range and lens measurements.
 
+## Samples
+<img src="docs/img/samples.jpg" width="900" alt="Before and after crops: chromatic aberration, purple fringing, sharpen, lens filter in black and white, denoise at three settings" title="Crops at 200 % of the 8 MP picture; the black and white pair is scaled down">
+
+Distortion is corrected too: at the wide end the corners move by up to 34 pixels. The 2× upscale is shown [below](#from-four-colours-to-three-what-happens-to-the-detail).
+
+### 2×, scaled back to 8 MP
+<img src="docs/img/downscaled.jpg" width="820" alt="Two crops: plain 8 MP on the left, the 2x picture scaled back to 8 MP on the right" title="The sample raw at 200 %. Left: no denoise, no sharpening. Right: 2x with the starting settings, scaled back">
+
+[The whole photo](docs/img/DSC01867_2x_to_1x.jpg) (8 MP JPEG): saved at 2× with the starting settings, rendered with Real SOOC, then halved
+with Lanczos-3 in linear light. Of the five scalers compared, it kept the most detail with the least aliasing:
+
+| Halving with | Detail kept (at ¾ of the finest) | False detail let in (at 1¼) | Edge overshoot |
+|---|---|---|---|
+| **Lanczos-3** | **88 %** | **12 %** | 8 % |
+| Catmull-Rom (bicubic) | 76 % | 23 % | 5 % |
+| Box (average of 4) | 83 % | 56 % | 0 % |
+| Hamming | 75 % | 44 % | 0 % |
+| Bilinear | 57 % | 17 % | 0 % |
+
+### What Denoise does
+Noise removed / fine texture kept, at 1× with Sharpen 50, against the plain conversion:
+
+| Luma | ISO 64 | ISO 400 | ISO 800 |
+|---|---|---|---|
+| **25** (start) | −10 % / 95 % | −27 % / 94 % | −30 % / 91 % |
+| 50 | −16 % / 94 % | −40 % / 89 % | −47 % / 85 % |
+| 100 | −26 % / 91 % | −60 % / 80 % | −69 % / 73 % |
+
+Brightness noise, from pairs of real F828 frames of the same subject (two subjects, five areas); texture is measured against averaged frames.
+The plain conversion itself keeps 92–97 %.
+
 ## From four colours to three: what happens to the detail
 Turning four colours into three sounds like losing something. For detail it hardly is, if the pattern is read the right way:
 
