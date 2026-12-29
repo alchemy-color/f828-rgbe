@@ -25,9 +25,12 @@ page = urllib.request.urlopen(URL + '/api/alive'); page.read(3); time.sleep(3)
 if os.name == 'nt':
     n = subprocess.run(['tasklist'], capture_output=True, text=True).stdout.count('msedge.exe'); print('Edge processes', n); assert n
     subprocess.run(['taskkill', '/F', '/IM', 'msedge.exe'], capture_output=True)
-    sys.path.insert(0, 'gui'); import system as Y      # the dialog itself needs a person: only that its script is sound
-    t = Y._PS.split('if ($d')[0]; r = Y._run(['powershell', '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', t + '[Console]::Write($d.Description + "é")'], timeout=90, more={'F828_PROMPT': 'Choose é'})
-    print('dialog script:', r.stdout, r.stderr); assert r.returncode == 0 and r.stdout.endswith('Choose éé')
+    import ctypes as C, threading      # the folder dialog: really on the screen, and cancelled the way a person would
+    from ctypes import wintypes as T
+    u = C.WinDLL('user32'); u.FindWindowW.restype = u.GetWindow.restype = T.HWND; u.GetWindow.argtypes = [T.HWND, C.c_uint]; u.IsWindowVisible.argtypes = [T.HWND]; u.PostMessageW.argtypes = [T.HWND, C.c_uint, T.WPARAM, T.LPARAM]; got = []
+    ask = lambda: got.append(json.load(urllib.request.urlopen(urllib.request.Request(URL + '/api/choose_folder', json.dumps({'prompt': 'Folder é test'}).encode()), timeout=80)))
+    threading.Thread(target=ask, daemon=True).start(); h = wait(lambda: u.FindWindowW('#32770', 'Folder é test'), 40, 'no folder dialog'); wait(lambda: u.IsWindowVisible(h), 10, 'the folder dialog is hidden')
+    r = T.RECT(); u.GetWindowRect(T.HWND(h), C.byref(r)); time.sleep(2); u.PostMessageW(h, 0x10, 0, 0); wait(lambda: got, 20, 'the folder dialog did not close'); print('folder dialog', r.right - r.left, 'x', r.bottom - r.top, got[0]); assert got[0].get('path') is None and 'error' not in got[0], got
 else:
     subprocess.run(['pkill', '-f', 'user-data-dir=.*F828 RGBE/window'])
 time.sleep(8); assert p.poll() is None, 'the app ended while a page was open'
