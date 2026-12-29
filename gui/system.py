@@ -74,7 +74,7 @@ def choose(prompt):
         try: p = _pick(prompt)
         except Exception as e: print('folder dialog:', e, flush=True); return None, 'type'
         return (folder(p) if p else None), None
-    for a in (['zenity', '--file-selection', '--directory', '--title', prompt], ['kdialog', '--title', prompt, '--getexistingdirectory', HOME]):
+    for a in (['zenity', '--file-selection', '--directory', '--title', prompt, '--filename', os.path.join(HOME, '')], ['kdialog', '--title', prompt, '--getexistingdirectory', HOME]):
         if not shutil.which(a[0]): continue
         r = _run(a, timeout=600)
         if r.returncode == 0 and r.stdout.strip(): return r.stdout.rstrip('\n').rstrip('/') or '/', None
