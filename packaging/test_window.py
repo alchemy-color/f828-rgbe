@@ -32,6 +32,12 @@ if os.name == 'nt':
     threading.Thread(target=ask, daemon=True).start(); h = wait(lambda: u.FindWindowW('#32770', 'Folder é test'), 40, 'no folder dialog'); wait(lambda: u.IsWindowVisible(h), 10, 'the folder dialog is hidden')
     r = T.RECT(); u.GetWindowRect(T.HWND(h), C.byref(r)); time.sleep(2); u.PostMessageW(h, 0x10, 0, 0); wait(lambda: got, 20, 'the folder dialog did not close'); print('folder dialog', r.right - r.left, 'x', r.bottom - r.top, got[0]); assert got[0].get('path') is None and 'error' not in got[0], got
 else:
+    import threading; got = []      # the folder dialog (zenity): on the screen, and a folder chosen in it comes back
+    out = lambda *a: subprocess.run(a, capture_output=True, text=True).stdout.strip()
+    ask = lambda: got.append(json.load(urllib.request.urlopen(urllib.request.Request(URL + '/api/choose_folder', json.dumps({'prompt': 'Folder é test'}).encode()), timeout=80)))
+    threading.Thread(target=ask, daemon=True).start(); w = wait(lambda: out('xdotool', 'search', '--onlyvisible', '--name', 'Folder é test'), 40, 'no folder dialog').split()[0]; time.sleep(3)
+    os.makedirs('out', exist_ok=True); subprocess.run(['import', '-window', 'root', 'out/window.png']); subprocess.run(['xdotool', 'windowactivate', '--sync', w]); subprocess.run(['xdotool', 'key', 'Return'])
+    wait(lambda: got, 20, 'the folder dialog did not close'); print('folder dialog', got[0]); assert os.path.isdir(got[0].get('path', '')), got
     subprocess.run(['pkill', '-f', 'user-data-dir=.*F828 RGBE/window'])
 time.sleep(8); assert p.poll() is None, 'the app ended while a page was open'
 page.close(); wait(lambda: p.poll() is not None, 60, 'the app did not end with its page'); print('ended with its page', p.returncode)

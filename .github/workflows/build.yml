@@ -74,11 +74,11 @@ jobs:
         with: {python-version: '3.12'}
       - run: pip install -r packaging/requirements.txt onnxruntime pyinstaller
       - run: pyinstaller --noconfirm packaging/f828.spec
-      - run: sudo apt-get update -q && sudo apt-get install -yq desktop-file-utils xvfb && bash packaging/appimage.sh
+      - run: sudo apt-get update -q && sudo apt-get install -yq desktop-file-utils xvfb openbox zenity xdotool imagemagick && bash packaging/appimage.sh
       - name: Test the built app
         run: ./F828-RGBE-Linux-x86_64.AppImage --appimage-extract-and-run --selftest samples/DSC01867.SRF out || { cat out/error.txt; exit 1; }
       - name: Test the window
-        run: xvfb-run -a python packaging/test_window.py "./F828-RGBE-Linux-x86_64.AppImage" --appimage-extract-and-run
+        run: xvfb-run -a -s '-screen 0 1440x960x24' bash -c 'openbox & sleep 2; python packaging/test_window.py ./F828-RGBE-Linux-x86_64.AppImage --appimage-extract-and-run'
       - uses: actions/upload-artifact@v4
         with: {name: test-linux, path: out, retention-days: 3}
       - uses: actions/upload-artifact@v4
