@@ -10,12 +10,12 @@ input's: only detail is added, colour stays. web/denoise.js upscale() is the sam
 """
 import os, sys, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import neural_dn, par
+import net, neural_dn, par
 
 _R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = next((p for d in ('web', 'docs') if os.path.isfile(p := os.path.join(_R, d, 'models', 'upscale_x2.onnx'))), os.path.join(_R, 'web', 'models', 'upscale_x2.onnx'))
 TILE, OVL, BLUR = 256, 16, 9
-_sess = _cpu = None
+NET = net.Net(MODEL)
 
 
 def missing():
@@ -24,28 +24,7 @@ def missing():
     return 'onnxruntime' if neural_dn.missing() == 'onnxruntime' else ''
 
 
-def _open(gpu):
-    import onnxruntime as ort
-    o = ort.SessionOptions(); o.log_severity_level = 3
-    p = [('CoreMLExecutionProvider', {'ModelFormat': 'MLProgram', 'MLComputeUnits': 'CPUAndGPU'})] if gpu else []
-    return ort.InferenceSession(MODEL, o, providers=p + ['CPUExecutionProvider'])
-
-
-def cpu():
-    global _cpu
-    if _cpu is None: _cpu = _open(False)
-    return _cpu
-
-
-def session():
-    global _sess
-    if _sess is None:
-        import onnxruntime as ort
-        if 'CoreMLExecutionProvider' in ort.get_available_providers() and os.environ.get('F828_DN') != 'cpu':
-            try: _sess = _open(True)
-            except Exception: pass
-        _sess = _sess or cpu()
-    return _sess
+def session(): return NET.session()
 
 
 def starts(n):
@@ -61,8 +40,7 @@ def feather():
 def tile(t):
     """(3, TILE, TILE) -> (3, 2 TILE, 2 TILE), the local mean kept."""
     from scipy.ndimage import uniform_filter
-    x = np.ascontiguousarray(t[[0, 1, 1, 2]][None], np.float32); y = session().run(None, {'x': x})[0][0]
-    if not np.isfinite(y).all(): y = cpu().run(None, {'x': x})[0][0]
+    x = np.ascontiguousarray(t[[0, 1, 1, 2]][None], np.float32); y = NET.run({'x': x})[0]
     y = np.stack([y[0], (y[1] + y[2]) / 2, y[3]])
     d = t - y.reshape(3, TILE, 2, TILE, 2).mean((2, 4))
     return y + uniform_filter(d, (0, BLUR, BLUR), mode='nearest').repeat(2, 1).repeat(2, 2)

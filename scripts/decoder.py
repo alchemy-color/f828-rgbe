@@ -9,14 +9,14 @@ luma, chroma (0..1, as the app's sliders): how much of the brightness and the co
 stays out. What is put back below 1 leaves edges alone."""
 import os, sys, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import config, neural_dn, par
+import config, net, neural_dn, par
 
 MODEL = os.path.join(config.get('models_dir'), 'decoder', 'decoder_x2.onnx')
 MODEL = next((p for p in [MODEL] + [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), d, 'models', 'decoder_x2.onnx') for d in ('web', 'docs')] if os.path.isfile(p)), MODEL)
 NAME = '4-channel decoder 3'                           # written in the DNG; change it when decoder_x2.onnx is replaced (2: tex30, 2026-12-27; 3: ISO 64-800, 2026-12-28)
 TILE, OVL, LUM = 576, 32, neural_dn.LUM                # tile and overlap in sensor pixels, even
 ISOS, FULL, READ = (64, 100, 200, 400, 800), (7625, 5284, 2856, 1554, 898), (.0008, .00117, .0022, .0042, .0080)      # measured: electrons at clip; read noise, share of clip
-_sess = _cpu = None
+NET = net.Net(MODEL)
 
 
 def noise(iso, slow=False):
@@ -40,28 +40,7 @@ def missing():
     return 'onnxruntime' if neural_dn.missing() == 'onnxruntime' else ''
 
 
-def _open(gpu):
-    import onnxruntime as ort
-    o = ort.SessionOptions(); o.log_severity_level = 3
-    p = [('CoreMLExecutionProvider', {'ModelFormat': 'MLProgram', 'MLComputeUnits': 'CPUAndGPU'})] if gpu else []
-    return ort.InferenceSession(MODEL, o, providers=p + ['CPUExecutionProvider'])
-
-
-def cpu():
-    global _cpu
-    if _cpu is None: _cpu = _open(False)
-    return _cpu
-
-
-def session():
-    global _sess
-    if _sess is None:
-        import onnxruntime as ort
-        if 'CoreMLExecutionProvider' in ort.get_available_providers() and os.environ.get('F828_DN') != 'cpu':
-            try: _sess = _open(True)
-            except Exception: pass
-        _sess = _sess or cpu()
-    return _sess
+def session(): return NET.session()
 
 
 def starts(n):
@@ -123,8 +102,7 @@ def decode(norm, img, col, n, cal, luma=1.0, chroma=1.0, box=None, progress=None
     session()
     def tile(at):
         y, x = at; t = {'l': lv, 'm': np.ascontiguousarray(cell[None, :, y // 2:(y + TILE) // 2, x // 2:(x + TILE) // 2]), 'd': np.ascontiguousarray(E[None, :, y:y + TILE, x:x + TILE])}
-        r = session().run(None, t)[0][0]
-        if not np.isfinite(r).all(): r = cpu().run(None, t)[0][0]
+        r = NET.run(t)[0]
         return y, x, r.transpose(1, 2, 0) * w2
     for y, x, r in par.ahead(tile, [(y, x) for y in ys for x in xs]):
         acc[2 * y:2 * (y + TILE), 2 * x:2 * (x + TILE)] += r; i += 1

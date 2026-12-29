@@ -1,0 +1,92 @@
+# Windows and Linux downloads. Runs by hand, on the branch "packaging" and for tags v*; a tag also makes a draft release.
+name: Build apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [packaging]
+    tags: ['v*']
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: 1
+jobs:
+  reference:
+    name: Reference pictures (Mac, from source)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r packaging/requirements.txt onnxruntime
+      - run: python packaging/launch.py --selftest samples/DSC01867.SRF out
+        env: {F828_DN: cpu}
+      - uses: actions/upload-artifact@v4
+        with: {name: test-mac, path: out, retention-days: 3}
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r packaging/requirements.txt onnxruntime-directml pyinstaller
+      - run: pyinstaller --noconfirm packaging/f828.spec
+      - name: Test the built app
+        shell: pwsh
+        run: |
+          $p = Start-Process -Wait -PassThru "dist/F828 RGBE/F828 RGBE.exe" -ArgumentList '--selftest','samples/DSC01867.SRF','out'
+          Get-Content out/report.json, out/error.txt -ErrorAction SilentlyContinue; exit $p.ExitCode
+      - name: Test the window and the folder dialog script
+        shell: pwsh
+        run: python packaging/test_window.py "dist/F828 RGBE/F828 RGBE.exe"
+      - shell: pwsh
+        run: Compress-Archive -Path "dist/F828 RGBE" -DestinationPath F828-RGBE-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with: {name: test-windows, path: out, retention-days: 3}
+      - uses: actions/upload-artifact@v4
+        with: {name: app-windows, path: F828-RGBE-Windows.zip, compression-level: 0}
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r packaging/requirements.txt onnxruntime pyinstaller
+      - run: pyinstaller --noconfirm packaging/f828.spec
+      - run: bash packaging/appimage.sh
+      - name: Test the built app
+        run: ./F828-RGBE-Linux-x86_64.AppImage --appimage-extract-and-run --selftest samples/DSC01867.SRF out || { cat out/error.txt; exit 1; }
+      - name: Test the window
+        run: xvfb-run -a python packaging/test_window.py "./F828-RGBE-Linux-x86_64.AppImage" --appimage-extract-and-run
+      - uses: actions/upload-artifact@v4
+        with: {name: test-linux, path: out, retention-days: 3}
+      - uses: actions/upload-artifact@v4
+        with: {name: app-linux, path: F828-RGBE-Linux-x86_64.AppImage, compression-level: 0}
+  compare:
+    name: Same pictures everywhere
+    needs: [reference, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install numpy tifffile
+      - uses: actions/download-artifact@v4
+        with: {pattern: test-*}
+      - run: python packaging/compare.py test-mac test-windows test-linux
+  release:
+    name: Draft release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: compare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {pattern: app-*, merge-multiple: true}
+      - run: sha256sum F828-RGBE-* | tee SHA256SUMS.txt
+      - run: gh release create "$GITHUB_REF_NAME" F828-RGBE-* SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --draft --prerelease --title "F828 RGBE ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
