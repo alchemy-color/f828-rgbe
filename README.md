@@ -97,7 +97,9 @@ Noise removed / fine texture kept, at 1× with Sharpen 50, against the plain con
 Brightness noise, from pairs of real F828 frames of the same subject (two subjects, five areas); texture is measured against averaged frames.
 The plain conversion itself keeps 92–97 %.
 
-F828 RGBE is free. If it's useful to you, you can [buy me a coffee](https://www.buymeacoffee.com/alchemycolor).
+F828 RGBE is free. If it's useful to you, you can buy me a coffee:
+
+<a href="https://www.buymeacoffee.com/alchemycolor"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=&slug=alchemycolor&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff" alt="Buy me a coffee" height="40"></a>
 
 ## From four colours to three: what happens to the detail
 Turning four colours into three sounds like losing something. For detail it hardly is, if the pattern is read the right way:
@@ -211,6 +213,8 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 python gui/server.py          # then open http://127.0.0.1:8795
 ```
+On Windows the second line is `py -m venv .venv; .venv\Scripts\Activate.ps1`; for the graphics card, install `onnxruntime-directml` in place of `onnxruntime`.
+
 The app opens on the sample raws in `samples/`. Add your own folders with **+** in **Folders**.
 
 ### Profiles as DCP files
@@ -233,17 +237,18 @@ python scripts/f828_to_3ch.py in.SRF out.dng --mode linear --denoise 0.5 --rotat
 Neural denoise works out of the box: `requirements.txt` installs `onnxruntime`, and the model is in `docs/models/`. So do `--decoder` (4-channel 2×)
 and `--upscale` (the general one). `--chroma` and `--blotch` are the other two denoise sliders, `--sharpen` sharpens (0 to 1; 0.5 with `--decoder`). `--mode bw` writes a black and white DNG, `--filter red` (or yellow, orange, green, or `R,G`) puts a lens filter on it.
 
-More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the folder chooser uses macOS dialogs
-(elsewhere, type paths into `config.local.json`, see [config.example.json](config.example.json)).
+More in [examples/](examples/). Runs on macOS, Windows and Linux with Python 3.11–3.13; your own default folders can go into
+`config.local.json` (see [config.example.json](config.example.json)).
 
 ## What's in the repo
 | Path | What |
 |---|---|
-| `gui/` | the desktop app: `server.py` (local web server) + `index.html` |
+| `gui/` | the desktop app: `server.py` (local web server) + `index.html`; `system.py` holds what differs between Mac, Windows and Linux |
 | `docs/index.html`, `app.js`, `srf.js`, `convert.js`, `gpu.js`, `denoise.js`, `decoder.js`, `blotch.js`, `sharpen.js`, `pool.js`, `worker.js` | the browser converter (GitHub Pages): SRF decryption, colour pipeline, graphics-card preview, work shared by all processor cores, neural denoise and upscaling (onnxruntime-web), DNG writer in JavaScript; `calib.json` from `scripts/export_web.py` |
 | `docs/pages.js`, `docs/style.css`, `docs/help/` | Help, Tech and the design, shared by both apps |
 | `scripts/f828_to_3ch.py` | the converter (CLI and module) |
 | `scripts/demosaic.py` | the full-size demosaic |
+| `scripts/srf_exif.py`, `net.py` | reads the raw's EXIF; opens the networks on the graphics chip (Core ML, DirectML) or the processor |
 | `scripts/lens.py` | distortion and chromatic aberration → `results/lens_f828.json` |
 | `scripts/wbcal.py` | white balance presets and the dual-illuminant calibration |
 | `scripts/ssf_estimate.py` | spectral sensitivities estimated from the chart shots; optimised matrices per illuminant |
@@ -296,5 +301,3 @@ unmodified copy of its linear variant in `docs/models/` (see [its notice](docs/m
 downloads the original archive. The traced Lelong et al. 2008 curves are derived from a CC BY article (see
 [SOURCES](docs/SOURCES.md)). Sony, DSC-F828, Adobe, Camera Raw, Lightroom, Photoshop and DaVinci Resolve are trademarks of
 their owners; this project is not affiliated with them.
-
-<a href="https://www.buymeacoffee.com/alchemycolor"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&emoji=&slug=alchemycolor&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff" alt="Buy me a coffee" height="40"></a>
