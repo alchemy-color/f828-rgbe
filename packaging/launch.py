@@ -42,14 +42,18 @@ def serve(port):
 
 def selftest(raw, out):
     """What a user does, through the app's own requests."""
-    os.makedirs(out, exist_ok=True); os.environ['F828_GUI_CONF'] = os.path.join(out, 'gui.json'); port = 8990; t0 = time.time(); rep = {}
+    out = os.path.abspath(out); os.makedirs(out, exist_ok=True); os.environ['F828_GUI_CONF'] = os.path.join(out, 'gui.json'); port = 8990; t0 = time.time(); rep = {}
     S = serve(port); base = f'http://127.0.0.1:{port}'
     def ask(path, body=None, raw=False, headers={}):
-        r = urllib.request.urlopen(urllib.request.Request(base + path, None if body is None else json.dumps(body).encode(), headers), timeout=1500).read(); return r if raw else json.loads(r)
+        try: r = urllib.request.urlopen(urllib.request.Request(base + path, None if body is None else json.dumps(body).encode(), headers), timeout=1500).read()
+        except urllib.error.HTTPError as e:
+            if not headers: raise RuntimeError(f'{path}: {e.read().decode()}') from None
+            raise
+        return r if raw else json.loads(r)
     folder = os.path.join(out, 'Raws é 1'); os.makedirs(folder, exist_ok=True); shutil.copy2(raw, folder)      # a name that is not plain ASCII
     ask('/api/config', {'folders': [folder]}); L = ask('/api/list'); assert len(L) == 1, L; p = L[0]['path']; q = urllib.parse.quote(p); assert '\\' not in p, p
     rep['info'] = ask(f'/api/info?path={q}'); assert rep['info']['iso'] == 64, rep['info']
-    assert ask(f'/api/thumb?path={q}', raw=True)[:2] == b'\xff\xd8'; assert b'</html>' in ask('/', raw=True) or True
+    assert ask(f'/api/thumb?path={q}', raw=True)[:2] == b'\xff\xd8'; assert b'</html>' in ask('/', raw=True)
     for f in ('/style.css', '/convert.js', '/gpu.js', '/pages.js', '/blotch.js', '/icon.svg'): assert len(ask(f, raw=True)) > 200, f
     assert len(ask(f'/api/linear?path={q}&wb=asshot&proj=adobe&w=1400', raw=True)) > 1e6
     c = ask('/api/config'); assert all(d['ok'] for d in c['dcps']), c['dcps']; rep['missing'] = [c[k] for k in ('denoise_missing', 'upscale_missing', 'decoder_missing')]; assert not any(rep['missing']), rep

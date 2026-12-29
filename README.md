@@ -193,7 +193,12 @@ Figures: `scripts/emerald_figs.py`.
   from Camera Raw's `CameraProfiles/Adobe Standard` folder. It is read in the page, never uploaded. The desktop app
   finds it by itself.
 
-**Desktop app** (Python):
+**Windows and Linux (beta):** download the app from [Releases](https://github.com/alchemy-color/f828-rgbe/releases). Nothing else to install.
+- **Windows:** unzip and open `F828 RGBE.exe`. It is not signed, so Windows may warn: *More info*, then *Run anyway*. Denoise and 2× use the graphics card (DirectML).
+- **Linux:** make the `.AppImage` executable and open it (Ubuntu 22.04 or newer, or similar). Denoise and 2× run on the processor, so they are slower.
+- The window is Edge's or Chrome's (else your usual browser), but everything runs on your computer. Closing it ends the app.
+
+**Desktop app from source** (Mac, Windows, Linux; Python):
 ```bash
 git clone https://github.com/alchemy-color/f828-rgbe && cd f828-rgbe
 python3 -m venv .venv && . .venv/bin/activate
@@ -237,6 +242,7 @@ More in [examples/](examples/). Tested on macOS with Python 3.11–3.13; the fol
 | `scripts/wbcal.py` | white balance presets and the dual-illuminant calibration |
 | `scripts/ssf_estimate.py` | spectral sensitivities estimated from the chart shots; optimised matrices per illuminant |
 | `scripts/chart_eval.py` | colour error on the charts (ΔE00) |
+| `packaging/` | the Windows and Linux downloads, built and tested by GitHub Actions |
 | `scripts/neural_dn.py`, `get_model.py` | optional neural denoise |
 | `scripts/decoder.py` | the 4-channel 2× upscaler (raw mosaic → 32 MP) |
 | `scripts/upscale.py` | the general 2× upscaler |

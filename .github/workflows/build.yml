@@ -15,8 +15,8 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: {python-version: '3.12'}
       - run: pip install -r packaging/requirements.txt onnxruntime
       - run: python packaging/launch.py --selftest samples/DSC01867.SRF out
@@ -27,8 +27,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: {python-version: '3.12'}
       - run: pip install -r packaging/requirements.txt onnxruntime-directml pyinstaller
       - run: pyinstaller --noconfirm packaging/f828.spec
@@ -50,12 +50,12 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: {python-version: '3.12'}
       - run: pip install -r packaging/requirements.txt onnxruntime pyinstaller
       - run: pyinstaller --noconfirm packaging/f828.spec
-      - run: bash packaging/appimage.sh
+      - run: sudo apt-get update -q && sudo apt-get install -yq desktop-file-utils xvfb && bash packaging/appimage.sh
       - name: Test the built app
         run: ./F828-RGBE-Linux-x86_64.AppImage --appimage-extract-and-run --selftest samples/DSC01867.SRF out || { cat out/error.txt; exit 1; }
       - name: Test the window
@@ -69,8 +69,8 @@ jobs:
     needs: [reference, windows, linux]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: {python-version: '3.12'}
       - run: pip install numpy tifffile
       - uses: actions/download-artifact@v4
