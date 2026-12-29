@@ -289,7 +289,7 @@ More in [examples/](examples/). Runs on macOS, Windows and Linux with Python 3.1
 - **Noise:** deep shadows show the sensor's column noise (faint vertical lines); it is in the raw. Denoised DNGs hold
   processed pixels.
 - **Comparing with the SRF in Camera Raw:** its As Shot white balance on SRFs is off, and its SRF shadows are a little
-  deeper. Set white balance on the same grey in both ([details](docs/TECHNICAL.md#9-known-limits)).
+  deeper. Set white balance on the same grey in both ([details](docs/TECHNICAL.md#10-known-limits)).
 - Other colour mixes (R,G,B only, per-light optima, emerald denoise) are command-line only (`--proj`).
 
 ## Licence

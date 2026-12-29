@@ -9,8 +9,10 @@
 - **dcraw / LibRaw** colour data for the F828 (ColorMatrix, black/white levels): dechifro.org/dcraw/dcraw.c,
   github.com/LibRaw/LibRaw `colordata.cpp`.
 - **colour-science** (CIE standard illuminants, colour-matching functions, ΔE00). https://www.colour-science.org
-- **darktable-ai** `rawdenoise-nind` model (downloaded on request, GPL-3.0): github.com/darktable-org/darktable-ai,
+- **darktable-ai** `rawdenoise-nind` model (included in `docs/models/`, GPL-3.0): github.com/darktable-org/darktable-ai,
   based on github.com/trougnouf/rawnind_jddc (B. Brummer, UCLouvain; arXiv:2501.08924).
+- **LiteRAWFormer**, the general 2× upscaler (converted to ONNX in `docs/models/`, MIT): github.com/Luciennnnnnn/LiteRAWFormer.
+- **ONNX Runtime** runs the networks in both apps (MIT): https://onnxruntime.ai. The downloadable apps are packed with PyInstaller and AppImage.
 
 ## Measurements in this repo
 - `reference/passport_M0.txt`, `reference/colorchecker_sg_M0.txt`: spectral reflectance (380–730 nm) of the

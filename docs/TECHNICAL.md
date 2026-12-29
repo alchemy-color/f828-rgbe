@@ -145,7 +145,8 @@ fringes at sharp edges: experimental.
   that brightness, measured in the photo's smoothest places. At full strength 93–96 % of the detail stays, and smooth
   areas are as clean as from the model alone (simulated photos, low and higher noise).
 - On a Mac it runs on the graphics chip (Core ML, ML Program format; the older format returns NaN), about 1.5 s for a full
-  8 MP photo on an M1 Max; elsewhere on the CPU (`F828_DN=cpu` forces it, same result).
+  8 MP photo on an M1 Max; on Windows on the graphics card (DirectML); elsewhere on the CPU (`F828_DN=cpu` forces it, same
+  result; `scripts/net.py`). The systems are compared in section 9.
 - Works with Bayer and Linear output; Linear keeps every denoised value.
 - **Luma and Chroma** (`blend`): the change the model makes is split into brightness (0.25 R + 0.65 G + 0.1 B of the white-balanced
   channels, the same on all three) and the rest, each with its own amount. They start at 25 and 100.
@@ -336,7 +337,18 @@ LiteRAWFormer (1.9 M parameters, MIT), a raw super-resolution network from the N
 - **Both apps** give the same file within 2/65535. The gain is real but moderate: detail the lens and sensor never caught
   does not come back.
 
-## 9. Known limits
+## 9. The desktop app on Mac, Windows and Linux (`packaging/`)
+One program for all three: a small web server on your own computer (`gui/server.py`, not reachable from outside) and a page. The Mac app shows
+the page in its own window; on Windows and Linux it is a window of Edge or Chrome, or your usual browser. Closing it ends the server.
+- **Differences** between the systems are in `gui/system.py` (folder dialogs, settings folder, Camera Raw's folder) and `scripts/net.py`
+  (graphics chip or processor). The raw's EXIF is read by `scripts/srf_exif.py`, so ExifTool is not needed.
+- **Every build is tested.** GitHub Actions packs the apps, and each packed app then converts the sample raw four ways: plain, denoised, 2×,
+  black and white. The DNGs are compared with a Mac's running from source: the plain one is identical, and in the others no
+  value is more than 1/65535 off. The window and the folder dialog are opened too.
+- **Seconds per photo** on GitHub's test machines, plain / denoise / 2×: Mac 2 / 21 / 30, Windows 3 / 21–34 / 34–58, Linux 1 / 11–28 / 21–49. An M1 Max takes about 5 s for 2×.
+- **Not tested:** a Windows PC with a dedicated graphics card, and everyday Linux desktops. The apps are not signed.
+
+## 10. Known limits
 - Bayer mode re-mosaics an already interpolated image. `--half` (CLI) is exact.
 - About 1 % of pixels in saturated or deep-shadow colours fall outside the 3-channel space and are clipped at 0
   (shown as "Negative" under Details in the desktop app).

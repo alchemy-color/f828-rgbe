@@ -1,4 +1,5 @@
-"""Download the optional neural denoise model (darktable's rawdenoise-nind, GPL-3.0) into config models_dir.
+"""Download the original archive of the neural denoise model (darktable's rawdenoise-nind, GPL-3.0) into config models_dir.
+Not needed to use the converter: the repository includes the model (docs/models/model_linear.onnx).
 
     python scripts/get_model.py
 

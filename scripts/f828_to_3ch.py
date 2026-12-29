@@ -11,9 +11,10 @@ Modes: linear (LinearRaw, 3 samples/pixel) or bayer (re-mosaicked CFA DNG, green
 Optional --dcp copies a DCP's HueSatMap/LookTable/tone curve (e.g. the user's calibrated F828 DCP) into the DNG:
 those tables act after the FM in ProPhoto-linear, so they mean the same thing here.
 
-usage: python f828_to_3ch.py in.SRF out.dng [--mode bayer|linear] [--wb asshot|daylight|cloudy|shade|tungsten|x,y,w,h]
+usage: python f828_to_3ch.py in.SRF out.dng [--mode bayer|linear|bw] [--wb asshot|daylight|cloudy|shade|tungsten|x,y,w,h]
        [--proj adobe|rgb-daylight|<light>|edn-<light>] [--dcp prof.dcp] [--half] [--rotate 0|90|180|270]
        [--denoise 0..1] [--no-distortion] [--no-ca] [--no-lens] [--defringe]
+       [--chroma 0..1] [--blotch 0..1] [--sharpen 0..1] [--decoder | --upscale] [--filter yellow|orange|red|green|R,G]
 """
 import argparse, struct, sys, os
 import numpy as np, rawpy

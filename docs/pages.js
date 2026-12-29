@@ -70,7 +70,7 @@ ${web ? `
   <div class="tiles two"><div><b>Private</b><p>Photos are converted on your computer and never uploaded. The sample photo comes from GitHub, and denoise and upscale load their library from jsDelivr.</p></div>
     <div><b>Saving to a folder</b><p><b>Next to raw</b> needs raws opened with <b>Folder</b>; <b>Folder…</b> lets you choose any. Both need Chrome or Edge; other browsers download the DNGs. Chrome refuses Downloads itself, your home folder and iCloud Drive; a subfolder of Downloads works. <b>Subfolder</b>, under Output, keeps the DNGs in a folder of their own.</p></div>
     <div><b>Adobe Standard</b><p>Adobe's profile can't be included. Choose <b>Adobe Standard: load yours</b> and pick <b>Sony DSC-F828 Adobe Standard.dcp</b> from Camera Raw's own profiles.</p></div>
-    <div><b>Desktop app</b><p>There is also a version for Mac, Windows and Linux. <a href="${REPO}#quick-start" target="_blank" rel="noopener">How to set it up</a></p></div></div>` : ''}
+    <div><b>Desktop app</b><p>For Mac, Windows and Linux (beta), nothing else to install. <a href="${REPO}/releases" target="_blank" rel="noopener">Download</a></p></div></div>` : ''}
   <h2>Keys</h2>
   <div class="keys">${keys.map(([k, t]) => `<div><span>${k.split(' ').map(x => `<kbd>${x}</kbd>`).join(' ')}</span>${t}</div>`).join('')}</div>`;
   el.querySelectorAll('[data-dcp]').forEach(b => b.addEventListener('click', () => dcp(b.dataset.dcp)));
