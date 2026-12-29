@@ -3,7 +3,7 @@
 Model: darktable's "rawdenoise-nind" (UtNet2 trained on RawNIND, B. Brummer / UCLouvain, GPL-3.0), linear variant:
 lin Rec.2020 in and out, 512x512 tiles, arbitrary output gain ("match_gain"). Downloaded from
 github.com/darktable-org/darktable-ai release-5.6.0 (rawdenoise-nind.dtmodel, sha256 d71b5f1e...), unpacked to
-MODEL_DIR by scripts/get_model.py. Runs on onnxruntime: the graphics chip on a Mac (Core ML), else the CPU.
+MODEL_DIR by scripts/get_model.py. Runs on onnxruntime: scripts/net.py.
 
 The converter hands over the white-balanced 3ch camera image and its ForwardMatrix M (camera -> XYZ D50); we go to
 lin Rec.2020, denoise in overlapping tiles with feathered seams, match the gain per channel, go back to camera space
@@ -11,7 +11,7 @@ and blend with the original by `amount` (0..1), like Lightroom's Denoise amount.
 """
 import importlib.util, os, sys, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import config
+import config, net
 
 MODEL_DIR = os.path.join(config.get('models_dir'), 'rawdenoise-nind')      # scripts/get_model.py puts it there
 # the online app's copy is the same file, so it is used when get_model.py was not run
@@ -23,7 +23,7 @@ TILE, OVL = 512, 48
 # XYZ (D50) -> lin Rec.2020 (D65), Bradford adaptation
 BRAD_D50_D65 = np.array([[0.9555766, -0.0230393, 0.0631636], [-0.0282895, 1.0099416, 0.0210077], [0.0122982, -0.0204830, 1.3299098]])
 XYZ_2020 = np.array([[1.7166512, -0.3556708, -0.2533663], [-0.6666844, 1.6164812, 0.0157685], [0.0176399, -0.0427706, 0.9421031]])
-_sess = _cpu = None
+NET = net.Net(MODEL)
 
 
 def missing():
@@ -37,24 +37,8 @@ def available():
 
 
 def session():
-    global _sess
-    if _sess is None:
-        import onnxruntime as ort
-        o = ort.SessionOptions(); o.log_severity_level = 3
-        # Macs: the graphics chip through Core ML, as an ML Program (its older NeuralNetwork format returns NaN with this model)
-        if 'CoreMLExecutionProvider' in ort.get_available_providers() and os.environ.get('F828_DN') != 'cpu':
-            try: _sess = ort.InferenceSession(MODEL, o, providers=[('CoreMLExecutionProvider', {'ModelFormat': 'MLProgram', 'MLComputeUnits': 'CPUAndGPU'}), 'CPUExecutionProvider'])
-            except Exception: pass
-        _sess = _sess or cpu()
-    return _sess
-
-
-def cpu():
-    global _cpu
-    if _cpu is None:
-        import onnxruntime as ort
-        o = ort.SessionOptions(); o.log_severity_level = 3; _cpu = ort.InferenceSession(MODEL, o, providers=['CPUExecutionProvider'])
-    return _cpu
+    """Opens the model now, so that the first tile does not wait for it."""
+    return NET.session()
 
 
 def _feather(n, ovl):
@@ -64,7 +48,7 @@ def _feather(n, ovl):
 
 def run(rgb, progress=None):
     """rgb (H,W,3) lin Rec.2020 -> denoised, same gain (per-channel mean matched)."""
-    s = session(); name = s.get_inputs()[0].name
+    name = session().get_inputs()[0].name
     H, W, _ = rgb.shape
     ph, pw = max(0, TILE - H), max(0, TILE - W)
     x = np.pad(rgb, ((0, ph), (0, pw), (0, 0)), mode='reflect') if ph or pw else rgb
@@ -77,8 +61,7 @@ def run(rgb, progress=None):
     k, n = 0, len(ys) * len(xs)
     def tile(at):
         y, xx = at; t = np.ascontiguousarray(x[y:y + TILE, xx:xx + TILE].transpose(2, 0, 1)[None], np.float32)
-        o = s.run(None, {name: t})[0][0].transpose(1, 2, 0)
-        if not np.isfinite(o).all(): o = cpu().run(None, {name: t})[0][0].transpose(1, 2, 0)      # never a hole in the photo
+        o = NET.run({name: t})[0].transpose(1, 2, 0)
         ti = t[0].transpose(1, 2, 0)                    # gain match per tile and channel (model gain is arbitrary)
         g = (ti.mean((0, 1)) + 1e-6) / (o.mean((0, 1)) + 1e-6); return y, xx, o * g * wt[..., None]
     import par

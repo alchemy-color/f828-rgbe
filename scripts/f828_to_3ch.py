@@ -67,7 +67,7 @@ def black_of(r):
 
 def mosaic(path):
     """-> (H,W) float32 raw values, black 0, clip 1; clip mask; colour index of each pixel."""
-    r = rawpy.imread(path)
+    r = open_raw(path)
     vis = r.raw_image_visible; col = r.raw_colors_visible
     black = black_of(r); white = float(r.white_level)
     assert r.num_colors == 4 and r.color_desc == b'RGBE', r.color_desc
@@ -184,15 +184,19 @@ def _ifd(T, start, img, next_ifd=0, sub=None, ptrs=None):
 
 _exif = {}
 def exif(path):
-    """What the converter needs from the EXIF, read by exiftool once per file (0.1 s a call)."""
-    import json, subprocess
+    """What the converter needs from the EXIF (srf_exif.py), read once per file."""
+    import srf_exif
     try: key = (path, os.stat(path).st_mtime_ns)
     except OSError: return {}
     if key not in _exif:
-        try: _exif[key] = json.loads(subprocess.run(['exiftool', '-j', '-DateTimeOriginal', '-CreateDate', '-ModifyDate', '-LightSource', '-FocalLength#', '-FNumber#', '-ISO', '-ExposureTime#', path],
-                                                    capture_output=True, text=True, timeout=20).stdout)[0]
+        try: _exif[key] = srf_exif.read(path)
         except Exception: return {}
     return _exif[key]
+
+
+def open_raw(path):
+    """LibRaw takes a Windows path in the system's old code page only, so there the raw is handed over as an open file."""
+    return rawpy.imread(open(path, 'rb') if os.name == 'nt' else path)
 
 
 def iso_of(path):

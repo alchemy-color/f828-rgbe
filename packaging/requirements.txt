@@ -1,0 +1,6 @@
+# What the packaged desktop app needs, without onnxruntime (its package differs per system)
+numpy>=1.24
+scipy>=1.10
+rawpy>=0.19
+Pillow>=10
+colour-science>=0.4.4

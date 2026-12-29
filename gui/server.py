@@ -1,7 +1,7 @@
 """F828 RGBE: local web GUI to browse, preview, white-balance and convert Sony DSC-F828 .SRF raws to 3-channel DNG,
 with a Tech view (estimated 4-channel sensitivities and how they become the DNG's 3 channels).
 Run: python gui/server.py  ->  http://127.0.0.1:8795  (PORT env to change)"""
-import io, json, os, re, sys, threading, time, glob, shutil, subprocess, unicodedata
+import io, json, os, re, sys, threading, time, glob, shutil, unicodedata
 from collections import OrderedDict
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -15,16 +15,17 @@ import lens as L
 import par, wbcal
 
 import config
-HOME = os.path.expanduser('~')
-CONF_PATH = os.environ.get('F828_GUI_CONF') or os.path.join(HOME, 'Library/Application Support/F828 RGBE/gui.json')   # per-Mac settings
-ACR_PROFILES = os.path.join(HOME, 'Library/Application Support/Adobe/CameraRaw/CameraProfiles/F828 RGBE 3ch')
+sys.path.insert(0, HERE)
+import system as Y
+from system import HOME, ACR_PROFILES
+CONF_PATH = os.environ.get('F828_GUI_CONF') or os.path.join(Y.SETTINGS, 'gui.json')   # this computer's settings
 DEFAULT = {
-    'folders': [os.path.join(ROOT, f) if not os.path.isabs(os.path.expanduser(f)) else os.path.expanduser(f) for f in config.get('raw_folders')],
+    'folders': [Y.page(os.path.join(ROOT, os.path.expanduser(f))) for f in config.get('raw_folders')],
     'dest': 'beside',               # beside (next to each raw) | folder (destdir)
     'destdir': '',
     'sub': False, 'subname': 'DNG',  # save into a subfolder of that, with this name
 }
-DCPS = config.looks()   # (label, path): looks embedded in the DNG (Profile menu); 'Calibrated' = none
+DCPS = [(l, Y.page(p)) for l, p in config.looks()]   # (label, path): looks embedded in the DNG (Profile menu); 'Calibrated' = none
 PROJ_LABELS = {'adobe': "Adobe matrix space (exact with Camera Raw + all profiles)",
                **{'rgb-' + k: f'R,G,B only, fitted for {v}' for k, v in F.OPT_LIGHTS.items()},
                **{k: f'Optimised for {v}' for k, v in F.OPT_LIGHTS.items()},
@@ -107,20 +108,18 @@ def find_raw(it):
     def ok(p):
         try: st = os.stat(p)
         except OSError: return False
-        return st.st_size == it.get('size') and abs(st.st_mtime - float(it.get('mtime') or 0)) < 2 and '/.Trash' not in p and unicodedata.normalize('NFC', p).endswith(tail)
-    hits = [p for f in conf()['folders'] for p in glob.glob(os.path.join(glob.escape(f), '**', glob.escape(name)), recursive=True) if ok(p)][:1]
+        return st.st_size == it.get('size') and abs(st.st_mtime - float(it.get('mtime') or 0)) < 2 and '/.Trash' not in p and unicodedata.normalize('NFC', Y.page(p)).endswith(tail)
+    hits = [Y.page(p) for f in conf()['folders'] for p in glob.glob(os.path.join(glob.escape(f), '**', glob.escape(name)), recursive=True) if ok(p)][:1]
     if not hits:
-        try: out = subprocess.run(['mdfind', f'kMDItemFSName == "{name}"c'], capture_output=True, text=True, timeout=8).stdout
-        except (OSError, subprocess.TimeoutExpired): out = ''
-        hits = [p for p in out.splitlines() if ok(p)]
+        hits = [p for p in Y.find(name) if ok(p)]
     if not hits: return None
     if len({os.path.realpath(p) for p in hits}) > 1: return ''
     return '/'.join(hits[0].split('/')[:2 - len(tail.split('/'))]) if tail else hits[0]
 
 
 def allowed(path):
-    p = os.path.realpath(path)
-    return p.lower().endswith('.srf') and os.path.isfile(p) and any(p.startswith(os.path.realpath(f) + os.sep) for f in conf()['folders'])
+    real = lambda x: os.path.normcase(os.path.realpath(x)); p = real(path)
+    return p.lower().endswith('.srf') and os.path.isfile(p) and any(p.startswith(os.path.join(real(f), '')) for f in conf()['folders'])
 
 
 _cache, _lock = OrderedDict(), threading.Lock()
@@ -386,12 +385,7 @@ def out_path(src, c, body):
     return p, None
 
 
-def osa_choose(prompt):
-    """Native folder dialog, brought to the front. -> (path or None, error or None); cancelled = (None, None)."""
-    prompt = prompt.replace('"', "'")
-    r = subprocess.run(['osascript', '-e', 'activate', '-e', f'POSIX path of (choose folder with prompt "{prompt}")'], capture_output=True, text=True, timeout=600)
-    if r.returncode == 0: return r.stdout.strip().rstrip('/'), None
-    return None, None if '-128' in r.stderr else r.stderr.strip() or 'The folder dialog failed'
+_alive, _busy, _lock = None, 0, threading.Lock()      # pages open (None: not counted), saves running; packaging/launch.py
 
 
 class H(BaseHTTPRequestHandler):
@@ -404,10 +398,28 @@ class H(BaseHTTPRequestHandler):
         for k, v in (extra or {}).items(): self.send_header(k, v)
         self.end_headers(); self.wfile.write(body)
 
+    def ours(self):
+        """Only the app's own page may ask: not another website open in the same browser."""
+        me = {f'{h}:{self.server.server_port}' for h in ('127.0.0.1', 'localhost')}; o = self.headers.get('Origin')
+        return self.headers.get('Host') in me and (not o or o.split('://')[-1] in me)
+
+    def alive(self):
+        """Open as long as the page is: how the packaged app (packaging/launch.py) knows that its window was closed."""
+        global _alive
+        self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.send_header('Cache-Control', 'no-store'); self.end_headers()
+        if _alive is None: return
+        with _lock: _alive += 1
+        try:
+            while True: self.wfile.write(b':\n\n'); self.wfile.flush(); time.sleep(2)
+        except OSError: pass
+        finally:
+            with _lock: _alive -= 1
+
     def err(self, msg, code=400): self.send({'error': msg}, code=code)
 
     def do_GET(self):
         u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if not self.ours(): return self.err('not allowed', 403)
         try:
             if u.path in ('/', '/index.html'):
                 return self.send(open(os.path.join(HERE, 'index.html'), 'rb').read(), 'text/html; charset=utf-8')
@@ -418,10 +430,10 @@ class H(BaseHTTPRequestHandler):
                 return self.send(open(os.path.join(HERE, 'icon.svg'), 'rb').read(), 'image/svg+xml', extra={'Cache-Control': 'max-age=3600'})
             if u.path == '/api/config':
                 c = conf(); has_ssf = os.path.isfile(F.SSF_JSON)
-                return self.send({**c, 'dcps': [{'label': l, 'path': p, 'ok': os.path.isfile(p)} for l, p in DCPS],
+                return self.send({**c, 'show': Y.SHOW, 'window': _alive is not None, 'dcps': [{'label': l, 'path': p, 'ok': os.path.isfile(p)} for l, p in DCPS],
                                   'folders_ok': [os.path.isdir(f) for f in c['folders']],
                                   'projections': [{'key': k, 'label': v} for k, v in PROJ_LABELS.items() if k == 'adobe' or has_ssf],
-                                  'acr_profiles': ACR_PROFILES, 'acr_installed': os.path.isdir(ACR_PROFILES),
+                                  'acr_profiles': Y.page(ACR_PROFILES), 'acr_installed': bool(ACR_PROFILES) and os.path.isdir(ACR_PROFILES),
                                   'denoise_missing': __import__('neural_dn').missing(), 'upscale_missing': __import__('upscale').missing(), 'decoder_missing': __import__('decoder').missing(),
                                   'n_profiles': len(glob.glob(os.path.join(ROOT, 'profiles', '*.dcp')))})
             if u.path == '/api/dcp':                         # one profile for the converted DNGs, as a .dcp download
@@ -438,13 +450,13 @@ class H(BaseHTTPRequestHandler):
                         if p in seen: continue                       # a folder and its parent are both listed
                         seen.add(p)
                         done = any(glob.glob(os.path.join(glob.escape(dest_dir(p, c, sub)), glob.escape(stem) + '_*.dng')) for sub in (False, True))
-                        out.append({'path': p, 'name': os.path.basename(p), 'folder': os.path.relpath(os.path.dirname(p), f),
+                        out.append({'path': Y.page(p), 'name': os.path.basename(p), 'folder': Y.page(os.path.relpath(os.path.dirname(p), f)),
                                     'root': f, 'mtime': st.st_mtime, 'size': st.st_size, 'done': done})
                 out.sort(key=lambda d: (d['root'], d['folder'], d['name']))
                 return self.send(out)
             if u.path == '/api/thumb':
                 if not allowed(q.get('path', '')): return self.err('not allowed', 403)
-                with rawpy.imread(q['path']) as r:
+                with F.open_raw(q['path']) as r:
                     t = r.extract_thumb()
                 if t.format == rawpy.ThumbFormat.JPEG:
                     return self.send(t.data, 'image/jpeg', extra={'Cache-Control': 'max-age=3600'})
@@ -477,17 +489,12 @@ class H(BaseHTTPRequestHandler):
                                      q.get('ca') == '1', q.get('pf') == '1', q.get('warped') == '1', tell, q.get('up', '4ch'), sharpen_of(q), q.get('bw') == '1')
                 return self.send(a.astype('<f2').tobytes() + b.astype('<f2').tobytes(), 'application/octet-stream',
                                  extra={'X-W': str(a.shape[1]), 'X-H': str(a.shape[0]), 'X-CX': f'{x:.6f}', 'X-CY': f'{y:.6f}', 'X-Full-W': str(fw), 'X-Full-H': str(fh)})
-            if u.path == '/api/info':                    # EXIF for the loupe overlay (exiftool, cached)
+            if u.path == '/api/alive': return self.alive()
+            if u.path == '/api/info':                    # EXIF for the loupe overlay
                 p = q.get('path', '')
                 if not allowed(p): return self.err('not allowed', 403)
                 if p not in _info:
-                    try:
-                        j = json.loads(subprocess.run(['exiftool', '-j', '-n', '-Make', '-Model', '-ExposureTime', '-FNumber', '-ISO', '-FocalLength',
-                                                       '-FocalLengthIn35mmFormat', '-ExposureCompensation', '-DateTimeOriginal', '-ExposureProgram#', '-ExposureProgram',
-                                                       '-MeteringMode', '-WhiteBalance', '-Flash', '-ImageWidth', '-ImageHeight', p],
-                                                      capture_output=True, text=True, timeout=20).stdout)[0]
-                    except Exception:
-                        j = {}
+                    j = F.exif(p)
                     t = j.get('ExposureTime'); sh = (f'1/{round(1 / t)}' if t and t < 0.5 else f'{t:g}') if t else ''
                     fl = j.get('Flash'); dt = str(j.get('DateTimeOriginal', ''))
                     _info[p] = {'name': os.path.basename(p), 'camera': ' '.join(str(j.get(k, '')) for k in ('Make', 'Model')).strip(),
@@ -521,6 +528,14 @@ class H(BaseHTTPRequestHandler):
             if u.path in ('/api/linear', '/api/compare'): PROG.pop(q.get('job'), None)
 
     def do_POST(self):
+        global _busy
+        if not self.ours(): return self.err('not allowed', 403)
+        with _lock: _busy += 1
+        try: self.post()
+        finally:
+            with _lock: _busy -= 1
+
+    def post(self):
         u = urlparse(self.path)
         try:
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
@@ -539,26 +554,27 @@ class H(BaseHTTPRequestHandler):
                 if body.get('dest') == 'folder' and c['destdir']: c['dest'] = 'folder'
                 if 'sub' in body: c['sub'] = bool(body['sub'])
                 if 'subname' in body: c['subname'] = folder_name(body['subname'])
-                if 'folders' in body: c['folders'] = [os.path.expanduser(f.strip()) for f in body['folders'] if f.strip()]
+                if 'folders' in body: c['folders'] = [Y.folder(f) for f in body['folders'] if f.strip()]
                 save_conf(c); return self.send({'ok': True, 'subname': c['subname']})
             if u.path == '/api/find': return self.send({'paths': [find_raw(x) for x in body.get('items', [])[:200]]})      # raws and folders dropped on the page
-            if u.path == '/api/choose_folder':               # native macOS folder dialog on this Mac
-                p, e = osa_choose(body.get('prompt', 'Choose a folder'))
+            if u.path == '/api/choose_folder':               # native folder dialog
+                p, e = Y.choose(body.get('prompt', 'Choose a folder'))
                 return self.send({'path': p} if p else {'error': e} if e else {'cancelled': True})
             if u.path == '/api/choose_dest':                 # the folder DNGs are saved to
-                p, e = osa_choose('Save the DNGs in')
+                typed = Y.folder(str(body.get('path') or '')); p, e = Y.choose('Save the DNGs in') if not typed else (typed, None) if os.path.isdir(typed) else (None, 'There is no such folder')
                 if p: c = conf(); c.update(dest='folder', destdir=p); save_conf(c)
                 return self.send({'path': p} if p else {'error': e} if e else {'cancelled': True})
             if u.path == '/api/reveal':
                 p = os.path.realpath(body.get('path', ''))
                 if not (os.path.exists(p) and (p.lower().endswith('.dng') or os.path.isdir(p) or allowed(p))):
                     return self.err('not allowed', 403)
-                subprocess.run(['open', '-R', p] if os.path.isfile(p) else ['open', p]); return self.send({'ok': True})
+                Y.show(p); return self.send({'ok': True})
             if u.path == '/api/install_profiles':            # copy our DCPs into Camera Raw's user profile folder (own subfolder)
+                if not ACR_PROFILES: return self.err('There is no Camera Raw on this system')
                 os.makedirs(ACR_PROFILES, exist_ok=True); done = []
                 for p in sorted(glob.glob(os.path.join(ROOT, 'profiles', '*.dcp'))):
                     shutil.copy2(p, ACR_PROFILES); done.append(os.path.basename(p))
-                return self.send({'installed': done, 'folder': ACR_PROFILES})
+                return self.send({'installed': done, 'folder': Y.page(ACR_PROFILES)})
             if u.path == '/api/convert':
                 c = conf(); res = []
                 dcp = body.get('dcp') or None
@@ -571,7 +587,7 @@ class H(BaseHTTPRequestHandler):
                     body_i = {**body, 'n': it.get('n'), 'wbname': it.get('wbname'), 'rot': it.get('rot'), 'wb': resolve_wb(p, body.get('wb', 'asshot'))}
                     if c['dest'] == 'folder' and not os.path.isdir(c['destdir']): res.append({'path': p, 'error': f"The folder {os.path.basename(c['destdir'])} is not there. Choose another"}); continue
                     dst, why = out_path(p, c, body_i)
-                    if why == 'exists': res.append({'path': p, 'dst': dst, 'skipped': 'exists'}); continue
+                    if why == 'exists': res.append({'path': p, 'dst': Y.page(dst), 'skipped': 'exists'}); continue
                     wb = it.get('n') or body_i['wb']; t = time.time()
                     try:
                         meta = {k: v for k, v in options_of(body_i).items() if k not in ('opts', 'distort', 'ca', 'lens', 'pf', 'dn', 'up', 'fl', 'sh')}
@@ -585,7 +601,7 @@ class H(BaseHTTPRequestHandler):
                                       rotate=int(it.get('rot') or 0) % 360, defringe=bool(body.get('defringe')), upscale='4ch' if body.get('upscale') == '4ch' else bool(body.get('upscale')),
                                       stage=lambda f, what: prog(body.get('job'), f, what))
                         os.rename(part, dst)
-                        res.append({'path': p, 'dst': dst, 'sec': round(time.time() - t, 1), 'neg': round(100 * r['neg_frac'], 2),
+                        res.append({'path': p, 'dst': Y.page(dst), 'sec': round(time.time() - t, 1), 'neg': round(100 * r['neg_frac'], 2),
                                     'clip': round(100 * r['clip_frac'], 3), 'shape': list(r['shape'][:2]),
                                     'dropped': round(100 * r['lost_frac'], 1), 'model': r['model'], 'wb_K': r['wb_K']})
                     except Exception as e:
@@ -598,9 +614,14 @@ class H(BaseHTTPRequestHandler):
             return self.err(f'{type(e).__name__}: {e}', 500)
 
 
-if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 8795))
+def make(port):
+    """The server, ready to run."""
     threading.Thread(target=lambda: wbcal.calibration('adobe'), daemon=True).start()      # ready before the first photo (0.5 s)
-    print(f'F828 RGBE GUI on http://127.0.0.1:{port}', flush=True)
     ThreadingHTTPServer.request_queue_size = 256      # hundreds of thumbnails are asked for at once; with the usual 5 some were dropped
-    ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()
+    ThreadingHTTPServer.allow_reuse_address = not Y.WIN      # on Windows it would let two servers share a port
+    return ThreadingHTTPServer(('127.0.0.1', port), H)
+
+
+if __name__ == '__main__':
+    port = int(os.environ.get('PORT', 8795)); server = make(port)
+    print(f'F828 RGBE GUI on http://127.0.0.1:{port}', flush=True); server.serve_forever()

@@ -1,7 +1,7 @@
 // The 4-channel 2x decoder: port of scripts/decoder.py (explained there). Raw mosaic (R G B E as the sensor recorded them) ->
 // the DNG's 3 channels at 2x; demosaic, denoise and 2x in one network, trained for this camera (models/README.md).
-import {alone, load, pause, tensor} from './denoise.js?v=80';
-import {LUM, RAW, DECODED, lumps, lumpRow, gauss} from './blotch.js?v=80';
+import {alone, load, pause, tensor} from './denoise.js?v=81';
+import {LUM, RAW, DECODED, lumps, lumpRow, gauss} from './blotch.js?v=81';
 
 export const NAME = '4-channel decoder 3';                // written in the DNG; the same as scripts/decoder.py
 const URL_ = new URL('models/decoder_x2.onnx?v=3', import.meta.url).href, TILE = 576, OVL = 32;

@@ -187,6 +187,8 @@ async function init() {
   showDest(); $('#sub').checked = !!cfg.sub; $('#subname').value = cfg.subname || 'DNG';
   for (const d of cfg.dcps) { const o = new Option(d.label + (d.ok ? '' : ' (missing)'), d.path); o.disabled = !d.ok; $('#dcp').add(o); }
   for (const p of cfg.projections) if (p.key.startsWith('rgb-')) $('#light').add(new Option(p.label.replace(/^R,G,B only, fitted for /, ''), p.key.slice(4)));
+  $('#install').hidden = $('#revealProf').hidden = !cfg.acr_profiles;
+  if (cfg.window) new EventSource('/api/alive');      // the packaged app closes when its page does
   setDefaults();
   if (cfg.decoder_missing) { $('#cmpbtn').style.display = 'none'; if (cfg.upscale_missing) { $('#sizeseg [data-v="2"]').disabled = true; $('#upnote').textContent = '2×: ' + lacks(cfg.upscale_missing); } }
   $('#dn').disabled = !!(cfg.denoise_missing && cfg.decoder_missing); upState();
@@ -194,7 +196,7 @@ async function init() {
   const v = visible(); if (v.length) show(v[0]);
 }
 let filt = null;            // null = all photographs; {root, folder|null}: with everything inside it
-const shutDirs = new Set(JSON.parse(localStorage.getItem('f828dirs') || '[]')), inside = (s, dir) => s === dir || s.startsWith(dir + '/');      // the closed folders of the tree
+const shutDirs = new Set(JSON.parse(localStorage.getItem('f828dirs') || '[]')), inside = (s, dir) => s === dir || s.startsWith(dir.endsWith('/') ? dir : dir + '/');      // the closed folders of the tree
 const base = p => p.replace(/\/+$/, '').split('/').pop();
 let lastMiss = '';
 function renderSources() {
@@ -231,23 +233,26 @@ $('#srcs').addEventListener('click', async e => {
   filt = {root: d.dataset.root, folder: d.dataset.folder ?? null}; applyFilter();
   const v = visible(); if (v.length && !v.includes(cur)) show(v[0]);
 });
+// Where the system has no folder dialog
+const typed = what => { const p = (prompt(what) || '').trim().replace(/^"|"$/g, ''); return /^[A-Za-z]:|^\\\\/.test(p) ? p.replaceAll('\\', '/') : p; };
 $('#addsrc').addEventListener('click', async e => {
   e.preventDefault(); e.stopPropagation();
   $('#addsrc').disabled = true; let r;
   try { r = await post('/api/choose_folder', {prompt: 'Folder with F828 raws (.SRF)'}); }
   catch (err) { r = {error: 'the app\'s server does not answer: is it still running?'}; } finally { $('#addsrc').disabled = false; }
+  if (r.error === 'type') { const p = typed('Path of the folder with F828 raws'); if (!p) return; r = {path: p}; }
   if (r.error) { log('Could not add a folder: ' + r.error, 'bad'); return; }
   if (r.path) await addFolders([r.path]); });
 const same = (a, b) => a.normalize() === b.normalize(), rootOf = p => cfg.folders.filter(f => inside(p.normalize(), f.normalize())).sort((a, b) => b.length - a.length)[0];
 // Folders and raws, from the + button or dropped on the window (mac/main.swift calls this too). What is in the list already is shown; a new raw brings its folder
 async function addFolders(paths) {
-  paths = [...new Set(paths.map(p => p.replace(/(.)\/+$/, '$1')))]; if (!paths.length) return;
+  paths = [...new Set(paths.map(p => p.replace(/([^:])\/+$/, '$1')))]; if (!paths.length) return;
   const raw = p => /\.srf$/i.test(p), dir = p => raw(p) ? p.slice(0, p.lastIndexOf('/')) || '/' : p, fresh = [];
   for (const p of paths) { const d = dir(p); if (!rootOf(d)) { cfg.folders = cfg.folders.filter(f => !inside(f.normalize(), d.normalize())); cfg.folders.push(d); fresh.push(d); }      // a listed folder inside it becomes part of its tree
     for (const h of [...hidden]) if (same(h, p) || (!raw(p) || fresh.includes(d)) && inside(h.normalize(), d.normalize())) hidden.delete(h); }      // adding a folder or a photo brings back what was removed from the list
   saveHidden(); if (fresh.length) { await post('/api/config', {folders: cfg.folders}); cfg = {...cfg, ...(await (await fetch('/api/config')).json())}; }
   await loadList();
-  const p = paths.find(raw) || paths[0], d = dir(p), root = rootOf(d), rel = root ? d.normalize().slice(root.normalize().length + 1) : '', at = raw(p) ? files.findIndex(f => same(f.path, p)) : -1;
+  const p = paths.find(raw) || paths[0], d = dir(p), root = rootOf(d), rel = root ? d.normalize().slice(root.normalize().length).replace(/^\//, '') : '', at = raw(p) ? files.findIndex(f => same(f.path, p)) : -1;
   if (raw(p) && at < 0) { log(`${base(p)} could not be read`, 'bad'); return; }
   const hit = at >= 0 ? at : files.findIndex(f => inside(f.path.normalize(), d.normalize()));
   if (at < 0 || fresh.length || !visible().includes(at)) { const f = files[hit], up = rel && f ? f.folder.split('/').slice(0, rel.split('/').length).join('/') : null; filt = {root, folder: up};      // the folder's name as the list has it
@@ -727,7 +732,7 @@ $('#prev').addEventListener('click', () => setTimeout(namePreview, 300));
 // Where the DNGs go
 async function setDest(v, ask) {
   if (v === 'folder' && (ask || !cfg.destdir)) {
-    let r; try { r = await post('/api/choose_dest'); } catch (e) { r = {error: "The app's server does not answer"}; }
+    let r; try { r = await post('/api/choose_dest'); if (r.error === 'type') { const p = typed('Path of the folder for the DNGs'); if (!p) return; r = await post('/api/choose_dest', {path: p}); } } catch (e) { r = {error: "The app's server does not answer"}; }
     if (r.error) toast(r.error, 'bad'); if (!r.path) return; cfg.destdir = r.path; cfg.dest = 'folder';
   } else { cfg.dest = v; await post('/api/config', {dest: v}); }
   showDest(); saveNote(); await loadList(); }
@@ -770,7 +775,7 @@ async function convert(paths) {                          // one photo per reques
   } finally {
     converting = false; selCount(); const dirs = [...new Set(dsts.map(d => d.replace(/\/[^/]*$/, '')))];
     cardDone({ok, old, errs, left: N - ok - old - errs.length, where: dirs.length > 1 ? `${dirs.length} folders` : dirs.length ? dirs[0].split('/').slice(-2).join(' / ') : '', whereFull: dirs.join('\n'),
-      action: 'Show in Finder', onAction: () => post('/api/reveal', {path: dsts[0]})});
+      action: cfg.show, onAction: () => post('/api/reveal', {path: dsts[0]})});
   }
 }
 $('#sel').addEventListener('click', () => convert([...selected]));
