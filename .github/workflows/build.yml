@@ -80,6 +80,7 @@ jobs:
       - name: Test the window
         run: xvfb-run -a -s '-screen 0 1440x960x24' bash -c 'openbox & sleep 2; python packaging/test_window.py ./F828-RGBE-Linux-x86_64.AppImage --appimage-extract-and-run'
       - uses: actions/upload-artifact@v4
+        if: always()
         with: {name: test-linux, path: out, retention-days: 3}
       - uses: actions/upload-artifact@v4
         with: {name: app-linux, path: F828-RGBE-Linux-x86_64.AppImage, compression-level: 0}

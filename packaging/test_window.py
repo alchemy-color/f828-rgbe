@@ -36,7 +36,8 @@ else:
     out = lambda *a: subprocess.run(a, capture_output=True, text=True).stdout.strip()
     ask = lambda: got.append(json.load(urllib.request.urlopen(urllib.request.Request(URL + '/api/choose_folder', json.dumps({'prompt': 'Folder é test'}).encode()), timeout=80)))
     threading.Thread(target=ask, daemon=True).start(); w = wait(lambda: out('xdotool', 'search', '--onlyvisible', '--name', 'Folder é test'), 40, 'no folder dialog').split()[0]; time.sleep(3)
-    os.makedirs('out', exist_ok=True); subprocess.run(['import', '-window', 'root', 'out/window.png']); subprocess.run(['xdotool', 'windowactivate', '--sync', w]); subprocess.run(['xdotool', 'key', 'Return'])
+    os.makedirs('out', exist_ok=True); subprocess.run(['import', '-window', 'root', 'out/window.png']); subprocess.run(['xdotool', 'windowactivate', '--sync', w]); subprocess.run(['xdotool', 'type', '--delay', '60', '/tmp']); time.sleep(2); subprocess.run(['import', '-window', 'root', 'out/window2.png']); subprocess.run(['xdotool', 'key', 'Return']); time.sleep(3)
+    if not got: subprocess.run(['xdotool', 'key', 'Return'])      # the first only took the suggestion
     wait(lambda: got, 20, 'the folder dialog did not close'); print('folder dialog', got[0]); assert os.path.isdir(got[0].get('path', '')), got
     subprocess.run(['pkill', '-f', 'user-data-dir=.*F828 RGBE/window'])
 time.sleep(8); assert p.poll() is None, 'the app ended while a page was open'
