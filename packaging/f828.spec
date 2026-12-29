@@ -29,5 +29,5 @@ for m in ('onnxruntime', 'rawpy'):
     od += d; ob += b; oh += h
 
 a = Analysis([at('packaging', 'launch.py')], pathex=[at('gui')], datas=data + od + collect_data_files('colour'), binaries=ob, hiddenimports=need + oh, excludes=sorted(SKIP))
-exe = EXE(PYZ(a.pure), a.scripts, [('X utf8=1', None, 'OPTION')], exclude_binaries=True, name='F828 RGBE' if os.name == 'nt' else 'f828-rgbe', icon=at('packaging', 'icon.ico'), console=False, upx=False)
+exe = EXE(PYZ(a.pure), a.scripts, [('X utf8=1', None, 'OPTION')], exclude_binaries=True, name='F828 RGBE' if os.name == 'nt' else 'f828-rgbe', icon=at('packaging', 'icon.ico'), console=sys.platform == 'darwin', upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name='F828 RGBE', upx=False)

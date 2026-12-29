@@ -1,4 +1,4 @@
-"""The packaged desktop app (Windows, Linux): starts gui/server.py on this computer, shows it in a window of Edge or Chrome (else in the
+"""The packaged desktop app (on Macs only its server: window.swift is the window): starts gui/server.py on this computer, shows it in a window of Edge or Chrome (else in the
 usual browser), and ends when that page is closed. `--selftest <raw> <folder>` converts one raw through the app and leaves a report."""
 import json, os, shutil, subprocess, sys, threading, time, urllib.request, webbrowser
 
@@ -70,7 +70,15 @@ def selftest(raw, out):
     shutil.rmtree(folder); rep['total'] = round(time.time() - t0, 1); json.dump(rep, open(os.path.join(out, 'report.json'), 'w'), indent=1); print(json.dumps(rep, indent=1), flush=True)
 
 
+def child(port):
+    """The server alone, for the Mac app (window.swift); ends with it."""
+    S = serve(port); S._alive = None
+    while sys.stdin.buffer.read(1): pass
+    os._exit(0)
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == '--serve': return child(int(sys.argv[2]))
     if len(sys.argv) > 1 and sys.argv[1] == '--selftest':
         try: selftest(*sys.argv[2:4])
         except BaseException:

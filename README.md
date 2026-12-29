@@ -194,8 +194,8 @@ Figures: `scripts/emerald_figs.py`.
   finds it by itself.
 
 **Windows and Linux (beta):** download the app from [Releases](https://github.com/alchemy-color/f828-rgbe/releases). Nothing else to install.
-- **Windows:** unzip and open `F828 RGBE.exe`. It is not signed, so Windows may warn: *More info*, then *Run anyway*. Denoise and 2× use the graphics card (DirectML).
-- **Linux:** make the `.AppImage` executable and open it (Ubuntu 22.04 or newer, or similar). Denoise and 2× run on the processor, so they are slower.
+- **Windows:** unzip and open `F828 RGBE.exe`. It is not signed, so Windows may warn: *More info*, then *Run anyway*. Denoise and 2× use the graphics card (DirectML); without a usable one, a photo takes about a minute.
+- **Linux:** make the `.AppImage` executable and open it (Ubuntu 22.04 or newer, or similar). Denoise and 2× run on the processor: about 10 to 60 s per photo.
 - The window is Edge's or Chrome's (else your usual browser), but everything runs on your computer. Closing it ends the app.
 
 **Desktop app from source** (Mac, Windows, Linux; Python):
